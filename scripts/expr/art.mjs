@@ -11,6 +11,8 @@
 //       anchor: null | { img, depth, raw, keyed, keyColor, src, model, quality, cost, at },     phase 2 (generation)
 //       items: { [key]: { label, img, depth, origin, at,
 //                         raw?, keyed?, level?, model?, quality?, cost?, anchorAt?, history?: [{img, depth, raw, keyed, level, at}] } } } } }
+//   vsStrip?: path of the VS eye strip (4 : 1 band), vsStripGen?: {raw, crop, model, quality, cost, at, error?, history?}
+//   (how the workshop made it, strip.mjs: the raw picture is kept so the band can be cut again without a new call)
 // Phase 2: the anchor = one paid repaint of the portrait on a flat key colour at the portrait's exact size (user §14 Q1);
 // it IS the neutral expression. Every other expression is a whole-image edit of the anchor's keyed picture (`keyed`,
 // portrait size, lossless), cut out by chroma (`img`, PNG with alpha) with its own depth map (`depth`). `raw` = the
@@ -19,6 +21,7 @@
 // until the GM changes something). Every read goes through normalizeArt(); entryFor() never looks at the v1 fields.
 import { cleanPath, cleanText } from "../state.mjs";
 import { LIMITS } from "../constants.mjs";
+import { cleanCrop } from "./strip.mjs";
 
 export const ART_VERSION = 2;
 export const SET = "base";
@@ -108,6 +111,30 @@ function cleanSet(raw) {
   return set;
 }
 
+function cleanStripEntry(raw) {
+  const e = genFields(raw, {});
+  delete e.keyed; delete e.level; delete e.anchorAt;
+  if (e.raw) e.crop = cleanCrop(raw.crop);
+  if (Number.isFinite(raw.at)) e.at = raw.at;
+  return e;
+}
+/** art.vsStripGen: {raw?, crop?, model?, quality?, cost?, at?, error?: {code, text, at}, history?: [{img, raw, crop, ...}]}. */
+function cleanStripGen(raw) {
+  if (!isObj(raw)) return null;
+  const g = cleanStripEntry(raw);
+  if (isObj(raw.error) && ["moderation", "failed"].includes(raw.error.code)) {
+    g.error = { code: raw.error.code, text: cleanText(raw.error.text, 300), at: Number.isFinite(raw.error.at) ? raw.error.at : 0 };
+  }
+  const history = [];
+  for (const h of Array.isArray(raw.history) ? raw.history : []) {
+    if (history.length >= MAX_HISTORY) break;
+    const img = isObj(h) ? cleanPath(h.img) : "";
+    if (img) history.push({ img, ...cleanStripEntry(h) });
+  }
+  if (history.length) g.history = history;
+  return Object.keys(g).length ? g : null;
+}
+
 /**
  * Any stored flag value (v1, v2, garbage) -> a clean v2 art. Never throws. The bust fields are kept as they are read
  * by entryFor (displayName text; numbers / flip passed through when valid).
@@ -122,6 +149,9 @@ export function normalizeArt(raw) {
   // VS eye strip (the no-names VS screen): a wide band of the eyes, about 4 : 1 (dev/vs-screen-plan.md, phase 2)
   const strip = cleanPath(raw.vsStrip);
   if (strip) art.vsStrip = strip;
+  // how the workshop made it (strip.mjs): the raw picture (re-crop without a new call), the band centre, the last error
+  const sg = cleanStripGen(raw.vsStripGen);
+  if (sg) art.vsStripGen = sg;
   if (raw.v === ART_VERSION && isObj(raw.sets)) {
     art.sets[SET] = cleanSet(own(raw.sets, SET));
     return art;
@@ -280,4 +310,53 @@ export function expressionStatus(art, key) {
     if (it.origin === "gen" && it.anchorAt !== anchorAt) return "oldAnchor";
   }
   return it.depth ? "ok" : "flat";
+}
+
+// ------------------------------------------------------------------------------------------------ VS eye strip writes
+
+/** A generated strip arrived: art.vsStrip = the band, the previous strip (if any) goes to the history. */
+export function putStrip(art, { img, raw, crop, model, quality, cost, at }) {
+  const a = clone(normalizeArt(art));
+  const prev = a.vsStrip ? { img: a.vsStrip, ...(a.vsStripGen ?? {}) } : null;
+  const history = [...(prev ? [stripHistoryEntry(prev)] : []), ...(a.vsStripGen?.history ?? [])].slice(0, MAX_HISTORY);
+  a.vsStrip = img;
+  a.vsStripGen = { raw, crop, model, quality, cost, at, ...(history.length ? { history } : {}) };
+  return normalizeArt(a);
+}
+function stripHistoryEntry(e) {
+  const { history, error, ...rest } = e;
+  return rest;
+}
+
+/** The band cut again from the same raw picture (free). null when the strip has no raw picture. */
+export function recropStrip(art, { img, crop }) {
+  const a = clone(normalizeArt(art));
+  if (!a.vsStripGen?.raw || !img) return null;
+  a.vsStrip = img;
+  a.vsStripGen.crop = crop;
+  return normalizeArt(a);
+}
+
+/** Back to the previous strip (free). null when there is none. */
+export function revertStrip(art) {
+  const a = clone(normalizeArt(art));
+  const hist = a.vsStripGen?.history ?? [];
+  if (!hist.length) return null;
+  const [prev, ...rest] = hist;
+  const cur = a.vsStrip ? stripHistoryEntry({ img: a.vsStrip, ...a.vsStripGen }) : null;
+  const { img, ...gen } = prev;
+  a.vsStrip = img;
+  const history = [...rest, ...(cur ? [cur] : [])].slice(0, MAX_HISTORY);
+  a.vsStripGen = { ...gen, ...(history.length ? { history } : {}) };
+  return normalizeArt(a);
+}
+
+/** Remember (or clear with null) why the last strip try failed; the current strip, if any, stays. */
+export function setStripError(art, error) {
+  const a = clone(normalizeArt(art));
+  const g = a.vsStripGen ?? {};
+  if (error) g.error = { code: error.code === "moderation" ? "moderation" : "failed", text: String(error.text ?? ""), at: error.at ?? 0 };
+  else delete g.error;
+  a.vsStripGen = g;
+  return normalizeArt(a);
 }

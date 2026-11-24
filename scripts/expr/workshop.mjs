@@ -3,12 +3,14 @@
 // previous version, depth again, and "show on stage". Entry points: the actor directory's context menu and
 // api.openWorkshop(actor). Without moinens-ai-gen the window still lists the set (nothing to generate with).
 import { MODULE_ID } from "../constants.mjs";
-import { normalizeArt, revertExpression, expressionStatus, SET } from "./art.mjs";
+import { normalizeArt, revertExpression, expressionStatus, revertStrip, SET } from "./art.mjs";
+import { STRIP_KEY, STRIP_DEFAULTS, STRIP_GEN, stripStatus, cleanCrop, cropRange } from "./strip.mjs";
 import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY, cleanLevel, cleanKeyId } from "./catalog.mjs";
 import { planJobs, overCap } from "./gen-plan.mjs";
 import {
   aigen, canGenerate, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, writeArt,
-  regenerateDepth, startPolling, depthStatus, estimateGenDepth, styleRefFor, STYLE_SETTING, submitDepthBatch
+  regenerateDepth, startPolling, depthStatus, estimateGenDepth, styleRefFor, STYLE_SETTING, submitDepthBatch,
+  estimateStrip, runStripNow, submitStrip, recropActorStrip, stripRefFor
 } from "./generate.mjs";
 import {
   DEPTH_CODES, cleanDepthEngine, cleanDepthMode, genDepthCost, depthKeys, STYLE_DEFAULT, DEPTH_CHOICES, depthChoiceOf, depthPrefsOf,
@@ -25,7 +27,9 @@ const usd = (v) => `$${(Number(v) || 0).toFixed(3)}`;
 // 2026-11-24 after the measured test (depth-plan.mjs): GPT Image 2.5 Sunburst low through the Batch API is the default.
 // depthV: saved prefs from before that decision get the new default once (migrateDepthPrefs), later choices are kept.
 const DEFAULT_PREFS = Object.freeze({ provider: "openai", model: "gpt-image-2.5-flare", mode: "batch", quality: "medium", anchorQuality: "high", cap: 1, keyColor: DEFAULT_KEY,
-  depthEngine: "generative", depthMode: "batch", depthV: DEPTH_PREFS_V });
+  depthEngine: "generative", depthMode: "batch", depthV: DEPTH_PREFS_V,
+  // the VS eye strip has its own model / quality (default 2.5 Sunburst medium); the mode (batch / now) is shared
+  stripProvider: STRIP_DEFAULTS.provider, stripModel: STRIP_DEFAULTS.model, stripQuality: STRIP_DEFAULTS.quality });
 
 function prefs() {
   let p = {};
@@ -50,7 +54,10 @@ export class ExpressionWorkshop extends ApplicationV2 {
       depthSelected: ExpressionWorkshop.#onDepthSelected,
       stage: ExpressionWorkshop.#onStage,
       check: ExpressionWorkshop.#onCheck,
-      selectMissing: ExpressionWorkshop.#onSelectMissing
+      selectMissing: ExpressionWorkshop.#onSelectMissing,
+      stripRegen: ExpressionWorkshop.#onStripRegen,
+      stripRevert: ExpressionWorkshop.#onStripRevert,
+      stripCrop: ExpressionWorkshop.#onStripCrop
     }
   };
 
@@ -74,6 +81,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.selected = null;  // Set of keys ("neutral" = the anchor), null = default selection
     this.busy = false;
     this.canvasSize = null;
+    this.stripCrop = null; // the band centre on the slider (null = the strip's own)
     this.hooks = [];
   }
 
@@ -85,6 +93,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const set = art.sets[SET];
     const sel = new Set(GENERATED_KEYS.filter((k) => !set.items[k]));
     if (!set.anchor) { sel.add("neutral"); for (const k of GENERATED_KEYS) sel.add(k); }
+    if (stripStatus(art) === "missing") sel.add(STRIP_KEY);   // a refused character is not asked again by default
     return sel;
   }
 
@@ -121,14 +130,19 @@ export class ExpressionWorkshop extends ApplicationV2 {
     });
     let est = null, estError = "";
     const jobs = this.#jobs(art);
-    if (gen && this.canvasSize && (jobs.anchor || jobs.items.length)) {
-      try { est = this.#withDepth(estimateFor(this.canvasSize, jobs, this.prefs), jobs, genDepth); } catch (e) { estError = e.message; }
+    const stripEst = gen ? estimateStrip(this.#stripOpts()) : null;
+    const pics = !!(jobs.anchor || jobs.items.length);
+    if (gen && (pics ? !!this.canvasSize : jobs.strip)) {
+      try { est = this.#estimate(jobs, genDepth, stripEst); } catch (e) { estError = e.message; }
     }
+    const strip = this.#stripContext(art, prog, pendKeys, stripEst);
     const api = aigen();
     const models = gen ? ["openai", "gemini"].flatMap((p) => api.providers.listModels(p).map((m) => ({ value: `${p}|${m.id}`, label: `${api.providers.PROVIDERS[p].label}: ${m.label}`, batch: api.providers.supportsBatchFor(p, m.id), qualities: m.qualities ?? null })))
       : [];
     const cur = models.find((m) => m.value === `${this.prefs.provider}|${this.prefs.model}`);
+    const stripCur = models.find((m) => m.value === `${this.prefs.stripProvider}|${this.prefs.stripModel}`);
     return {
+      strip, stripQualities: stripCur?.qualities ?? null,
       gen, src, set, tiles, est, estError, jobs, models, cur, pend, prefs: this.prefs, busy: this.busy,
       noAigen: !aigen(), canBatch: !!cur?.batch, qualities: cur?.qualities ?? null,
       canvas: this.canvasSize, onStage: !!this.#entryId(), depth, genDepth, depthEngine, depthMode, depthChoice: depthChoiceOf(this.prefs)
@@ -151,12 +165,43 @@ export class ExpressionWorkshop extends ApplicationV2 {
     return { ...est, depth: d, imagesTotal: est.total, total: est.total + (Number.isFinite(d.total) ? d.total : 0) };
   }
 
+  /** The strip's generation options (its own model / quality, the shared mode; Now when the model has no batch). */
+  #stripOpts() {
+    const p = this.prefs;
+    return { provider: p.stripProvider || STRIP_DEFAULTS.provider, model: p.stripModel || STRIP_DEFAULTS.model, quality: p.stripQuality || STRIP_DEFAULTS.quality, mode: p.mode };
+  }
+
+  /** The whole run's estimate: pictures (+ depth maps) + the strip. Throws when a part cannot be estimated. */
+  #estimate(jobs, genDepth, stripEst, prefs = this.prefs, canvas = this.canvasSize) {
+    const pics = jobs.anchor || jobs.items.length;
+    const base = pics ? this.#withDepth(estimateFor(canvas, jobs, prefs), jobs, genDepth)
+      : { anchor: 0, expressions: 0, perExpression: 0, total: 0, hasKey: true, modelLabel: "", size: "", source: "" };
+    if (!jobs.strip) return base;
+    if (!stripEst?.ok) throw new Error(stripEst?.error || "strip estimate");
+    return { ...base, strip: stripEst, total: base.total + stripEst.cost, hasKey: base.hasKey && stripEst.hasKey, modelLabel: base.modelLabel || stripEst.modelLabel, size: base.size || stripEst.size };
+  }
+
+  /** What the strip panel shows. */
+  #stripContext(art, prog, pendKeys, est) {
+    const g = art.vsStripGen ?? null;
+    const status = prog.get(STRIP_KEY) ?? pendKeys.get(STRIP_KEY) ?? stripStatus(art);
+    const ref = stripRefFor(this.actor);
+    const range = cropRange(STRIP_GEN.w, STRIP_GEN.h);
+    const crop = Math.min(range.max, Math.max(range.min, cleanCrop(this.stripCrop ?? g?.crop)));
+    return {
+      img: art.vsStrip ?? "", raw: g?.raw ?? "", status, selected: this.selected.has(STRIP_KEY), canRevert: !!g?.history?.length,
+      error: g?.error ?? null, ref, est, crop, range, cropChanged: !!g?.raw && Math.abs(crop - cleanCrop(g.crop)) > 0.002,
+      info: g?.raw ? [g.model, g.quality, g.cost ? usd(g.cost) : ""].filter(Boolean).join(" · ") : ""
+    };
+  }
+
   #jobs(art = this.#art()) {
     const sel = this.selected ?? new Set();
     const keys = GENERATED_KEYS.filter((k) => sel.has(k));
     const hasAnchor = !!art.sets[SET].anchor;
     const levels = Object.fromEntries(keys.map((k) => [k, cleanLevel(this.levels[k] ?? art.sets[SET].items[k]?.level ?? DEFAULT_LEVEL)]));
-    return planJobs({ keys, levels, anchor: sel.has("neutral") || (!hasAnchor && keys.length > 0), keyColor: cleanKeyId(this.prefs.keyColor) });
+    const jobs = planJobs({ keys, levels, anchor: sel.has("neutral") || (!hasAnchor && keys.length > 0), keyColor: cleanKeyId(this.prefs.keyColor) });
+    return { ...jobs, strip: sel.has(STRIP_KEY) };
   }
 
   #entryId() {
@@ -185,7 +230,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const est = c.est;
     const estLine = !c.gen ? "" : c.estError ? `<p class="notification error">${esc(c.estError)}</p>`
       : !est ? `<p class="hint">${esc(t("Nothing"))}</p>`
-      : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${c.jobs.anchor ? `${esc(t("Anchor"))} ${usd(est.anchor)} + ` : ""}${c.jobs.items.length} × ${usd(est.perExpression)} = <strong>${usd(est.total)}</strong>
+      : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${c.jobs.anchor ? `${esc(t("Anchor"))} ${usd(est.anchor)} + ` : ""}${c.jobs.items.length} × ${usd(est.perExpression)}${est.strip ? ` + ${esc(t("Strip.Short"))} ${usd(est.strip.cost)}` : ""} = <strong>${usd(est.total)}</strong>
          · ${esc(est.modelLabel)} · ${esc(c.prefs.mode === "batch" ? t("Mode.batch") : t("Mode.now"))} · ${esc(est.size)}${est.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}
          ${est.depth ? `<br>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}` : ""}
          ${overCap(est.total, c.prefs.cap) ? `<br><span class="mth-ws-warn">${esc(t("OverCap", { cap: usd(c.prefs.cap) }))}</span>` : ""}</p>`;
@@ -211,6 +256,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="form-group"><label>${esc(t("DepthEngine.label"))}</label><div class="form-fields"><select name="depthChoice"${c.busy ? " disabled" : ""}>
           ${DEPTH_CHOICES.map((e) => opt(e, t(`DepthEngine.${e}`), e === c.depthChoice)).join("")}</select></div>
           <p class="hint">${esc(t("DepthEngine.hint"))}</p></div>
+        <div class="form-group"><label>${esc(t("Strip.Model"))}</label><div class="form-fields"><select name="stripModel"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.stripProvider}|${c.prefs.stripModel}`)).join("")}</select>
+          ${c.stripQualities ? `<select name="stripQuality"${c.busy ? " disabled" : ""}>${c.stripQualities.map((q) => opt(q, q, q === c.prefs.stripQuality)).join("")}</select>` : ""}</div>
+          <p class="hint">${esc(t("Strip.ModelHint"))}</p></div>
         <div class="form-group"><label>${esc(t("Cap"))}</label><div class="form-fields"><input type="number" name="cap" min="0" step="0.05" value="${esc(c.prefs.cap)}"${c.busy ? " disabled" : ""}></div>
           <p class="hint">${esc(t("CapHint"))}</p></div>
       </fieldset>`;
@@ -220,13 +268,44 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="mth-ws-about"><p>${esc(t("About"))}</p>${c.set.anchor ? "" : `<p class="hint">${esc(t("NoAnchorYet"))}</p>`}${!c.src ? `<p class="notification warning">${esc(t("NoPortrait"))}</p>` : ""}</div>
       </div>`;
     const div = document.createElement("div");
-    div.innerHTML = `${head}${settings}${depthLine}<div class="mth-ws-grid">${tiles}</div>${pend}${estLine}
+    div.innerHTML = `${head}${settings}${depthLine}<div class="mth-ws-grid">${tiles}</div>${this.#stripHTML(c)}${pend}${estLine}
       ${c.gen ? `<footer class="form-footer">
         <button type="button" data-action="selectMissing"${c.busy ? " disabled" : ""}><i class="fa-solid fa-list-check"></i> ${esc(t("SelectMissing"))}</button>
         <button type="button" data-action="depthSelected"${c.busy ? " disabled" : ""} data-tooltip="${esc(t(c.depthEngine === "generative" ? "DepthSelectedGen" : "DepthSelectedLocal"))}"><i class="fa-solid fa-layer-group"></i> ${esc(t("DepthSelected"))}</button>
         <button type="button" data-action="generate" class="mth-ws-go"${c.busy || !c.est || !c.src ? " disabled" : ""}><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(t("Generate"))}${c.est ? ` (${usd(c.est.total)})` : ""}</button>
       </footer>` : ""}`;
     return div;
+  }
+
+  /** The VS eye strip panel: pick, status, the current strip, regenerate / back, and the band on the raw picture. */
+  #stripHTML(c) {
+    const s = c.strip, dis = c.busy ? " disabled" : "";
+    const err = s.error ? `<p class="notification ${s.error.code === "moderation" ? "warning" : "error"} mth-ws-strip-err">${esc(t(s.error.code === "moderation" ? "Strip.RefusedNote" : "Strip.FailedNote", { error: s.error.text }))}</p>` : "";
+    const ref = s.ref ? t(`Strip.Ref.${s.ref.source}`) : t("Strip.Ref.none");
+    const crop = s.raw ? `
+      <div class="mth-ws-crop" style="--c:${s.crop.toFixed(4)};--band:${s.range.band.toFixed(4)}"><img src="${esc(s.raw)}" alt=""><div class="mth-ws-band"></div></div>
+      <div class="mth-ws-row mth-ws-crop-row"><label>${esc(t("Strip.Crop"))}</label>
+        <input type="range" name="stripCrop" min="${s.range.min.toFixed(4)}" max="${s.range.max.toFixed(4)}" step="0.005" value="${s.crop.toFixed(4)}"${dis}>
+        <button type="button" data-action="stripCrop" class="mth-ws-wide"${dis || (s.cropChanged ? "" : " disabled")} data-tooltip="${esc(t("Strip.CropHint"))}"><i class="fa-solid fa-crop-simple"></i> ${esc(t("Strip.Apply"))}</button></div>`
+      : s.status === "manual" ? `<p class="hint">${esc(t("Strip.ManualHint"))}</p>` : "";
+    return `
+      <fieldset class="mth-ws-strip is-${esc(s.status)}${s.selected ? " is-selected" : ""}"><legend>${esc(t("Strip.Title"))}</legend>
+        <div class="mth-ws-strip-head">
+          <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${STRIP_KEY}"${s.selected ? " checked" : ""}${dis}>` : ""}
+            <span class="mth-ws-name">${esc(t("Strip.Pick"))}</span></label>
+          <span class="mth-ws-status">${esc(t(`Status.${s.status}`))}</span>
+          ${s.info ? `<span class="mth-ws-info">${esc(s.info)}</span>` : ""}
+          <span class="mth-ws-info">${esc(t("Strip.RefLine", { ref }))}${s.est?.ok ? ` · ${esc(`${s.est.modelLabel} ${s.est.quality}`)} ≈ ${usd(s.est.cost)}` : ""}</span>
+          <span class="mth-ws-row">
+            ${c.gen ? `<button type="button" data-action="stripRegen" data-tooltip="${esc(t("Strip.Regen"))}"${dis || (s.ref ? "" : " disabled")}><i class="fa-solid fa-rotate"></i></button>` : ""}
+            ${s.canRevert ? `<button type="button" data-action="stripRevert" data-tooltip="${esc(t("Revert"))}"${dis}><i class="fa-solid fa-clock-rotate-left"></i></button>` : ""}
+          </span>
+        </div>
+        <p class="hint">${esc(t("Strip.About"))}</p>
+        ${err}
+        <div class="mth-ws-strip-now">${s.img ? `<img src="${esc(s.img)}" alt="">` : `<span class="hint">${esc(t("Strip.None"))}</span>`}</div>
+        ${crop}
+      </fieldset>`;
   }
 
   _replaceHTML(result, content) { content.replaceChildren(...result.childNodes); }
@@ -242,9 +321,14 @@ export class ExpressionWorkshop extends ApplicationV2 {
       else if (["mode", "quality", "anchorQuality", "keyColor"].includes(el.name)) { this.prefs[el.name] = el.value; savePrefs(this.prefs); }
       else if (el.name === "depthChoice") { Object.assign(this.prefs, depthPrefsOf(el.value), { depthV: DEPTH_PREFS_V }); savePrefs(this.prefs); }
       else if (el.name === "cap") { this.prefs.cap = Math.max(0, Number(el.value) || 0); savePrefs(this.prefs); }
+      else if (el.name === "stripModel") { const [stripProvider, stripModel] = el.value.split("|"); Object.assign(this.prefs, { stripProvider, stripModel }); this.#fitPrefs(); savePrefs(this.prefs); }
+      else if (el.name === "stripQuality") { this.prefs.stripQuality = el.value; savePrefs(this.prefs); }
+      else if (el.name === "stripCrop") { this.stripCrop = cleanCrop(el.value); this.#syncCrop(el); return; }
       else return;
       this.render();
     });
+    // the band follows the slider while it moves (no render)
+    this.element.addEventListener("input", (ev) => { if (ev.target.name === "stripCrop") { this.stripCrop = cleanCrop(ev.target.value); this.#syncCrop(ev.target); } });
     const refresh = foundry.utils.debounce(() => { if (this.rendered) this.render(); }, 150);
     this.hooks.push(["updateActor", Hooks.on("updateActor", (a) => { if (a.uuid === this.actor.uuid) refresh(); })]);
     this.hooks.push(["aiImageGen.batchUpdate", Hooks.on("aiImageGen.batchUpdate", refresh)]);
@@ -258,6 +342,19 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const m = api.providers.listModels(this.prefs.provider).find((x) => x.id === this.prefs.model);
     if (!api.providers.supportsBatchFor(this.prefs.provider, this.prefs.model)) this.prefs.mode = "now";
     if (m?.qualities) for (const k of ["quality", "anchorQuality"]) if (!m.qualities.includes(this.prefs[k])) this.prefs[k] = m.defaultQuality ?? "medium";
+    const sm = api.providers.listModels(this.prefs.stripProvider).find((x) => x.id === this.prefs.stripModel);
+    if (!sm) Object.assign(this.prefs, { stripProvider: STRIP_DEFAULTS.provider, stripModel: STRIP_DEFAULTS.model });
+    else if (sm.qualities && !sm.qualities.includes(this.prefs.stripQuality)) this.prefs.stripQuality = sm.defaultQuality ?? "medium";
+  }
+
+  /** Move the band of the crop preview and enable "Apply" when the centre differs from the saved one. */
+  #syncCrop(input) {
+    const box = this.element.querySelector(".mth-ws-crop");
+    box?.style.setProperty("--c", String(this.stripCrop));
+    const saved = cleanCrop(this.#art().vsStripGen?.crop);
+    const btn = this.element.querySelector("[data-action=stripCrop]");
+    if (btn && !this.busy) btn.disabled = Math.abs(this.stripCrop - saved) <= 0.002;
+    input?.setAttribute("aria-valuetext", `${Math.round(this.stripCrop * 100)}%`);
   }
 
   _onClose(options) {
@@ -272,10 +369,14 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (this.busy) return;
     this.#fitPrefs();
     const p = { ...this.prefs, mode: this.prefs.mode === "batch" && aigen().providers.supportsBatchFor(this.prefs.provider, this.prefs.model) ? "batch" : "now" };
-    const canvas = this.canvasSize ?? await imageSize(sourceOf(this.actor));
+    const pics = !!(jobs.anchor || jobs.items.length);
+    const canvas = pics ? this.canvasSize ?? await imageSize(sourceOf(this.actor)) : null;
     // depth through the API: one paid map per picture, confirmed together with the pictures
-    const genDepth = cleanDepthEngine(p.depthEngine) === "generative" ? await this.#genDepthInfo() : null;
-    const est = this.#withDepth(estimateFor(canvas, jobs, p), jobs, genDepth);
+    const genDepth = pics && cleanDepthEngine(p.depthEngine) === "generative" ? await this.#genDepthInfo() : null;
+    const so = this.#stripOpts();
+    const stripEst = jobs.strip ? estimateStrip(so) : null;
+    let est;
+    try { est = this.#estimate(jobs, genDepth, stripEst, p, canvas); } catch (e) { return ui.notifications.warn(t("Notify.Error", { error: e.message })); }
     if (!est.hasKey) return ui.notifications.warn(t("NoKey"));
     if (genDepth && !est.depth?.ok) return ui.notifications.warn(est.depth?.code === "noKey" ? t("NoKey") : t("DepthNoEstimate", { error: genDepth.error ?? est.depth?.code ?? "" }));
     if (overCap(est.total, p.cap)) return ui.notifications.warn(t("OverCap", { cap: usd(p.cap) }));
@@ -283,6 +384,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const lines = [
       jobs.anchor ? `<li>${esc(t("Anchor"))} (${esc(p.anchorQuality)}): ${usd(est.anchor)}</li>` : "",
       jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => `${i.key} L${i.level}`).join(", "))}</small></li>` : "",
+      est.strip ? `<li>${esc(t("Strip.Short"))} (${esc(`${est.strip.modelLabel} ${est.strip.quality}`)}, ${esc(t(est.strip.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.strip.cost)}<br><small>${esc(t("Strip.RefLine", { ref: t(`Strip.Ref.${stripRefFor(this.actor)?.source ?? "none"}`) }))}</small></li>` : "",
       est.depth ? `<li>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}<br><small>${esc(`${genDepth.modelLabel} ${genDepth.quality} · ${t(genDepth.mode === "batch" ? "DepthEngine.batch" : "DepthEngine.now")}`)} · ${esc(t("DepthStyleLine", { anchor: this.#styleText(genDepth.styleAnchor), expr: this.#styleText(genDepth.styleExpr) }))}</small></li>` : ""
     ].join("");
     const ok = await DialogV2.confirm({
@@ -294,16 +396,17 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (!ok) return;
     this.busy = true; this.render();
     try {
-      if (p.mode === "batch") {
+      if (pics && p.mode === "batch") {
         await runBatch(this.actor, jobs, p);
         ui.notifications.info(t("Notify.Submitted", { name: this.actor.name }));
         startPolling();
-      } else {
+      } else if (pics) {
         const r = await runNow(this.actor, jobs, p);
         const msg = t("Notify.NowDone", { name: this.actor.name, done: r.done.length, cost: usd(r.cost) });   // a depth batch reports itself
         if (r.failed.length) ui.notifications.warn(`${msg} ${t("Notify.Failed", { list: r.failed.map((f) => `${f.key}: ${f.error}`).join("; ") })}`);
         else ui.notifications.info(msg);
       }
+      if (jobs.strip) await this.#runStrip(so, est.strip.mode);
       this.selected = new Set();
     } catch (e) {
       console.error(`${MODULE_ID} | generation`, e);
@@ -312,6 +415,42 @@ export class ExpressionWorkshop extends ApplicationV2 {
       this.busy = false;
       if (this.rendered) this.render();
     }
+  }
+
+  /** The strip of a run (after the pictures were sent / made); a provider refusal is reported by stripFailed. */
+  async #runStrip(opts, mode) {
+    try {
+      if (mode === "batch") {
+        await submitStrip(this.actor, opts);
+        ui.notifications.info(t("Strip.Submitted", { name: this.actor.name }));
+      } else {
+        const r = await runStripNow(this.actor, opts);
+        if (r.ok) ui.notifications.info(t("Strip.Done", { name: this.actor.name, cost: usd(r.cost) }));
+      }
+      this.stripCrop = null;
+    } catch (e) {
+      console.error(`${MODULE_ID} | strip`, e);
+      ui.notifications.error(t("Strip.Failed", { name: this.actor.name, error: e.message }));
+    }
+  }
+
+  static async #onStripRegen() { await this.#run({ anchor: false, anchorPrompt: "", items: [], strip: true }); }
+
+  static async #onStripRevert() {
+    await writeArt(this.actor, (a) => revertStrip(a));
+    this.stripCrop = null;
+  }
+
+  static async #onStripCrop() {
+    if (this.busy || this.stripCrop === null) return;
+    this.busy = true; this.render();
+    try {
+      await recropActorStrip(this.actor, this.stripCrop);
+      this.stripCrop = null;
+    } catch (e) {
+      console.error(`${MODULE_ID} | strip crop`, e);
+      ui.notifications.error(t("Notify.Error", { error: e.message }));
+    } finally { this.busy = false; if (this.rendered) this.render(); }
   }
 
   static async #onGenerate() { await this.#run(this.#jobs()); }
@@ -411,6 +550,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const art = this.#art();
     this.selected = new Set(GENERATED_KEYS.filter((k) => !art.sets[SET].items[k] || expressionStatus(art, k) === "oldAnchor"));
     if (!art.sets[SET].anchor) this.selected.add("neutral");
+    if (stripStatus(art) === "missing") this.selected.add(STRIP_KEY);
     this.render();
   }
 }

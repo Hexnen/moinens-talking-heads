@@ -10,7 +10,11 @@
 // chroma -> `<key>.<r>.png` (lossless RGBA, straight alpha) -> depth map from the keyed picture (ai-gen api.depth) ->
 // the whole art flag is written with _replace through one queue. A bust on stage showing that key is refreshed.
 import { MODULE_ID } from "../constants.mjs";
-import { normalizeArt, putAnchor, putExpression, setExpressionDepth, SET } from "./art.mjs";
+import { normalizeArt, putAnchor, putExpression, setExpressionDepth, putStrip, recropStrip, setStripError, SET } from "./art.mjs";
+import {
+  STRIP_KEY, STRIP_GEN, STRIP_DIR, DEFAULT_CROP, REF_BG, stripPrompt, stripRect, refSize, stripStems, stripErrorCode, stripRefOf,
+  stripBatchFailures, cleanCrop
+} from "./strip.mjs";
 import { chromaCutout } from "./chroma.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId } from "./gen-plan.mjs";
@@ -379,6 +383,10 @@ function onBatchUpdate(rec) {
   if (!["done", "error", "cancelled"].includes(rec.status)) return;
   if (!rec.completedAt || Date.now() - rec.completedAt > 15 * 60_000) return;   // old records seen at start-up
   reportedBatches.add(rec.id);
+  for (const f of stripBatchFailures(rec, APPLY_ID)) {
+    const actor = game.actors?.find?.((a) => a.uuid === f.actorUuid);
+    if (actor) stripFailed(actor, { code: f.code, message: f.error });
+  }
   const fails = depthBatchFailures(rec, APPLY_ID);
   if (!fails.length) return;
   const nameOf = (uuid) => game.actors?.find?.((a) => a.uuid === uuid)?.name ?? "";
@@ -647,6 +655,9 @@ async function onBatchResult({ path, payload, cost }) {
         .then(() => ui.notifications?.info(game.i18n.format("MTH.Gen.Notify.ExprSubmitted", { name: actor.name, n: items.length })))
         .catch((e) => { console.error(`${MODULE_ID} | expressions batch after the anchor`, e); ui.notifications?.error(game.i18n.format("MTH.Gen.Notify.ExprFailed", { name: actor.name, error: e.message })); }), 0);
     }
+  } else if (p.kind === STRIP_KEY) {
+    try { await processStrip({ actor, rawPath: path, crop: p.crop, model: p.model, quality: p.quality, cost }); }
+    catch (e) { await stripFailed(actor, { code: "failed", message: `${e?.message ?? e} (raw: ${path})` }); throw e; }
   } else if (p.kind === "depth") {
     await onDepthResult({ path, payload: p });
   } else if (p.kind === "expr") {
@@ -668,7 +679,7 @@ export function pendingBatches(actorUuid = null) {
       const p = i.meta.payload ?? {};
       if (actorUuid && p.actorUuid !== actorUuid) continue;
       if (done.has(i.id)) continue;
-      out.push({ batchId: rec.id, status: rec.status, createdAt: rec.createdAt, kind: p.kind, key: p.kind === "anchor" ? "neutral" : p.key, then: (p.then?.items ?? []).map((t) => t.key) });
+      out.push({ batchId: rec.id, status: rec.status, createdAt: rec.createdAt, kind: p.kind, key: p.kind === "anchor" ? "neutral" : p.kind === STRIP_KEY ? STRIP_KEY : p.key, then: (p.then?.items ?? []).map((t) => t.key) });
     }
   }
   return out;
@@ -682,6 +693,152 @@ export function startPolling() {
     if (!pendingBatches().length) { clearInterval(pollTimer); pollTimer = null; return; }
     aigen()?.batch?.checkBatches?.({ force: true });
   }, POLL_MS);
+}
+
+// ------------------------------------------------------------------------------------------------ VS eye strip
+// One paid picture per character (strip.mjs): a 1536x1024 edit of the reference (the anchor cutout, else the portrait,
+// flattened on a dark grey), its own model / quality (default 2.5 Sunburst medium), Now or Batch like the rest. The raw
+// picture is kept (lossless, provider bytes); the band (full width x width / 4, centre `crop`) is cut here into a lossless
+// PNG and becomes art.vsStrip. A refusal by the provider (moderation) is remembered in art.vsStripGen.error and told to
+// the GM: the VS then keeps using the face band cut from the character's picture.
+
+const stripBase = (actor) => `${(actor.name ?? "").slugify?.({ strict: true }) || "actor"}-${actor.id}`.slice(0, 60);
+
+/** The reference of an actor's strip: {path, source} (strip.mjs stripRefOf) or null. */
+export function stripRefFor(actor) {
+  return stripRefOf(normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET], sourceOf(actor));
+}
+
+/** The reference picture flattened on REF_BG, longest side at most 1024 -> PNG Blob. */
+async function stripRefBlob(path) {
+  const bmp = await loadBitmap(path);
+  try {
+    const { w, h } = refSize(bmp.width, bmp.height);
+    const c = new OffscreenCanvas(w, h);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = `rgb(${REF_BG.join(",")})`; ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bmp, 0, 0, w, h);
+    return await c.convertToBlob({ type: "image/png" });
+  } finally { bmp.close?.(); }
+}
+
+/**
+ * Cost of one strip before paying: opts {provider, model, quality, mode}. Never throws.
+ * @returns {{ok:boolean, cost:number, hasKey:boolean, canBatch:boolean, mode:"batch"|"now", modelLabel:string, quality:string, size:string, error?:string}}
+ */
+export function estimateStrip(opts) {
+  try {
+    const api = aigen();
+    const canBatch = !!api.providers.supportsBatchFor(opts.provider, opts.model);
+    const mode = opts.mode === "batch" && canBatch ? "batch" : "now";
+    const e = api.estimateGeneration({ typeKey: TYPE_KEY, width: STRIP_GEN.w, height: STRIP_GEN.h, provider: opts.provider, model: opts.model, quality: opts.quality, refsCount: 1, mode: mode === "batch" ? "batch" : "sync" });
+    const c = calibrated(e.perImage, { model: e.model, quality: e.quality, mode: e.mode, source: e.source });
+    return { ok: true, cost: c.cost, hasKey: e.hasKey, canBatch, mode, modelLabel: e.modelLabel, quality: e.quality, size: `${e.width}×${e.height}` };
+  } catch (e) {
+    return { ok: false, cost: NaN, hasKey: false, canBatch: false, mode: "now", modelLabel: "", quality: "", size: "", error: String(e?.message ?? e) };
+  }
+}
+
+/** Cut the band of `rawPath` at `crop` and upload it (lossless PNG). -> {path, center} */
+async function cutStrip(actor, rawPath, crop) {
+  const bmp = await loadBitmap(rawPath);
+  let rgba, rect;
+  try {
+    rect = stripRect(bmp.width, bmp.height, crop);
+    const c = new OffscreenCanvas(rect.sw, rect.sh);
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(bmp, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, rect.sw, rect.sh);
+    rgba = ctx.getImageData(0, 0, rect.sw, rect.sh).data;
+  } finally { bmp.close?.(); }
+  const r = /\.([a-z0-9]{6})_raw\.[a-z0-9]+$/i.exec(rawPath)?.[1] ?? rnd();
+  const st = stripStems(stripBase(actor), r, rect.center);
+  const path = await uploadPng(STRIP_DIR, st.band, await encodeRgb(rgba, rect.sw, rect.sh));
+  return { path, center: rect.center };
+}
+
+/** A strip picture arrived (Now or Batch): cut the band, write art.vsStrip (+ the raw picture for a later re-crop). */
+export async function processStrip({ actor, rawPath, crop = DEFAULT_CROP, model, quality, cost }) {
+  setProgress(actor.uuid, STRIP_KEY, "processing");
+  try {
+    const band = await cutStrip(actor, rawPath, cleanCrop(crop));
+    await writeArt(actor, (a) => putStrip(a, { img: band.path, raw: rawPath, crop: band.center, model, quality, cost: Number(cost) || 0, at: Date.now() }));
+    setProgress(actor.uuid, STRIP_KEY, null);
+    return band.path;
+  } catch (e) {
+    setProgress(actor.uuid, STRIP_KEY, "failed");
+    throw e;
+  }
+}
+
+/** Cut the band again from the kept raw picture (free, no call). */
+export async function recropActorStrip(actor, crop) {
+  const g = normalizeArt(actor.getFlag(MODULE_ID, "art")).vsStripGen;
+  if (!g?.raw) throw new Error("noRaw");
+  setProgress(actor.uuid, STRIP_KEY, "processing");
+  try {
+    const band = await cutStrip(actor, g.raw, cleanCrop(crop));
+    const next = await writeArt(actor, (a) => (a.vsStripGen?.raw === g.raw ? recropStrip(a, { img: band.path, crop: band.center }) : null));
+    if (!next) throw new Error("changed");
+    return band.path;
+  } finally { setProgress(actor.uuid, STRIP_KEY, null); }
+}
+
+/** A strip try failed: remember it on the actor and tell the GM (a refusal clearly: the VS uses the face band). */
+export async function stripFailed(actor, err) {
+  const code = err?.code === "moderation" ? "moderation" : stripErrorCode(err);
+  const text = String(err?.message ?? err ?? "").slice(0, 300);
+  setProgress(actor.uuid, STRIP_KEY, null);
+  try { await writeArt(actor, (a) => setStripError(a, { code, text, at: Date.now() })); } catch (e) { console.warn(`${MODULE_ID} | strip error note`, e); }
+  if (code === "moderation") ui.notifications?.warn(game.i18n.format("MTH.Gen.Strip.Refused", { name: actor.name }), { permanent: true });
+  else ui.notifications?.error(game.i18n.format("MTH.Gen.Strip.Failed", { name: actor.name, error: text }), { permanent: true });
+  return code;
+}
+
+/** Now: one strip while the GM waits. -> {ok, cost, code?} (a provider failure is reported, not thrown). */
+export async function runStripNow(actor, opts, { signal } = {}) {
+  const ref = stripRefFor(actor);
+  if (!ref) throw new Error("noPortrait");
+  const r = rnd();
+  const st = stripStems(stripBase(actor), r);
+  setProgress(actor.uuid, STRIP_KEY, "generating");
+  let res;
+  try {
+    res = await aigen().generateImage({
+      typeKey: TYPE_KEY, description: stripPrompt(), name: st.raw, editImage: await stripRefBlob(ref.path), width: STRIP_GEN.w, height: STRIP_GEN.h,
+      provider: opts.provider, model: opts.model, quality: opts.quality,
+      saveTo: { dir: STRIP_DIR, name: st.raw, exactName: true }, output: { passthrough: true }, caller: MODULE_ID, signal
+    });
+  } catch (e) {
+    if (e?.candidates?.length) res = await saveCandidate(e, STRIP_DIR, st.raw);   // paid for: never lose it
+    else if (e?.name === "AbortError") { setProgress(actor.uuid, STRIP_KEY, null); throw e; }
+    else { console.warn(`${MODULE_ID} | strip`, e); return { ok: false, cost: 0, code: await stripFailed(actor, e) }; }
+  }
+  try {
+    await processStrip({ actor, rawPath: res.path, model: opts.model, quality: opts.quality, cost: res.cost });
+    return { ok: true, cost: Number(res.cost) || 0 };
+  } catch (e) {
+    console.error(`${MODULE_ID} | strip cut`, e);
+    return { ok: false, cost: Number(res.cost) || 0, code: await stripFailed(actor, { code: "failed", message: `${e.message} (raw: ${res.path})` }) };
+  }
+}
+
+/** Batch: the strip as its own one-item batch (its model may differ from the expressions'). */
+export async function submitStrip(actor, opts) {
+  const ref = stripRefFor(actor);
+  if (!ref) throw new Error("noPortrait");
+  const r = rnd();
+  const st = stripStems(stripBase(actor), r);
+  const rec = await aigen().submitImageBatch({
+    typeKey: TYPE_KEY, apply: APPLY_ID, provider: opts.provider, model: opts.model, quality: opts.quality, caller: MODULE_ID,
+    items: [{
+      id: itemId(STRIP_KEY, r), description: stripPrompt(), name: st.raw, editImage: await stripRefBlob(ref.path), width: STRIP_GEN.w, height: STRIP_GEN.h,
+      saveTo: { dir: STRIP_DIR, name: st.raw },
+      payload: { kind: STRIP_KEY, actorUuid: actor.uuid, r, crop: DEFAULT_CROP, model: opts.model, quality: opts.quality, ref: ref.source }
+    }]
+  });
+  startPolling();
+  return rec;
 }
 
 // ------------------------------------------------------------------------------------------------ registration
