@@ -1,0 +1,403 @@
+// Expressions phase 2: generating a character's anchor and expressions inside Foundry (GM only), through moinens-ai-gen.
+// Plan dev/expressions-plan.md §4 as overridden by the user's decisions (§14):
+//  - ANCHOR: one paid repaint of the portrait on a flat key colour at the portrait's exact size; it IS the neutral
+//    expression and the base of all the others.
+//  - EXPRESSION: a whole-image edit of the anchor's keyed picture only (never of another expression); the result is
+//    fitted to the portrait's exact size (the head may move), cut out by chroma, and gets its own depth map.
+//  - Now (sync) or Batch (OpenAI gpt-image-2.5 / Gemini: half price, ~1.5 min in the live test, up to 24 h); the GM picks
+//    model, quality and mode in the workshop and confirms the estimate before anything is paid.
+// After the picture arrives (this browser, no paid step): fit to the canvas -> `<key>.<r>_key.png` (lossless RGB) ->
+// chroma -> `<key>.<r>.png` (lossless RGBA, straight alpha) -> depth map from the keyed picture (ai-gen api.depth) ->
+// the whole art flag is written with _replace through one queue. A bust on stage showing that key is refreshed.
+import { MODULE_ID } from "../constants.mjs";
+import { normalizeArt, putAnchor, putExpression, setExpressionDepth, SET } from "./art.mjs";
+import { chromaCutout } from "./chroma.mjs";
+import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
+import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId } from "./gen-plan.mjs";
+
+export const AIGEN = "moinens-ai-gen";
+export const TYPE_KEY = `${MODULE_ID}.expression`;
+export const APPLY_ID = `${MODULE_ID}.expr`;
+const AIGEN_SCRIPTS = `/modules/${AIGEN}/scripts`;
+const FAST_PARALLEL = 2;
+const POLL_MS = 30_000;
+
+export const aigen = () => { const m = game.modules.get(AIGEN); return m?.active ? m.api ?? null : null; };
+/** Can THIS client generate (GM, ai-gen active with the phase-2 API)? */
+export const canGenerate = () => !!(game.user?.isGM && aigen()?.generateImage && aigen()?.submitImageBatch);
+const lib = { post: null, save: null };
+const aigenLib = async () => {
+  lib.post ??= await import(`${AIGEN_SCRIPTS}/depth/post.mjs`);
+  lib.save ??= await import(`${AIGEN_SCRIPTS}/save-image.mjs`);
+  return lib;
+};
+
+/** In-memory progress of Now runs and of batch results being processed here: actorUuid -> Map(key -> state). */
+export const progress = new Map();
+const setProgress = (actorUuid, key, state) => {
+  let m = progress.get(actorUuid);
+  if (!m) progress.set(actorUuid, m = new Map());
+  if (state) m.set(key, state); else m.delete(key);
+  Hooks.callAll(`${MODULE_ID}.genProgress`, actorUuid, key, state);
+};
+
+// ------------------------------------------------------------------------------------------------ sources & files
+
+/** The portrait the anchor repaints: the v1 original (`base`) when the flag still has it, else the actor's image. */
+export function sourceOf(actor) {
+  const raw = actor?.getFlag?.(MODULE_ID, "art");
+  const p = (typeof raw?.base === "string" && raw.base) || actor?.img || "";
+  return /^icons\/svg\//.test(p) || /\.svg$/i.test(p) ? "" : p;
+}
+const route = (p) => (/^(https?:|data:|blob:)/.test(p) ? p : foundry.utils.getRoute(p));
+async function loadBitmap(path) {
+  const res = await fetch(route(path), { cache: "no-store" });
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return createImageBitmap(await res.blob());
+}
+/** Natural size of an image file. */
+export async function imageSize(path) {
+  const bmp = await loadBitmap(path);
+  try { return { w: bmp.width, h: bmp.height }; } finally { bmp.close?.(); }
+}
+/** Draw the model's picture into the canvas size (fitRect) -> opaque RGBA pixels. */
+function fitPixels(bmp, w, h) {
+  const r = fitRect(bmp.width, bmp.height, w, h);
+  const c = new OffscreenCanvas(w, h);
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bmp, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h);
+  return { data: ctx.getImageData(0, 0, w, h).data, fit: r };
+}
+async function uploadPng(dir, stem, bytes) {
+  const { save } = await aigenLib();
+  await save.ensureDir(dir);
+  const file = new File([bytes], `${stem}.png`, { type: "image/png" });
+  return (await save.uploadOrThrow(dir, file, { optimized: true })).path;   // optimized: local-media-optimizer keeps it
+}
+async function encodeRgb(rgba, w, h) {
+  const { post } = await aigenLib();
+  const raw = new Uint8Array(w * h * 3);
+  for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) { raw[j] = rgba[i]; raw[j + 1] = rgba[i + 1]; raw[j + 2] = rgba[i + 2]; }
+  return post.encodePng({ width: w, height: h, colorType: 2, bitDepth: 8, raw });
+}
+async function encodeRgba(rgba, w, h) {
+  const { post } = await aigenLib();
+  return post.encodePng({ width: w, height: h, colorType: 6, bitDepth: 8, raw: new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength) });
+}
+
+/** Depth map of a keyed picture (ai-gen's browser engine, figure mask off: it does not run on the 3070 Ti). "" on failure. */
+export async function depthFor(path) {
+  const d = aigen()?.depth;
+  if (!d?.run) { console.warn(`${MODULE_ID} | depth: ai-gen api.depth is not available`); return { depth: "", error: "noDepthApi" }; }
+  try {
+    const r = await d.run({ path, depth: { mask: { enabled: false } } });
+    return { depth: r?.depthPath ?? "", error: r?.depthPath ? "" : "noPath" };
+  } catch (e) {
+    console.warn(`${MODULE_ID} | depth for ${path} failed`, e);
+    return { depth: "", error: String(e?.message ?? e) };
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ flag queue
+
+let chain = Promise.resolve();
+/** Read the actor's art fresh, change it (pure fn -> new art or null), save the WHOLE flag with _replace. Serialised. */
+export function writeArt(actor, change) {
+  const run = chain.then(async () => {
+    const fresh = game.actors.get(actor.id) ?? actor;
+    const next = change(normalizeArt(fresh.getFlag(MODULE_ID, "art")));
+    if (!next) return null;
+    await fresh.update({ [`flags.${MODULE_ID}.art`]: foundry.data.operators.ForcedReplacement.create(next) });
+    return next;
+  });
+  chain = run.catch(() => {});
+  return run;
+}
+
+/** Busts on stage that show this actor's `key` get the new files (one `set` each through the writer). */
+async function refreshStage(actor, key) {
+  const api = game.modules.get(MODULE_ID)?.api;
+  if (!api) return;
+  for (const e of Object.values(api.getState().entries)) {
+    if (e.actorUuid !== actor.uuid || e.emotion !== key) continue;
+    try { await api.setExpression(e.id, key); } catch (err) { console.warn(`${MODULE_ID} | refresh stage after generation`, err); }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ one result
+
+/**
+ * Turn one generated picture (saved raw, lossless) into a set file group and write the flag.
+ * @param {object} j  {actor, kind: "anchor"|"expr", key, r, rawPath, canvas, setId, keyColor, level, model, quality, cost, src}
+ */
+export async function processResult(j) {
+  const { actor, kind } = j;
+  const key = kind === "anchor" ? "neutral" : j.key;
+  setProgress(actor.uuid, key, "processing");
+  try {
+    const art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
+    const set = art.sets[SET];
+    const canvas = kind === "anchor" ? j.canvas : set.canvas;
+    if (!canvas?.w || !canvas?.h) throw new Error("noCanvas");
+    const setId = kind === "anchor" ? (j.setId || set.id) : (set.id || j.setId); // a new anchor may open a new folder
+    const dir = setDir(setId);
+    const st = stems(kind === "anchor" ? "anchor" : key, j.r);
+    const bmp = await loadBitmap(j.rawPath);
+    let px;
+    try { px = fitPixels(bmp, canvas.w, canvas.h); } finally { bmp.close?.(); }
+    const keyedPath = await uploadPng(dir, st.keyed, await encodeRgb(px.data, canvas.w, canvas.h));
+    const kc = cleanKeyId(kind === "anchor" ? j.keyColor : set.anchor?.keyColor);
+    const cut = chromaCutout(px.data, canvas.w, canvas.h, { key: keyColor(kc).rgb });
+    if (!cut) throw Object.assign(new Error("noKey"), { permanent: true, keyedPath });
+    const imgPath = await uploadPng(dir, st.cut, await encodeRgba(cut.rgba, canvas.w, canvas.h));
+    setProgress(actor.uuid, key, "depth");
+    const d = await depthFor(keyedPath);
+    const at = Date.now();
+    const common = { img: imgPath, depth: d.depth, raw: j.rawPath, keyed: keyedPath, model: j.model, quality: j.quality, cost: Number(j.cost) || 0 };
+    if (kind === "anchor") {
+      await writeArt(actor, (a) => putAnchor(a, { setId, canvas, anchor: { ...common, keyColor: kc, src: j.src, at } }));
+    } else {
+      const anchorAt = normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET].anchor?.at;
+      await writeArt(actor, (a) => putExpression(a, key, { ...common, level: cleanLevel(j.level), at, anchorAt: j.anchorAt ?? anchorAt }));
+    }
+    await refreshStage(actor, key);
+    setProgress(actor.uuid, key, null);
+    return { key, img: imgPath, depth: d.depth, depthError: d.error, chroma: cut.stats, fit: px.fit };
+  } catch (e) {
+    setProgress(actor.uuid, key, "failed");
+    throw e;
+  }
+}
+
+/** Compute (again) the depth map of one expression from its keyed picture (free, local). */
+export async function regenerateDepth(actor, key) {
+  const it = normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET].items[key];
+  if (!it?.keyed) throw new Error("noKeyed");
+  setProgress(actor.uuid, key, "depth");
+  try {
+    const d = await depthFor(it.keyed);
+    if (!d.depth) throw new Error(d.error || "depth");
+    await writeArt(actor, (a) => setExpressionDepth(a, key, d.depth));
+    await refreshStage(actor, key);
+    return d.depth;
+  } finally { setProgress(actor.uuid, key, null); }
+}
+
+// ------------------------------------------------------------------------------------------------ estimate
+
+/**
+ * Cost of a run before paying (ai-gen's estimate for the chosen provider / model / quality / mode at the canvas size).
+ * opts: {provider, model, quality, anchorQuality, mode: "now"|"batch"}. Returns estimateRun(...) + {canBatch, noBatchReason, hasKey, size}.
+ */
+export function estimateFor(actorCanvas, jobs, opts) {
+  const api = aigen();
+  const base = { typeKey: TYPE_KEY, width: actorCanvas.w, height: actorCanvas.h, provider: opts.provider, model: opts.model, refsCount: 1, mode: opts.mode === "batch" ? "batch" : "sync" };
+  const info = api.estimateGeneration({ ...base, quality: opts.quality });
+  let source = info.source;
+  const run = estimateRun(jobs, opts, ({ quality, count }) => {
+    const e = api.estimateGeneration({ ...base, quality, count });
+    const c = calibrated(e.perImage, { model: e.model, quality: e.quality, mode: e.mode, source: e.source });
+    if (c.source === "measured") source = "measured";
+    return c.cost * count;
+  });
+  return { ...run, canBatch: info.canBatch, noBatchReason: info.noBatchReason, hasKey: info.hasKey, size: `${info.width}×${info.height}`, modelLabel: info.modelLabel, source };
+}
+
+// ------------------------------------------------------------------------------------------------ Now (sync)
+
+async function saveCandidate(e, dir, stem) {
+  const blob = e?.candidates?.[0]?.blob;
+  if (!blob) throw e;
+  const { save } = await aigenLib();
+  const r = await save.saveImageBlobEx(blob, { dir, name: stem, exactName: true, passthrough: true, ifExists: "reuse" });
+  return { path: r.path, cost: Number(e.cost) || 0 };
+}
+
+async function generateNow({ actor, kind, key, prompt, editImage, canvas, setId, quality, provider, model, signal }) {
+  const api = aigen();
+  const r = rnd();
+  const dir = setDir(setId);
+  const st = stems(kind === "anchor" ? "anchor" : key, r);
+  setProgress(actor.uuid, kind === "anchor" ? "neutral" : key, "generating");
+  let res;
+  try {
+    res = await api.generateImage({
+      typeKey: TYPE_KEY, description: prompt, name: st.raw, editImage, width: canvas.w, height: canvas.h, provider, model, quality,
+      saveTo: { dir, name: st.raw, exactName: true }, output: { passthrough: true }, caller: MODULE_ID, signal
+    });
+  } catch (e) {
+    if (e?.candidates?.length) res = await saveCandidate(e, dir, st.raw);   // paid for: never lose it
+    else { setProgress(actor.uuid, kind === "anchor" ? "neutral" : key, e?.name === "AbortError" ? null : "failed"); throw e; }
+  }
+  return { r, rawPath: res.path, cost: res.cost };
+}
+
+/**
+ * Now mode: anchor first (when asked), then the expressions with at most FAST_PARALLEL requests at once.
+ * @returns {Promise<{done:string[], failed:{key:string, error:string}[], cost:number}>}
+ */
+export async function runNow(actor, jobs, opts, { signal } = {}) {
+  const out = { done: [], failed: [], cost: 0 };
+  const { provider, model } = opts;
+  let art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
+  let setId = runSetId(art.sets[SET]);
+  if (jobs.anchor) {
+    const src = sourceOf(actor);
+    if (!src) throw new Error("noPortrait");
+    const canvas = await imageSize(src);
+    try {
+      const g = await generateNow({ actor, kind: "anchor", prompt: jobs.anchorPrompt, editImage: src, canvas, setId, quality: opts.anchorQuality, provider, model, signal });
+      out.cost += g.cost;
+      await processResult({ actor, kind: "anchor", r: g.r, rawPath: g.rawPath, canvas, setId, keyColor: opts.keyColor, model, quality: opts.anchorQuality, cost: g.cost, src });
+      out.done.push("neutral");
+    } catch (e) {
+      out.failed.push({ key: "neutral", error: String(e?.message ?? e) });
+      return out;   // no anchor, no expressions
+    }
+    art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
+  }
+  const anchor = art.sets[SET].anchor;
+  if (jobs.items.length && !anchor) throw new Error("noAnchor");
+  setId = art.sets[SET].id;
+  const canvas = art.sets[SET].canvas;
+  const queue = [...jobs.items];
+  const worker = async () => {
+    while (queue.length) {
+      if (signal?.aborted) return;
+      const it = queue.shift();
+      try {
+        const g = await generateNow({ actor, kind: "expr", key: it.key, prompt: it.prompt, editImage: anchor.keyed, canvas, setId, quality: opts.quality, provider, model, signal });
+        out.cost += g.cost;
+        await processResult({ actor, kind: "expr", key: it.key, r: g.r, rawPath: g.rawPath, level: it.level, model, quality: opts.quality, cost: g.cost, anchorAt: anchor.at });
+        out.done.push(it.key);
+      } catch (e) {
+        out.failed.push({ key: it.key, error: String(e?.message ?? e) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FAST_PARALLEL, queue.length) }, worker));
+  return out;
+}
+
+// ------------------------------------------------------------------------------------------------ Batch
+
+/** Submit the expressions of `jobs.items` as one batch (edit source = the current anchor). */
+async function submitExpressions(actor, items, opts) {
+  const art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
+  const set = art.sets[SET];
+  if (!set.anchor) throw new Error("noAnchor");
+  const list = items.map((it) => {
+    const r = rnd();
+    const clause = it.clause || clauseFor(it.key, it.level);
+    return {
+      id: itemId(it.key, r), description: it.prompt ?? planJobs({ keys: [it.key], levels: { [it.key]: it.level }, clauses: { [it.key]: clause } }).items[0]?.prompt,
+      name: stems(it.key, r).raw, editImage: set.anchor.keyed, width: set.canvas.w, height: set.canvas.h,
+      saveTo: { dir: setDir(set.id), name: stems(it.key, r).raw },
+      payload: { kind: "expr", actorUuid: actor.uuid, key: it.key, r, level: cleanLevel(it.level), quality: opts.quality, model: opts.model, anchorAt: set.anchor.at }
+    };
+  });
+  const rec = await aigen().submitImageBatch({ typeKey: TYPE_KEY, apply: APPLY_ID, items: list, provider: opts.provider, model: opts.model, quality: opts.quality, caller: MODULE_ID });
+  startPolling();
+  return rec;
+}
+
+/** Batch mode: one batch for the anchor (its handler then submits the expressions), or the expressions directly. */
+export async function runBatch(actor, jobs, opts) {
+  const art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
+  if (!jobs.anchor) return submitExpressions(actor, jobs.items, opts);
+  const src = sourceOf(actor);
+  if (!src) throw new Error("noPortrait");
+  const canvas = await imageSize(src);
+  const setId = runSetId(art.sets[SET]);
+  const r = rnd();
+  const st = stems("anchor", r);
+  const then = jobs.items.length ? {
+    items: jobs.items.map((it) => ({ key: it.key, level: it.level, ...(it.clause !== clauseFor(it.key, it.level) ? { clause: it.clause } : {}) })),
+    quality: opts.quality, model: opts.model, provider: opts.provider
+  } : null;
+  const rec = await aigen().submitImageBatch({
+    typeKey: TYPE_KEY, apply: APPLY_ID, provider: opts.provider, model: opts.model, quality: opts.anchorQuality, caller: MODULE_ID,
+    items: [{
+      id: itemId("anchor", r), description: jobs.anchorPrompt, name: st.raw, editImage: src, width: canvas.w, height: canvas.h,
+      saveTo: { dir: setDir(setId), name: st.raw },
+      payload: { kind: "anchor", actorUuid: actor.uuid, r, setId, canvas, keyColor: cleanKeyId(opts.keyColor), src, quality: opts.anchorQuality, model: opts.model, then }
+    }]
+  });
+  startPolling();
+  return rec;
+}
+
+/** ai-gen hands every finished item of our batches here (after saving the raw picture losslessly under our name). */
+async function onBatchResult({ path, payload, cost }) {
+  const p = payload ?? {};
+  const actor = p.actorUuid ? await fromUuid(p.actorUuid).catch(() => null) : null;
+  if (!actor) throw Object.assign(new Error(`The actor ${p.actorUuid} is gone; the picture stays at ${path}.`), { permanent: true });
+  if (p.kind === "anchor") {
+    await processResult({ actor, kind: "anchor", r: p.r, rawPath: path, canvas: p.canvas, setId: p.setId, keyColor: p.keyColor, model: p.model, quality: p.quality, cost, src: p.src });
+    if (p.then?.items?.length) {
+      // the GM confirmed the whole set: the expressions go out as soon as their edit source (the anchor) exists
+      const items = p.then.items.map((it) => {
+        const level = cleanLevel(it.level);
+        const clause = it.clause || clauseFor(it.key, level);
+        return { key: it.key, level, clause, prompt: planJobs({ keys: [it.key], levels: { [it.key]: level }, clauses: { [it.key]: clause } }).items[0]?.prompt };
+      }).filter((it) => it.prompt);
+      setTimeout(() => submitExpressions(actor, items, { provider: p.then.provider, model: p.then.model, quality: p.then.quality })
+        .then(() => ui.notifications?.info(game.i18n.format("MTH.Gen.Notify.ExprSubmitted", { name: actor.name, n: items.length })))
+        .catch((e) => { console.error(`${MODULE_ID} | expressions batch after the anchor`, e); ui.notifications?.error(game.i18n.format("MTH.Gen.Notify.ExprFailed", { name: actor.name, error: e.message })); }), 0);
+    }
+  } else if (p.kind === "expr") {
+    await processResult({ actor, kind: "expr", key: p.key, r: p.r, rawPath: path, level: p.level, model: p.model, quality: p.quality, cost, anchorAt: p.anchorAt });
+  } else throw Object.assign(new Error("unknown payload"), { permanent: true });
+}
+
+/** Our active batches (ai-gen records), with the actor and keys they will fill. */
+export function pendingBatches(actorUuid = null) {
+  const api = aigen();
+  const list = api?.batch?.listBatches?.() ?? [];
+  const out = [];
+  for (const rec of list) {
+    if (!["submitting", "pending", "cancelling"].includes(rec.status)) continue;
+    const mine = (rec.items ?? []).filter((i) => i.meta?.apply === APPLY_ID);
+    if (!mine.length) continue;
+    const done = new Set(rec.ingest?.ids ?? []);
+    for (const i of mine) {
+      const p = i.meta.payload ?? {};
+      if (actorUuid && p.actorUuid !== actorUuid) continue;
+      if (done.has(i.id)) continue;
+      out.push({ batchId: rec.id, status: rec.status, createdAt: rec.createdAt, kind: p.kind, key: p.kind === "anchor" ? "neutral" : p.key, then: (p.then?.items ?? []).map((t) => t.key) });
+    }
+  }
+  return out;
+}
+
+// ai-gen checks batches every 5 min; while one of ours is out, ask every 30 s (a GET per batch; the live test took ~1.5 min)
+let pollTimer = null;
+export function startPolling() {
+  if (pollTimer || !game.user?.isGM) return;
+  pollTimer = setInterval(() => {
+    if (!pendingBatches().length) { clearInterval(pollTimer); pollTimer = null; return; }
+    aigen()?.batch?.checkBatches?.({ force: true });
+  }, POLL_MS);
+}
+
+// ------------------------------------------------------------------------------------------------ registration
+
+function registerWithAigen(api) {
+  if (!game.user.isGM || !api?.registerImageType) return;
+  try {
+    api.registerImageType({
+      key: TYPE_KEY, label: "MTH.Gen.TypeLabel", group: "MTH.Gen.TypeGroup", owner: MODULE_ID, requiresRef: true,
+      // the prompt is built by Talking Heads (catalogue + key colour); the template only wraps it
+      defaults: { promptTemplate: "{description}", width: 1024, height: 1536, quality: "medium", provider: "openai", model: "gpt-image-2.5-flare",
+        refPurpose: "max", output: { maxEdge: 0, format: "png", quality: 1 } }
+    });
+  } catch (e) { console.warn(`${MODULE_ID} | ai-gen image type`, e); }
+  try { api.registerBatchApply?.(APPLY_ID, onBatchResult); } catch (e) { console.warn(`${MODULE_ID} | ai-gen batch handler`, e); }
+  if (pendingBatches().length) startPolling();
+}
+
+export function registerGeneration() {
+  Hooks.on("aiImageGen.ready", registerWithAigen);
+  Hooks.once("ready", () => { const api = aigen(); if (api?.registerBatchApply) registerWithAigen(api); });
+}

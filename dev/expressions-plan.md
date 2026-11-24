@@ -330,6 +330,29 @@ Teraz robimy tylko jedno: zestaw nazywa się `sets.base`, więc kolejne pozy to 
 5. „Usuń z listy”, przeładowanie świata: klucza nie ma we fladze (`getFlag`).
 6. MG ustawia popiersie aktora od zera (portret, cutout, mapa) w pracowni, bez konsoli.
 
+#### Faza 1b: stan (2026-11-24, część scenowa: pamięć, przeładowanie, przenikania, pomiar; bez commitu)
+Pracownia (pkt 5–6) należy do agenta fazy 2 (`scripts/expr/workshop.mjs`); tu: scena i renderery.
+
+**Zbudowane:**
+- `scripts/expr/lru.mjs` (czyste): `SizedLru` liczone w bajtach; nic nie wylatuje przy wstawieniu, `trim(chronione)` po załadowaniu i po zakończeniu przejścia; chronione = to, co popiersie pokazuje, do czego przechodzi, co ładuje, wpis czekający (`swap.mjs` `looksInUse`). `GPU_BUDGET` 128 MB. Obraz = RGBA8 z mipmapami (941×1672 → 8,0 MiB), mapa ai-gen = RGBA16F (576×1024 → 4,5 MiB).
+- `depth-aigen.mjs`: rozdzielony cache (obraz po ścieżce `img`, mapa po ścieżce `depth`; wspólna mapa wgrana raz), LRU, `dropImage`/`dropDepth` przy eksmisji, `memory()`; utrata kontekstu → popiersia płaskie, przywrócenie → nowy renderer, zasoby od nowa. `depth-view.mjs` (bez ai-gen): to samo LRU (klucze `c:<img>`, `d:<depth>|<img>`).
+- `scripts/expr/preload.mjs`: przeładowanie **bajtów plików** (blob URL) wszystkich min popierść na scenie, u każdego klienta, po kolei, budżet 48 MB, start po uspokojeniu sceny (nic nie czeka na wejście i każda pokazana mina jest na GPU). Powód: serwer Foundry wysyła `Cache-Control: no-store`, więc bez tego każda zmiana pobiera plik od nowa; tekstur całych zestawów nie przeładowujemy (9 min ≈ 118 MB GPU). Wszystkie ładowania (warstwa `<img>`, `probe`, oba renderery) idą przez `urlFor`.
+- Przenikania mieszane (`swap.mjs` `xfMode`/`glLayers`/`xfHold`): mina z mapą ↔ płaska. GL rysuje stronę z mapą, `<img>` płaską; płótno leży nad rzędem, więc przy GL→płaska stara warstwa jest na wierzchu i dostaje długą część (próg 0,3 zamiast 0,7). Suma alf nie spada w żadnym trybie (test). Po zakończeniu `depth-live` ustawiane od razu (bez klatki płaskiej).
+- Karta w tle: przenikanie kończy się od razu. `visibilitychange` nie wystarcza: w panelu przeglądarki aplikacji `visibilityState` zostaje „visible”, a oś czasu dokumentu stoi (zmierzone: 14 s postoju). Strażnik `watchXf`: co 500 ms, jeśli oś czasu się nie ruszyła, przejście kończy się cięciem; zwolnione tempo (nagrywarka `--slow`) oś przesuwa, więc nie przeszkadza.
+- Pasek PPM i lista min (uwaga użytkownika do wideo 1a: lista zasłaniała popiersie): pasek stoi OBOK nieprzezroczystych pikseli popiersia (strona kliknięcia, inaczej druga, inaczej nad nim), jako wąska kolumna; podąża za popiersiem, póki otwarty; nad podniesionym dolnym UI w widoku miniatur.
+- Dev: `dev/perf-depth.mjs` (A/B klas rendererów na tych samych popiersiach: `ab()`, zmiany min na żywym widoku: `swaps()`), `dev/expr-monitor.mjs` (klasyfikacja każdej klatki u klienta), `stageDebug()` w `stage.mjs`.
+
+**Wyniki (pas 1, RTX 3070 Ti, ekran 165 Hz, panel 1600×900; w tle działała gra Enshrouded, która zajmowała GPU):**
+1. Testy Node: `test-expr-lru` 7/7 (nowy), `test-expr-swap` 10/10 (4 nowe: tryb mieszany, warstwy GL, zasoby w użyciu), `test-expr-art` 11/11, `test-state` 17/17, `test-speaker` 12/12, `test-voice` 13/13, `test-expr-gen` 19/19 (agent fazy 2). ✔
+2. Kryteria 1a z przenikaniem, u gracza (nagrywarka headless, 8 popierść, sekwencja 10 zmian: GL, mieszane w obie strony, DOM): ready 27–331 ms, done 337–644 ms (przebieg bez obciążenia); monitor: 0 klatek VANISH, 0 klatek FALLBACK w oknach zmian (FALLBACK tylko w 0–3 s po wejściu gracza, ładowanie startowe, jak w 1a). Renderer zapasowy `depth-view.mjs` uruchomiony na żywo u MG (8 popierść, 13 zmian, wszystkie tryby): 0 VANISH/FALLBACK, ready 22–95 ms, done 331–391 ms. ✔ (prostokąt ±0,5 px i spóźniony gracz nie były mierzone ponownie: ta część kodu się nie zmieniła)
+3. Czas klatki, 8 popierść z głębią, A/B klasy renderera na tych samych popiersiach (2 rundy × 20 s bezczynnie + 20 s ruchu kursora, plus runda w odwrotnej kolejności): koszt CPU `draw()` p50/p99: baza (a06315f~1) 0,4/1,5 ms, 1a 0,4/1,5–1,7 ms, 1b 0,4–0,5/1,6 ms; czas GPU (zapytania czasowe) p50 0,34 ms we wszystkich trzech. Odstęp rAF p50 6,1 ms (165 Hz) we wszystkich; p99 30–66 ms we wszystkich wariantach, zależny od chwili, nie od wariantu (w odwrotnej kolejności 1b miał najlepszy wynik: 30,3 ms wobec 48,5 bazy) — to obciążenie GPU przez grę w tle, więc bazy 6,1/6,2 ms nie dało się dziś odtworzyć. Podczas 24 zmian min (8 popierść × 3) p99 rAF w oknach zmian = p99 całego przebiegu (54,5 ms), `draw()` p99 1,8 ms. Wniosek: brak regresji kosztu klatki (CPU i GPU) wobec bazy; warunek „p99 ≤ baza + 10%” na odstępie rAF niezweryfikowany przy czystym GPU.
+4. Pamięć GL: 24 zmiany na 8 popiersiach i 27 zmian po kolei przez 3 zestawy po 9 min: maks. 125,1 MB (licznik `memory()`, liczba tekstur w rendererze = liczbie w liczniku, czyli zwolnione naprawdę); renderer zapasowy maks. 120 MB. ✔ Przeładowanie: 60 plików, 10,6 MB bajtów. Utrata i przywrócenie kontekstu WebGL: 8 → 0 → 8 popierść w głębi. ✔
+5–6. Pracownia: agent fazy 2.
+- Karta w tle (panel aplikacji, oś czasu stoi): zmiana zakończona po 722 ms od wywołania (wcześniej wisiała do kolejnej zmiany). ✔
+- Pasek PPM: MG, pierwsze i ostatnie popiersie, widok pełny i miniatur: pasek z listą nie nachodzi na prostokąt obrazka popiersia (0 px), kilka zmian z rzędu, pasek zostaje i podąża. ✔
+
+**Niezweryfikowane:** p99 rAF wobec 6,1/6,2 ms bez obciążenia GPU; czas u gracza przez prawdziwy zdalny host (przeładowanie bajtów powinno go skrócić najbardziej); zachowanie prawdziwej karty w tle w Chrome (`visibilitychange` + strażnik; testowany tylko panel aplikacji); galeria miniatur i klawisze 1–9 z zakresu 1b nie zrobione (lista tekstowa została, przeniesiona obok popiersia). Fikstury są syntetyczne (ta sama twarz z przesuniętą głową): nagrania z nimi służą tylko do kontroli technicznej, nie pokazują wyglądu funkcji.
+
 ### Faza 2: generowanie min
 **Zakres:**
 - ai-gen: `saveTo.exactName`, `output.passthrough` (+ test w `dev/` ai-gen);
@@ -340,6 +363,12 @@ Teraz robimy tylko jedno: zestaw nazywa się `sets.base`, więc kolejne pozy to 
 2. Za zgodą Q5: jeden portret Invincible daje 8 min; ≥ 6 ze statusem `ok` za pierwszym razem; koszt z logu ai-gen ≤ $1.
 3. Skrypt porównania: poza elipsą łaty różnica pikseli miny i kotwicy = 0.
 4. Użytkownik ocenił wideo przełączania (webm).
+
+**Stan (2026-11-24, agent fazy 2): zbudowane według §14, czeka na ocenę wideo i zgodę na model głębi.** Łata głowy, rejestracja i `anchorFromCutout` (punkty 1 częściowo i 3) są nieaktualne wobec §14: mina to edycja CAŁEGO obrazu kotwicy, głowa może się ruszać, więc nie ma elipsy ani statusu `shifted`.
+- ai-gen: `saveTo.exactName` + `output.passthrough` (bezstratnie, dokładna nazwa), `editImage` (pełny rozmiar), nadpisanie provider/model/quality, `estimateGeneration({mode:"batch"})`, `submitImageBatch` + `registerBatchApply` (batch dla innych modułów), `encodePng` RGBA; test `dev/test-api-exact-batch.mjs`.
+- TH: `expr/catalog.mjs`, `chroma.mjs`, `gen-plan.mjs`, `generate.mjs`, `workshop.mjs` (pracownia: model, tryb teraz/batch, jakości, kolor klucza, limit $, siatka 9 min z poziomem, regeneracją, cofnięciem i głębią, koszt i zgoda przed zapłatą); test `dev/test-expr-gen.mjs` (20).
+- Na żywo (pas 1): Szara Wampirzyca, kotwica high + 8 min medium, Flare 2.5 batch: 9/9 za pierwszym razem, 0 błędów, koszt $0.1086 (szacunek $0.109), pliki u dostawcy usunięte; lista 1a, scena i cofnięcie działają. Status `flat`, bo model głębi nie jest w pamięci przeglądarki pasa (pobranie bez zgody zabronione).
+- Rudy z mackami: gotowy zestaw z testu Flare 2.5 przepuszczony przez ten sam potok, głębia zastępcza (mapa portretu × alfa miny); nagranie gracza w scratchpad `expr2/rudy-expressions-*.webm`.
 
 ### Faza 3: znacznik z czatu (+ kwerenda gracza przy Q3 = tak)
 **Gotowe, gdy:**
@@ -476,3 +505,4 @@ Recenzja: `dev/review-expressions-plan.md`. Numery linii recenzenta dla `state.m
 - **Q4:** bez min z czatu, ani znacznika `:klucz:`, ani klasyfikatora. Minę zmienia się tylko ręcznie.
 - **Q5:** tak, pierwszy płatny test zatwierdzony (jeden portret z Invincible, GPT Image 2.6 medium, limit 1 $).
 - **Q6:** tak, ToonOut w fazie 4 (instalacja/pobranie i tak dopiero za osobną zgodą w momencie instalacji).
+- **Jakość (2026-11-24):** domyślnie MEDIUM; MG może wybrać high. Zmierzone na Flare 2.5 batch: medium 0,0105 $ / minę (280 tok. wyjścia), high 0,0238 $ / minę (1162 tok.).

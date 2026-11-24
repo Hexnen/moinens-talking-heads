@@ -1,0 +1,321 @@
+// Expressions phase 2: the workshop window (GM only). One actor: its anchor (= neutral) and the 8 other expressions of the
+// catalogue, the model / quality / Now-or-Batch choice with the cost before paying, single regeneration, back to the
+// previous version, depth again, and "show on stage". Entry points: the actor directory's context menu and
+// api.openWorkshop(actor). Without moinens-ai-gen the window still lists the set (nothing to generate with).
+import { MODULE_ID } from "../constants.mjs";
+import { normalizeArt, revertExpression, expressionStatus, SET } from "./art.mjs";
+import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY, cleanLevel, cleanKeyId } from "./catalog.mjs";
+import { planJobs, overCap } from "./gen-plan.mjs";
+import {
+  aigen, canGenerate, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, writeArt,
+  regenerateDepth, startPolling
+} from "./generate.mjs";
+
+const { ApplicationV2, DialogV2 } = foundry.applications.api;
+const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
+const t = (k, data) => (data ? game.i18n.format(`MTH.Gen.${k}`, data) : game.i18n.localize(`MTH.Gen.${k}`));
+const PREFS = "genPrefs";
+const usd = (v) => `$${(Number(v) || 0).toFixed(3)}`;
+const DEFAULT_PREFS = Object.freeze({ provider: "openai", model: "gpt-image-2.5-flare", mode: "batch", quality: "medium", anchorQuality: "high", cap: 1, keyColor: DEFAULT_KEY });
+
+function prefs() {
+  let p = {};
+  try { p = game.settings.get(MODULE_ID, PREFS) ?? {}; } catch { /* not registered */ }
+  return { ...DEFAULT_PREFS, ...p };
+}
+const savePrefs = (p) => game.settings.set(MODULE_ID, PREFS, p).catch(() => {});
+
+export class ExpressionWorkshop extends ApplicationV2 {
+  static DEFAULT_OPTIONS = {
+    classes: ["mth-workshop"],
+    window: { title: "MTH.Gen.Title", icon: "fa-solid fa-face-smile", resizable: true },
+    position: { width: 860, height: "auto" },
+    actions: {
+      generate: ExpressionWorkshop.#onGenerate,
+      regen: ExpressionWorkshop.#onRegen,
+      revert: ExpressionWorkshop.#onRevert,
+      depth: ExpressionWorkshop.#onDepth,
+      stage: ExpressionWorkshop.#onStage,
+      check: ExpressionWorkshop.#onCheck,
+      selectMissing: ExpressionWorkshop.#onSelectMissing
+    }
+  };
+
+  static #open = new Map();
+  /** Open (or bring up) the workshop of an actor (the BASE actor of a token). */
+  static open(actor) {
+    if (!game.user.isGM) return null;
+    const a = actor?.token?.baseActor ?? actor?.baseActor ?? actor;
+    if (!a?.uuid) return null;
+    let app = ExpressionWorkshop.#open.get(a.uuid);
+    if (!app) { app = new ExpressionWorkshop({ id: `mth-workshop-${a.id}` }, a); ExpressionWorkshop.#open.set(a.uuid, app); }
+    app.render({ force: true });
+    return app;
+  }
+
+  constructor(options, actor) {
+    super(options);
+    this.actor = actor;
+    this.prefs = prefs();
+    this.levels = {};      // key -> 1..3 (this window; default 2)
+    this.selected = null;  // Set of keys ("neutral" = the anchor), null = default selection
+    this.busy = false;
+    this.canvasSize = null;
+    this.hooks = [];
+  }
+
+  get title() { return `${game.i18n.localize("MTH.Gen.Title")}: ${this.actor.name}`; }
+
+  #art() { return normalizeArt(this.actor.getFlag(MODULE_ID, "art")); }
+
+  #defaultSelection(art) {
+    const set = art.sets[SET];
+    const sel = new Set(GENERATED_KEYS.filter((k) => !set.items[k]));
+    if (!set.anchor) { sel.add("neutral"); for (const k of GENERATED_KEYS) sel.add(k); }
+    return sel;
+  }
+
+  async _prepareContext() {
+    const art = this.#art();
+    const set = art.sets[SET];
+    this.selected ??= this.#defaultSelection(art);
+    const gen = canGenerate();
+    const src = sourceOf(this.actor);
+    if (!this.canvasSize) {
+      this.canvasSize = set.canvas ?? (src ? await imageSize(src).catch(() => null) : null);
+    }
+    const pend = pendingBatches(this.actor.uuid);
+    const pendKeys = new Map();
+    for (const p of pend) { pendKeys.set(p.key, "batch"); for (const k of p.then) pendKeys.set(k, "afterAnchor"); }
+    const prog = progress.get(this.actor.uuid) ?? new Map();
+    const keys = ["neutral", ...GENERATED_KEYS, ...set.order.filter((k) => !CATALOG[k])];
+    const tiles = keys.map((key) => {
+      const it = set.items[key];
+      const status = prog.get(key) ?? pendKeys.get(key) ?? expressionStatus(art, key);
+      return {
+        key, label: game.i18n.has(`MTH.Expr.${key}`) ? game.i18n.localize(`MTH.Expr.${key}`) : (it?.label || key),
+        img: it?.img ?? "", status, isAnchor: key === "neutral",
+        level: cleanLevel(this.levels[key] ?? it?.level ?? DEFAULT_LEVEL), catalog: !!CATALOG[key],
+        selected: this.selected.has(key), canRevert: !!it?.history?.length, hasKeyed: !!it?.keyed,
+        info: it ? [it.model, it.quality, it.level ? `L${it.level}` : "", it.cost ? usd(it.cost) : ""].filter(Boolean).join(" · ") : ""
+      };
+    });
+    let est = null, estError = "";
+    const jobs = this.#jobs(art);
+    if (gen && this.canvasSize && (jobs.anchor || jobs.items.length)) {
+      try { est = estimateFor(this.canvasSize, jobs, this.prefs); } catch (e) { estError = e.message; }
+    }
+    const api = aigen();
+    const models = gen ? ["openai", "gemini"].flatMap((p) => api.providers.listModels(p).map((m) => ({ value: `${p}|${m.id}`, label: `${api.providers.PROVIDERS[p].label}: ${m.label}`, batch: api.providers.supportsBatchFor(p, m.id), qualities: m.qualities ?? null })))
+      : [];
+    const cur = models.find((m) => m.value === `${this.prefs.provider}|${this.prefs.model}`);
+    return {
+      gen, src, set, tiles, est, estError, jobs, models, cur, pend, prefs: this.prefs, busy: this.busy,
+      noAigen: !aigen(), canBatch: !!cur?.batch, qualities: cur?.qualities ?? null,
+      canvas: this.canvasSize, onStage: !!this.#entryId()
+    };
+  }
+
+  #jobs(art = this.#art()) {
+    const sel = this.selected ?? new Set();
+    const keys = GENERATED_KEYS.filter((k) => sel.has(k));
+    const hasAnchor = !!art.sets[SET].anchor;
+    const levels = Object.fromEntries(keys.map((k) => [k, cleanLevel(this.levels[k] ?? art.sets[SET].items[k]?.level ?? DEFAULT_LEVEL)]));
+    return planJobs({ keys, levels, anchor: sel.has("neutral") || (!hasAnchor && keys.length > 0), keyColor: cleanKeyId(this.prefs.keyColor) });
+  }
+
+  #entryId() {
+    const st = game.modules.get(MODULE_ID)?.api?.getState?.();
+    return Object.values(st?.entries ?? {}).find((e) => e.actorUuid === this.actor.uuid)?.id ?? null;
+  }
+
+  async _renderHTML(c) {
+    const opt = (v, label, sel, dis = false) => `<option value="${esc(v)}"${sel ? " selected" : ""}${dis ? " disabled" : ""}>${esc(label)}</option>`;
+    const statusText = (s) => t(`Status.${s}`);
+    const tiles = c.tiles.map((x) => `
+      <div class="mth-ws-tile is-${esc(x.status)}${x.selected ? " is-selected" : ""}" data-key="${esc(x.key)}">
+        <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${esc(x.key)}"${x.selected ? " checked" : ""}${c.busy ? " disabled" : ""}>` : ""}
+          <span class="mth-ws-name">${esc(x.label)}${x.isAnchor ? ` <em>(${esc(t("Anchor"))})</em>` : ""}</span></label>
+        <div class="mth-ws-thumb">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<i class="fa-solid fa-image"></i>`}</div>
+        <div class="mth-ws-status">${esc(statusText(x.status))}</div>
+        ${x.info ? `<div class="mth-ws-info">${esc(x.info)}</div>` : ""}
+        <div class="mth-ws-row">
+          ${x.catalog && !x.isAnchor ? `<select name="level-${esc(x.key)}" data-tooltip="${esc(t("Level.Hint"))}"${c.busy ? " disabled" : ""}>${LEVELS.map((l) => opt(l, t(`Level.${l}`), l === x.level)).join("")}</select>` : ""}
+          ${c.gen ? `<button type="button" data-action="regen" data-key="${esc(x.key)}" data-tooltip="${esc(t(x.isAnchor ? "RegenAnchor" : "Regen"))}"${c.busy ? " disabled" : ""}><i class="fa-solid fa-rotate"></i></button>` : ""}
+          ${x.canRevert ? `<button type="button" data-action="revert" data-key="${esc(x.key)}" data-tooltip="${esc(t("Revert"))}"${c.busy ? " disabled" : ""}><i class="fa-solid fa-clock-rotate-left"></i></button>` : ""}
+          ${x.hasKeyed && c.gen ? `<button type="button" data-action="depth" data-key="${esc(x.key)}" data-tooltip="${esc(t("Depth"))}"${c.busy ? " disabled" : ""}><i class="fa-solid fa-layer-group"></i></button>` : ""}
+          ${x.img ? `<button type="button" data-action="stage" data-key="${esc(x.key)}" data-tooltip="${esc(t("Stage"))}"><i class="fa-solid fa-masks-theater"></i></button>` : ""}
+        </div>
+      </div>`).join("");
+    const est = c.est;
+    const estLine = !c.gen ? "" : c.estError ? `<p class="notification error">${esc(c.estError)}</p>`
+      : !est ? `<p class="hint">${esc(t("Nothing"))}</p>`
+      : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${c.jobs.anchor ? `${esc(t("Anchor"))} ${usd(est.anchor)} + ` : ""}${c.jobs.items.length} × ${usd(est.perExpression)} = <strong>${usd(est.total)}</strong>
+         · ${esc(est.modelLabel)} · ${esc(c.prefs.mode === "batch" ? t("Mode.batch") : t("Mode.now"))} · ${esc(est.size)}${est.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}
+         ${overCap(est.total, c.prefs.cap) ? `<br><span class="mth-ws-warn">${esc(t("OverCap", { cap: usd(c.prefs.cap) }))}</span>` : ""}</p>`;
+    const pend = c.pend.length ? `<p class="mth-ws-pending"><i class="fa-solid fa-hourglass-half"></i> ${esc(t("Pending", { n: c.pend.length }))}
+      <button type="button" data-action="check">${esc(t("CheckNow"))}</button></p>` : "";
+    const settings = !c.gen ? `<p class="notification warning">${esc(t(c.noAigen ? "NoAigen" : "NoApi"))}</p>` : `
+      <fieldset class="mth-ws-settings"><legend>${esc(t("Settings"))}</legend>
+        <div class="form-group"><label>${esc(t("Model"))}</label><div class="form-fields"><select name="model"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.provider}|${c.prefs.model}`)).join("")}</select></div></div>
+        <div class="form-group"><label>${esc(t("Mode.label"))}</label><div class="form-fields"><select name="mode"${c.busy ? " disabled" : ""}>
+          ${opt("batch", t("Mode.batch"), c.prefs.mode === "batch" && c.canBatch, !c.canBatch)}${opt("now", t("Mode.now"), c.prefs.mode !== "batch" || !c.canBatch)}</select></div>
+          <p class="hint">${esc(t(c.canBatch ? "Mode.hint" : "Mode.noBatch"))}</p></div>
+        ${c.qualities ? `<div class="form-group"><label>${esc(t("Quality.anchor"))}</label><div class="form-fields"><select name="anchorQuality"${c.busy ? " disabled" : ""}>${c.qualities.map((q) => opt(q, q, q === c.prefs.anchorQuality)).join("")}</select></div></div>
+        <div class="form-group"><label>${esc(t("Quality.expr"))}</label><div class="form-fields"><select name="quality"${c.busy ? " disabled" : ""}>${c.qualities.map((q) => opt(q, q, q === c.prefs.quality)).join("")}</select></div></div>` : ""}
+        <div class="form-group"><label>${esc(t("KeyColor"))}</label><div class="form-fields"><select name="keyColor"${c.busy ? " disabled" : ""}>${Object.keys(KEY_COLORS).map((k) => opt(k, t(`Key.${k}`), k === cleanKeyId(c.prefs.keyColor))).join("")}</select></div>
+          <p class="hint">${esc(t("KeyColorHint"))}</p></div>
+        <div class="form-group"><label>${esc(t("Cap"))}</label><div class="form-fields"><input type="number" name="cap" min="0" step="0.05" value="${esc(c.prefs.cap)}"${c.busy ? " disabled" : ""}></div>
+          <p class="hint">${esc(t("CapHint"))}</p></div>
+      </fieldset>`;
+    const head = `
+      <div class="mth-ws-head">
+        <div class="mth-ws-src">${c.src ? `<img src="${esc(c.src)}" alt="">` : ""}<span>${esc(t("Source"))}${c.canvas ? ` · ${c.canvas.w}×${c.canvas.h}` : ""}</span></div>
+        <div class="mth-ws-about"><p>${esc(t("About"))}</p>${c.set.anchor ? "" : `<p class="hint">${esc(t("NoAnchorYet"))}</p>`}${!c.src ? `<p class="notification warning">${esc(t("NoPortrait"))}</p>` : ""}</div>
+      </div>`;
+    const div = document.createElement("div");
+    div.innerHTML = `${head}${settings}<div class="mth-ws-grid">${tiles}</div>${pend}${estLine}
+      ${c.gen ? `<footer class="form-footer">
+        <button type="button" data-action="selectMissing"${c.busy ? " disabled" : ""}><i class="fa-solid fa-list-check"></i> ${esc(t("SelectMissing"))}</button>
+        <button type="button" data-action="generate" class="mth-ws-go"${c.busy || !c.est || !c.src ? " disabled" : ""}><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(t("Generate"))}${c.est ? ` (${usd(c.est.total)})` : ""}</button>
+      </footer>` : ""}`;
+    return div;
+  }
+
+  _replaceHTML(result, content) { content.replaceChildren(...result.childNodes); }
+
+  _onRender(context, options) {
+    super._onRender?.(context, options);
+    if (!options.isFirstRender) return;
+    this.element.addEventListener("change", (ev) => {
+      const el = ev.target;
+      if (el.name === "sel") { el.checked ? this.selected.add(el.value) : this.selected.delete(el.value); }
+      else if (el.name?.startsWith("level-")) this.levels[el.name.slice(6)] = cleanLevel(el.value);
+      else if (el.name === "model") { const [provider, model] = el.value.split("|"); Object.assign(this.prefs, { provider, model }); this.#fitPrefs(); savePrefs(this.prefs); }
+      else if (["mode", "quality", "anchorQuality", "keyColor"].includes(el.name)) { this.prefs[el.name] = el.value; savePrefs(this.prefs); }
+      else if (el.name === "cap") { this.prefs.cap = Math.max(0, Number(el.value) || 0); savePrefs(this.prefs); }
+      else return;
+      this.render();
+    });
+    const refresh = foundry.utils.debounce(() => { if (this.rendered) this.render(); }, 150);
+    this.hooks.push(["updateActor", Hooks.on("updateActor", (a) => { if (a.uuid === this.actor.uuid) refresh(); })]);
+    this.hooks.push(["aiImageGen.batchUpdate", Hooks.on("aiImageGen.batchUpdate", refresh)]);
+    this.hooks.push([`${MODULE_ID}.genProgress`, Hooks.on(`${MODULE_ID}.genProgress`, (uuid) => { if (uuid === this.actor.uuid) refresh(); })]);
+    this.hooks.push([`moinensTalkingHeads.stageChanged`, Hooks.on("moinensTalkingHeads.stageChanged", refresh)]);
+  }
+
+  /** A model without batch falls back to Now; a quality the model lacks falls back to its default. */
+  #fitPrefs() {
+    const api = aigen(); if (!api) return;
+    const m = api.providers.listModels(this.prefs.provider).find((x) => x.id === this.prefs.model);
+    if (!api.providers.supportsBatchFor(this.prefs.provider, this.prefs.model)) this.prefs.mode = "now";
+    if (m?.qualities) for (const k of ["quality", "anchorQuality"]) if (!m.qualities.includes(this.prefs[k])) this.prefs[k] = m.defaultQuality ?? "medium";
+  }
+
+  _onClose(options) {
+    for (const [name, id] of this.hooks) Hooks.off(name, id);
+    this.hooks = [];
+    ExpressionWorkshop.#open.delete(this.actor.uuid);
+    super._onClose?.(options);
+  }
+
+  /** Confirm the estimate, then run (Now: here, with progress on the tiles; Batch: submitted, results arrive later). */
+  async #run(jobs) {
+    if (this.busy) return;
+    this.#fitPrefs();
+    const p = { ...this.prefs, mode: this.prefs.mode === "batch" && aigen().providers.supportsBatchFor(this.prefs.provider, this.prefs.model) ? "batch" : "now" };
+    const canvas = this.canvasSize ?? await imageSize(sourceOf(this.actor));
+    const est = estimateFor(canvas, jobs, p);
+    if (!est.hasKey) return ui.notifications.warn(t("NoKey"));
+    if (overCap(est.total, p.cap)) return ui.notifications.warn(t("OverCap", { cap: usd(p.cap) }));
+    const lines = [
+      jobs.anchor ? `<li>${esc(t("Anchor"))} (${esc(p.anchorQuality)}): ${usd(est.anchor)}</li>` : "",
+      jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => `${i.key} L${i.level}`).join(", "))}</small></li>` : ""
+    ].join("");
+    const ok = await DialogV2.confirm({
+      window: { title: t("Confirm.Title") },
+      content: `<p>${esc(t("Confirm.Text", { name: this.actor.name, model: est.modelLabel, mode: t(p.mode === "batch" ? "Mode.batch" : "Mode.now") }))}</p><ul>${lines}</ul>
+        <p><strong>${esc(t("Estimate"))}: ${usd(est.total)}</strong></p><p class="hint">${esc(t(p.mode === "batch" ? "Confirm.Batch" : "Confirm.Now"))}</p>`,
+      rejectClose: false, modal: true
+    });
+    if (!ok) return;
+    this.busy = true; this.render();
+    try {
+      if (p.mode === "batch") {
+        await runBatch(this.actor, jobs, p);
+        ui.notifications.info(t("Notify.Submitted", { name: this.actor.name }));
+        startPolling();
+      } else {
+        const r = await runNow(this.actor, jobs, p);
+        const msg = t("Notify.NowDone", { name: this.actor.name, done: r.done.length, cost: usd(r.cost) });
+        if (r.failed.length) ui.notifications.warn(`${msg} ${t("Notify.Failed", { list: r.failed.map((f) => `${f.key}: ${f.error}`).join("; ") })}`);
+        else ui.notifications.info(msg);
+      }
+      this.selected = new Set();
+    } catch (e) {
+      console.error(`${MODULE_ID} | generation`, e);
+      ui.notifications.error(t("Notify.Error", { error: e.message }));
+    } finally {
+      this.busy = false;
+      if (this.rendered) this.render();
+    }
+  }
+
+  static async #onGenerate() { await this.#run(this.#jobs()); }
+
+  static async #onRegen(_ev, el) {
+    const key = el.dataset.key;
+    const art = this.#art();
+    const level = cleanLevel(this.levels[key] ?? art.sets[SET].items[key]?.level ?? DEFAULT_LEVEL);
+    const jobs = key === "neutral" ? planJobs({ anchor: true, keyColor: cleanKeyId(this.prefs.keyColor) })
+      : planJobs({ keys: [key], levels: { [key]: level }, anchor: !art.sets[SET].anchor, keyColor: cleanKeyId(this.prefs.keyColor) });
+    await this.#run(jobs);
+  }
+
+  static async #onRevert(_ev, el) {
+    const key = el.dataset.key;
+    await writeArt(this.actor, (a) => revertExpression(a, key));
+    const api = game.modules.get(MODULE_ID)?.api;
+    for (const e of Object.values(api?.getState().entries ?? {})) if (e.actorUuid === this.actor.uuid && e.emotion === key) await api.setExpression(e.id, key).catch(() => {});
+  }
+
+  static async #onDepth(_ev, el) {
+    try { await regenerateDepth(this.actor, el.dataset.key); ui.notifications.info(t("Notify.DepthDone")); }
+    catch (e) { ui.notifications.error(t("Notify.Error", { error: e.message })); }
+  }
+
+  static async #onStage(_ev, el) {
+    const api = game.modules.get(MODULE_ID)?.api;
+    if (!api) return;
+    try {
+      let id = this.#entryId();
+      if (!id) id = (await api.show(this.actor)).id;
+      await api.setExpression(id, el.dataset.key);
+    } catch (e) { ui.notifications.error(t("Notify.Error", { error: e.message })); }
+  }
+
+  static #onCheck() { aigen()?.batch?.checkBatches?.({ force: true }); }
+
+  static #onSelectMissing() {
+    const art = this.#art();
+    this.selected = new Set(GENERATED_KEYS.filter((k) => !art.sets[SET].items[k] || expressionStatus(art, k) === "oldAnchor"));
+    if (!art.sets[SET].anchor) this.selected.add("neutral");
+    this.render();
+  }
+}
+
+function onActorContext(_app, options) {
+  options.push({
+    label: "MTH.Gen.Menu",
+    icon: "fa-solid fa-face-smile",
+    visible: () => game.user.isGM,
+    onClick: (_event, li) => { const a = game.actors.get(li.closest("[data-entry-id]")?.dataset.entryId); if (a) ExpressionWorkshop.open(a); }
+  });
+}
+
+export function registerWorkshop() {
+  game.settings.register(MODULE_ID, PREFS, { scope: "client", config: false, type: Object, default: { ...DEFAULT_PREFS } });
+  Hooks.on("getActorContextOptions", onActorContext);
+}
+
+export const openWorkshop = (actor) => ExpressionWorkshop.open(actor);

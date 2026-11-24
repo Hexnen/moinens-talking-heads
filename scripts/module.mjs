@@ -9,6 +9,8 @@ import { registerControls } from "./controls.mjs";
 import { registerVoice } from "./voice.mjs";
 import { artOf, registerExpressions, setExpression, listExpressions } from "./expr/expressions.mjs";
 import { resolveExpression } from "./expr/art.mjs";
+import { registerGeneration } from "./expr/generate.mjs";
+import { registerWorkshop, openWorkshop } from "./expr/workshop.mjs";
 
 const HOOK = "moinensTalkingHeads";
 const focus = { chat: new ChatFocus(), voice: null, timer: null, last: undefined };
@@ -143,6 +145,8 @@ function buildApi() {
     setEmotion: setExpression, // phase 0 name: it only stored text nobody read; now the same as setExpression
     /** [{key, label, img, depth, isDefault, active}] of a staged bust. */
     listExpressions,
+    /** GM: the expressions workshop of an actor (generate the anchor + expressions through moinens-ai-gen). */
+    openWorkshop,
     pin: (id = null) => stageOp({ type: "pin", id }),
     combatView: (view) => stageOp({ type: "combatView", view }),
     COMBAT_VIEWS,
@@ -166,6 +170,8 @@ Hooks.once("init", () => {
   registerStage();
   registerControls();
   registerVoice();
+  registerGeneration();
+  registerWorkshop();
 });
 
 Hooks.once("ready", () => {

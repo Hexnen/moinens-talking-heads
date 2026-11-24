@@ -8,7 +8,13 @@
 //   { v: 2, displayName?, heightMul?, offsetY?, flip?,             bust fields, unchanged from v1
 //     sets: { base: {                                               the only set until poses (phase 5)
 //       id, canvas: {w, h} | null, default: "neutral", order: [key...],
-//       items: { [key]: { label, img, depth, origin, at } } } } }
+//       anchor: null | { img, depth, raw, keyed, keyColor, src, model, quality, cost, at },     phase 2 (generation)
+//       items: { [key]: { label, img, depth, origin, at,
+//                         raw?, keyed?, level?, model?, quality?, cost?, anchorAt?, history?: [{img, depth, raw, keyed, level, at}] } } } } }
+// Phase 2: the anchor = one paid repaint of the portrait on a flat key colour at the portrait's exact size (user §14 Q1);
+// it IS the neutral expression. Every other expression is a whole-image edit of the anchor's keyed picture (`keyed`,
+// portrait size, lossless), cut out by chroma (`img`, PNG with alpha) with its own depth map (`depth`). `raw` = the
+// provider's own bytes (lossless, as returned). `anchorAt` = the anchor it was made from (a newer anchor = "old anchor").
 // v1 ({base, cutout, depth}) is read as a set "base" with one expression "neutral" (lazy migration: nothing is written
 // until the GM changes something). Every read goes through normalizeArt(); entryFor() never looks at the v1 fields.
 import { cleanPath, cleanText } from "../state.mjs";
@@ -21,11 +27,41 @@ export const KEY_RE = /^[a-z0-9_-]{1,40}$/;
 export const EMOTIONS = Object.freeze(["neutral", "smile", "laugh", "sad", "angry", "surprise", "shy", "worry", "determined"]);
 export const MAX_ITEMS = 64;
 const ORIGINS = ["anchor", "gen", "upload", "fixture"];
+export const MAX_HISTORY = 3;
+const QUALITIES = ["low", "medium", "high", "xhigh", "max", "auto"];
+const finite = (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const shortText = (v, n = 60) => (typeof v === "string" ? v.replace(/[^\w.:/ -]/g, "").slice(0, n) : "");
 
 const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
 const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
 const cleanKey = (k) => (typeof k === "string" && KEY_RE.test(k) ? k : "");
 const posInt = (v) => (Number.isSafeInteger(v) && v > 0 && v <= 16384 ? v : 0);
+
+/** Optional generation fields shared by items, history entries and the anchor (only the valid ones are kept). */
+function genFields(raw, out) {
+  for (const k of ["raw", "keyed"]) { const v = cleanPath(raw[k]); if (v) out[k] = v; }
+  if ([1, 2, 3].includes(raw.level)) out.level = raw.level;
+  const model = shortText(raw.model); if (model) out.model = model;
+  if (QUALITIES.includes(raw.quality)) out.quality = raw.quality;
+  const cost = finite(raw.cost); if (cost !== undefined && cost >= 0) out.cost = cost;
+  const anchorAt = finite(raw.anchorAt); if (anchorAt !== undefined) out.anchorAt = anchorAt;
+  return out;
+}
+
+function cleanHistory(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const h of raw) {
+    if (out.length >= MAX_HISTORY) break;
+    if (!isObj(h)) continue;
+    const img = cleanPath(h.img);
+    if (!img) continue;
+    const e = genFields(h, { img, depth: cleanPath(h.depth) });
+    if (Number.isFinite(h.at)) e.at = h.at;
+    out.push(e);
+  }
+  return out;
+}
 
 function cleanItem(raw) {
   if (!isObj(raw)) return null;
@@ -33,15 +69,30 @@ function cleanItem(raw) {
   if (!img) return null;
   const it = { label: cleanText(raw.label, 40), img, depth: cleanPath(raw.depth), origin: ORIGINS.includes(raw.origin) ? raw.origin : "upload" };
   if (Number.isFinite(raw.at)) it.at = raw.at;
+  genFields(raw, it);
+  const history = cleanHistory(raw.history);
+  if (history.length) it.history = history;
   return it;
 }
 
+function cleanAnchor(raw) {
+  if (!isObj(raw)) return null;
+  const img = cleanPath(raw.img), keyed = cleanPath(raw.keyed);
+  if (!img || !keyed) return null;   // an anchor is usable only with its cutout AND its keyed picture (the edit source)
+  const a = genFields(raw, { img, depth: cleanPath(raw.depth), keyed });
+  a.keyColor = ["cyan", "magenta", "green"].includes(raw.keyColor) ? raw.keyColor : "cyan";
+  const src = cleanPath(raw.src); if (src) a.src = src;
+  a.at = Number.isFinite(raw.at) ? raw.at : 0;
+  return a;
+}
+
 function cleanSet(raw) {
-  const set = { id: "", canvas: null, default: "", order: [], items: {} };
+  const set = { id: "", canvas: null, default: "", order: [], items: {}, anchor: null };
   if (!isObj(raw)) return set;
   set.id = /^[A-Za-z0-9_-]{1,40}$/.test(raw.id ?? "") ? raw.id : "";
   const w = posInt(own(raw.canvas, "w")), h = posInt(own(raw.canvas, "h"));
   if (w && h) set.canvas = { w, h };
+  set.anchor = cleanAnchor(raw.anchor);
   const items = isObj(raw.items) ? raw.items : {};
   // order first (the GM's order), then any item the order forgot, in key order of the object
   const keys = [...(Array.isArray(raw.order) ? raw.order : []), ...Object.keys(items)];
@@ -139,4 +190,91 @@ export function makeThrottle(ms = 1000, { now = () => Date.now(), timer = (f, t)
       }, Math.max(0, wait));
     });
   };
+}
+
+// ------------------------------------------------------------------------------------------------ phase 2: writes
+// Pure: each takes a normalized art and returns a NEW normalized art (the caller saves the whole flag with _replace, so
+// removed keys and trimmed history really go away). Nothing here touches Foundry.
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+/** Catalogue order first (neutral, smile, ...), then the GM's own keys in their old order. */
+function sortOrder(order) {
+  const rank = (k) => { const i = EMOTIONS.indexOf(k); return i < 0 ? EMOTIONS.length : i; };
+  return order.map((k, i) => [k, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([k]) => k);
+}
+function pushHistory(prev) {
+  if (!prev) return [];
+  const { history = [], label, origin, ...cur } = prev;
+  return [cur, ...history].slice(0, MAX_HISTORY);
+}
+
+/**
+ * The anchor arrived: it becomes the set's anchor AND the neutral expression (user §14 Q1). The set gets its id (folder
+ * of the files) and canvas (= the portrait's size, every file of the set has it) when it has none yet. The previous
+ * neutral goes to its history.
+ */
+export function putAnchor(art, { setId, canvas, anchor }) {
+  const a = clone(normalizeArt(art));
+  const set = a.sets[SET];
+  if (setId && (!set.id || !set.anchor)) set.id = setId; // the first anchor of a fixture / upload set opens its own folder
+  if (canvas?.w && canvas?.h) set.canvas = { w: canvas.w, h: canvas.h };
+  set.anchor = anchor;
+  const prev = set.items.neutral;
+  set.items.neutral = { label: prev?.label ?? "", img: anchor.img, depth: anchor.depth ?? "", origin: "anchor", at: anchor.at,
+    raw: anchor.raw, keyed: anchor.keyed, model: anchor.model, quality: anchor.quality, cost: anchor.cost, anchorAt: anchor.at,
+    history: pushHistory(prev) };
+  if (!set.order.includes("neutral")) set.order.unshift("neutral");
+  set.order = sortOrder(set.order);
+  if (!set.default || !set.items[set.default]) set.default = "neutral";
+  return normalizeArt(a);
+}
+
+/** A generated (or regenerated) expression: the old files go to its history (MAX_HISTORY), the key joins the order. */
+export function putExpression(art, key, item) {
+  if (!KEY_RE.test(key ?? "")) throw new Error("badKey");
+  const a = clone(normalizeArt(art));
+  const set = a.sets[SET];
+  const prev = set.items[key];
+  set.items[key] = { label: prev?.label ?? item.label ?? "", origin: "gen", ...item, history: pushHistory(prev) };
+  if (!set.order.includes(key)) set.order.push(key);
+  set.order = sortOrder(set.order);
+  if (!set.default || !set.items[set.default]) set.default = set.items.neutral ? "neutral" : key;
+  return normalizeArt(a);
+}
+
+/** Back to the previous version of an expression (free: the files are still on disk). null when there is none. */
+export function revertExpression(art, key) {
+  const a = clone(normalizeArt(art));
+  const it = a.sets[SET].items[key];
+  if (!it?.history?.length) return null;
+  const [prev, ...rest] = it.history;
+  const { history, ...cur } = it;
+  a.sets[SET].items[key] = { label: it.label, origin: key === "neutral" && it.origin === "anchor" ? "anchor" : it.origin, ...prev, history: [...rest, cur].slice(0, MAX_HISTORY) };
+  return normalizeArt(a);
+}
+
+/** Set (or clear with "") the depth map of one expression. */
+export function setExpressionDepth(art, key, depth) {
+  const a = clone(normalizeArt(art));
+  const it = a.sets[SET].items[key];
+  if (!it) return null;
+  it.depth = depth || "";
+  if (key === "neutral" && a.sets[SET].anchor && it.img === a.sets[SET].anchor.img) a.sets[SET].anchor.depth = it.depth;
+  return normalizeArt(a);
+}
+
+/**
+ * Workshop status of one key: "missing" (no file), "ok", "flat" (no depth map), "oldAnchor" (made from an earlier
+ * anchor; still usable), "noAnchor" (made before / without any anchor: uploads, fixtures, v1).
+ */
+export function expressionStatus(art, key) {
+  const set = art?.sets?.[SET];
+  const it = set?.items?.[key];
+  if (!it) return "missing";
+  const anchorAt = set.anchor?.at;
+  if (key !== "neutral" || it.origin !== "anchor") {
+    if (anchorAt === undefined) return it.origin === "gen" ? "noAnchor" : (it.depth ? "ok" : "flat");
+    if (it.origin === "gen" && it.anchorAt !== anchorAt) return "oldAnchor";
+  }
+  return it.depth ? "ok" : "flat";
 }
