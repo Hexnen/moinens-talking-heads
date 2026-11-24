@@ -1,0 +1,143 @@
+// Moinen's Talking Heads, phase 0: stage state + single writer + chat speaker detection + API. No rendering yet
+// (phase 1). Plan: dev/proposal.md.
+import { MODULE_ID, STAGE_SETTING, COMBAT_VIEWS } from "./constants.mjs";
+import { normalizeState, findSame } from "./state.mjs";
+import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.mjs";
+import { registerWriter, stageOp, readStage, stageWriter } from "./writer.mjs";
+
+const HOOK = "moinensTalkingHeads";
+const focus = { chat: new ChatFocus(), voice: null, timer: null, last: undefined };
+
+function registerSettings() {
+  const f = foundry.data.fields;
+  game.settings.register(MODULE_ID, STAGE_SETTING, {
+    scope: "world", config: false, type: Object, default: normalizeState(null),
+    onChange: (value) => {
+      const state = normalizeState(value);
+      for (const id of [focus.chat.id, focus.chat.pending?.id]) if (id && !state.entries[id]) focus.chat.forget(id);
+      Hooks.callAll(`${HOOK}.stageChanged`, state);
+      refreshFocus();
+    }
+  });
+  game.settings.register(MODULE_ID, "focusDecay", {
+    name: "MTH.Settings.FocusDecay.Name", hint: "MTH.Settings.FocusDecay.Hint",
+    scope: "world", config: true,
+    type: new f.NumberField({ initial: 20, min: 0, max: 300, step: 5, integer: true }),
+    onChange: (v) => { focus.chat.decayMs = v * 1000; refreshFocus(); }
+  });
+  game.settings.register(MODULE_ID, "hideLocal", {
+    name: "MTH.Settings.HideLocal.Name", hint: "MTH.Settings.HideLocal.Hint",
+    scope: "client", config: true, type: new f.BooleanField({ initial: false }),
+    onChange: (v) => Hooks.callAll(`${HOOK}.hideLocal`, v)
+  });
+  game.settings.register(MODULE_ID, "height", {
+    name: "MTH.Settings.Height.Name", hint: "MTH.Settings.Height.Hint",
+    scope: "client", config: true,
+    type: new f.NumberField({ initial: 45, min: 30, max: 75, step: 5, integer: true })
+  });
+}
+
+/** Recompute the final focus; fire the hook when it changes; arm one timer for the next dwell / decay edge. */
+function refreshFocus() {
+  const now = Date.now();
+  const state = readStage();
+  const chat = focus.chat.current(now);
+  const id = resolveFocus({ pin: state.pin, voice: focus.voice, chat: chat && state.entries[chat] ? chat : null });
+  if (id !== focus.last) {
+    focus.last = id;
+    Hooks.callAll(`${HOOK}.speaker`, id ? state.entries[id] : null);
+  }
+  clearTimeout(focus.timer);
+  const next = focus.chat.nextChangeAt();
+  if (next !== null) focus.timer = setTimeout(refreshFocus, Math.max(50, next - now + 5));
+}
+
+const plainMessage = (m) => ({
+  style: m.style, whisper: m.whisper, blind: m.blind, rolls: m.rolls, speaker: m.speaker,
+  content: m.content, authorIsGM: !!m.author?.isGM
+});
+
+function onChatMessage(message) {
+  const c = classifyMessage(plainMessage(message));
+  if (!c) return;
+  const id = c.kind === "speech" ? matchEntry(readStage(), c.speaker) : null;
+  if (c.kind === "speech" && !id) return; // someone not on stage talked: focus stays where it was
+  focus.chat.speak(id, Date.now());
+  refreshFocus();
+}
+
+/** Late joiner / reload: the last qualifying line already in the log sets the chat focus. */
+function seedFromLog() {
+  const state = readStage();
+  const msgs = game.messages.contents;
+  for (let i = msgs.length - 1; i >= 0 && i >= msgs.length - 50; i--) {
+    const c = classifyMessage(plainMessage(msgs[i]));
+    if (!c) continue;
+    const id = c.kind === "speech" ? matchEntry(state, c.speaker) : null;
+    if (c.kind === "speech" && !id) continue;
+    const t = msgs[i].timestamp ?? Date.now();
+    focus.chat.speak(id, t);
+    break;
+  }
+  refreshFocus();
+}
+
+/** Clear the cast when a different scene is activated (decision 2026-11-24). Only the writer acts. */
+function onUpdateScene(scene, changes) {
+  if (changes.active !== true) return;
+  if (stageWriter()?.id !== game.user.id) return;
+  stageOp({ type: "clear" }).catch((e) => console.warn(`${MODULE_ID} | clear on scene change`, e));
+}
+
+/** Entry data for a Token / TokenDocument / Actor / UUID. Snapshots name and image (secret identity: token name). */
+async function entryFor(target) {
+  let doc = typeof target === "string" ? await fromUuid(target) : target;
+  if (doc?.document) doc = doc.document; // placeable Token -> TokenDocument
+  let token = null, actor = null;
+  if (doc instanceof foundry.documents.TokenDocument) { token = doc; actor = doc.actor; }
+  else if (doc instanceof foundry.documents.Actor) { actor = doc; token = doc.token ?? null; }
+  if (!actor) throw new Error("notActor");
+  const base = token ? (token.baseActor ?? actor) : actor;
+  const art = base.getFlag(MODULE_ID, "art") ?? {};
+  const name = art.displayName || token?.name || actor.prototypeToken?.name || actor.name;
+  const img = art.cutout || art.base || actor.img || token?.texture?.src || "";
+  return { actorUuid: base.uuid, tokenUuid: token?.uuid ?? "", name, img };
+}
+
+function buildApi() {
+  return {
+    apiVersion: 1,
+    /** Stage a token / actor / UUID (or update it in place when already on stage). Resolves {id, updated}. */
+    show: async (target, opts = {}) => stageOp({ type: "show", entry: { ...(await entryFor(target)), ...opts.entry }, at: opts.at }),
+    hide: (id) => stageOp({ type: "hide", id }),
+    clear: () => stageOp({ type: "clear" }),
+    reorder: (order) => stageOp({ type: "reorder", order }),
+    set: (id, patch) => stageOp({ type: "set", id, patch }),
+    setEmotion: (id, emotion) => stageOp({ type: "set", id, patch: { emotion } }),
+    pin: (id = null) => stageOp({ type: "pin", id }),
+    combatView: (view) => stageOp({ type: "combatView", view }),
+    COMBAT_VIEWS,
+    getState: () => readStage(),
+    /** Entry id standing for this token/actor, or null. */
+    find: async (target) => findSame(readStage(), await entryFor(target))?.id ?? null,
+    /** The entry in focus now (pin > voice > chat), or null. */
+    focus: () => { const s = readStage(); return focus.last ? s.entries[focus.last] ?? null : null; },
+    /** Voice input (phase 2b, Discord bot): the entry id speaking now, or null. */
+    setVoice: (id) => { focus.voice = id ?? null; refreshFocus(); },
+    writer: () => stageWriter()
+  };
+}
+
+Hooks.once("init", () => {
+  registerSettings();
+  registerWriter();
+  focus.chat.decayMs = (game.settings.get(MODULE_ID, "focusDecay") ?? 20) * 1000;
+  game.modules.get(MODULE_ID).api = buildApi();
+});
+
+Hooks.once("ready", () => {
+  Hooks.on("createChatMessage", onChatMessage);
+  Hooks.on("updateScene", onUpdateScene);
+  seedFromLog();
+  Hooks.callAll(`${HOOK}.ready`, game.modules.get(MODULE_ID).api);
+});

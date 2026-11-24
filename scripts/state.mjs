@@ -1,0 +1,179 @@
+// Stage state: pure reducer, no Foundry. The writer (writer.mjs) is the only caller that persists the result.
+//
+// State = { v, rev, order: entryId[], entries: { [id]: Entry }, pin: entryId|null, combatView }
+// Entry = { id, actorUuid, tokenUuid, name, img, emotion, flip, scale, offsetY }
+//
+// Every operation is ABSOLUTE ("set X to Y", never "toggle"), so replaying one twice gives the same result and two
+// queued operations never undo each other. Unknown / malformed input is dropped, never thrown on: a bad caller can
+// not corrupt the stored state. An entry is a CAST entry, not an actor: five guards made from one actor are five
+// entries (each with its own tokenUuid); `name` and `img` are snapshots taken when the GM staged them, so a player
+// without permission on the actor still sees them and a secret identity stays hidden.
+import { STATE_VERSION, LIMITS, COMBAT_VIEWS } from "./constants.mjs";
+
+const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
+
+/** Trimmed string capped at `max`, or "" for anything that is not a string. */
+export function cleanText(v, max) {
+  if (typeof v !== "string") return "";
+  return v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+}
+
+/**
+ * A usable image path: Data-relative ("worlds/x/a.webp", "modules/..."), or an http(s) URL. Everything with another
+ * scheme (data:, blob:, javascript:, file:) is refused. "" when refused.
+ */
+export function cleanPath(v) {
+  const s = cleanText(v, LIMITS.path);
+  if (!s) return "";
+  const m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+  if (m && !/^https?$/i.test(m[1])) return "";
+  if (/[<>"'`]/.test(s)) return "";
+  return s;
+}
+
+/** Document UUID shape (Actor.x, Scene.a.Token.b.Actor.c, Compendium.p.q.Actor.x); "" otherwise. */
+export function cleanUuid(v) {
+  const s = cleanText(v, 200);
+  return /^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9_-]+)+$/.test(s) ? s : "";
+}
+
+const num = (v, lo, hi, d) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+const RANGES = Object.freeze({ scale: [0.3, 2, 1], offsetY: [-0.5, 0.5, 0] });
+
+/** A clean entry, or null when it has no actor and no image to show. */
+export function cleanEntry(raw, id) {
+  if (!isObj(raw)) return null;
+  const e = {
+    id: cleanText(id ?? raw.id, 40),
+    actorUuid: cleanUuid(raw.actorUuid),
+    tokenUuid: cleanUuid(raw.tokenUuid),
+    name: cleanText(raw.name, LIMITS.name),
+    img: cleanPath(raw.img),
+    emotion: cleanText(raw.emotion, LIMITS.emotion),
+    flip: raw.flip === true,
+    scale: num(raw.scale, ...RANGES.scale),
+    offsetY: num(raw.offsetY, ...RANGES.offsetY)
+  };
+  if (!e.id || (!e.actorUuid && !e.img)) return null;
+  return e;
+}
+
+export function emptyState() {
+  return { v: STATE_VERSION, rev: 0, order: [], entries: {}, pin: null, combatView: "thumbs" };
+}
+
+/** Any stored value -> a valid state (order and entries agree, pin points at an entry, limits applied). */
+export function normalizeState(raw) {
+  const s = emptyState();
+  if (!isObj(raw)) return s;
+  s.rev = Number.isSafeInteger(raw.rev) && raw.rev >= 0 ? raw.rev : 0;
+  const entries = isObj(raw.entries) ? raw.entries : {};
+  const order = Array.isArray(raw.order) ? raw.order : [];
+  for (const id of order) {
+    if (typeof id !== "string" || s.entries[id] || s.order.length >= LIMITS.entries) continue;
+    const e = cleanEntry(own(entries, id), id);
+    if (!e) continue;
+    s.entries[id] = e;
+    s.order.push(id);
+  }
+  s.pin = typeof raw.pin === "string" && s.entries[raw.pin] ? raw.pin : null;
+  s.combatView = COMBAT_VIEWS.includes(raw.combatView) ? raw.combatView : "thumbs";
+  return s;
+}
+
+/** The entry already standing for the same token (or, without a token, the same actor), or null. */
+export function findSame(state, { actorUuid, tokenUuid }) {
+  for (const id of state.order) {
+    const e = state.entries[id];
+    if (tokenUuid ? e.tokenUuid === tokenUuid : !e.tokenUuid && e.actorUuid && e.actorUuid === actorUuid) return e;
+  }
+  return null;
+}
+
+const PATCH_KEYS = ["name", "img", "emotion", "flip", "scale", "offsetY"];
+
+/**
+ * Apply one operation. Returns { state, changed, result }. `state` is a NEW object when changed (the input is never
+ * mutated); `rev` grows by one per change. `ctx.newId()` makes entry ids (randomID in Foundry, a counter in tests).
+ * Operations:
+ *  - show    {entry, at?}      stage an entry; the same token/actor already on stage is updated in place instead
+ *  - hide    {id}              remove one entry
+ *  - clear   {}                remove everything (pin too)
+ *  - reorder {order}           new order; unknown ids dropped, missing ones keep their relative order at the end
+ *  - set     {id, patch}       absolute values for name / img / emotion / flip / scale / offsetY
+ *  - pin     {id|null}         GM focus that beats chat and voice; null releases it
+ *  - combatView {view}         "thumbs" | "full" | "hidden"
+ */
+export function applyOp(prev, op, ctx = {}) {
+  const base = normalizeState(prev);
+  const s = structuredClone(base);
+  const type = own(op, "type");
+  let result = null;
+  switch (type) {
+    case "show": {
+      const raw = own(op, "entry");
+      const probe = cleanEntry(raw, "probe");
+      if (!probe) return { state: base, changed: false, result: { error: "badEntry" } };
+      const same = findSame(s, probe);
+      if (same) {
+        for (const k of PATCH_KEYS) if (raw[k] !== undefined) same[k] = probe[k];
+        result = { id: same.id, updated: true };
+        break;
+      }
+      if (s.order.length >= LIMITS.entries) return { state: base, changed: false, result: { error: "full" } };
+      let id = cleanText(ctx.newId?.() ?? "", 40);
+      while (!id || s.entries[id]) id = `e${s.rev}-${Math.random().toString(36).slice(2, 8)}`;
+      s.entries[id] = { ...probe, id };
+      const at = own(op, "at");
+      if (Number.isInteger(at) && at >= 0 && at < s.order.length) s.order.splice(at, 0, id);
+      else s.order.push(id);
+      result = { id, updated: false };
+      break;
+    }
+    case "hide": {
+      const id = own(op, "id");
+      if (!s.entries[id]) return { state: base, changed: false, result: { error: "noEntry" } };
+      delete s.entries[id];
+      s.order = s.order.filter((x) => x !== id);
+      if (s.pin === id) s.pin = null;
+      break;
+    }
+    case "clear":
+      if (!s.order.length && s.pin === null) return { state: base, changed: false, result: null };
+      s.order = []; s.entries = {}; s.pin = null;
+      break;
+    case "reorder": {
+      const want = Array.isArray(op.order) ? op.order.filter((id, i, a) => s.entries[id] && a.indexOf(id) === i) : [];
+      s.order = [...want, ...s.order.filter((id) => !want.includes(id))];
+      break;
+    }
+    case "set": {
+      const e = s.entries[own(op, "id")];
+      const patch = own(op, "patch");
+      if (!e || !isObj(patch)) return { state: base, changed: false, result: { error: "noEntry" } };
+      const clean = cleanEntry({ ...e, ...patch }, e.id);
+      if (!clean) return { state: base, changed: false, result: { error: "badEntry" } };
+      for (const k of PATCH_KEYS) if (patch[k] !== undefined) e[k] = clean[k];
+      break;
+    }
+    case "pin": {
+      const id = own(op, "id");
+      if (id !== null && !s.entries[id]) return { state: base, changed: false, result: { error: "noEntry" } };
+      s.pin = id;
+      break;
+    }
+    case "combatView": {
+      const view = own(op, "view");
+      if (!COMBAT_VIEWS.includes(view)) return { state: base, changed: false, result: { error: "badView" } };
+      s.combatView = view;
+      break;
+    }
+    default:
+      return { state: base, changed: false, result: { error: "badOp" } };
+  }
+  const changed = JSON.stringify({ ...s, rev: 0 }) !== JSON.stringify({ ...base, rev: 0 });
+  if (!changed) return { state: base, changed: false, result };
+  s.rev = base.rev + 1;
+  return { state: s, changed: true, result };
+}

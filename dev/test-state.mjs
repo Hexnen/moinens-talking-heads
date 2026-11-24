@@ -1,0 +1,111 @@
+// Stage reducer (scripts/state.mjs). Run from the module folder: node dev/test-state.mjs
+import assert from "node:assert/strict";
+import { applyOp, normalizeState, emptyState, cleanPath, cleanUuid } from "../scripts/state.mjs";
+
+let passed = 0;
+const test = (name, fn) => {
+  try { fn(); passed++; console.log(`ok   ${name}`); }
+  catch (e) { console.error(`FAIL ${name}\n`, e); process.exitCode = 1; }
+};
+let n = 0;
+const ctx = { newId: () => `id${++n}` };
+const run = (s, ...ops) => ops.reduce((st, op) => applyOp(st, op, ctx).state, s);
+const guard = (i) => ({ actorUuid: "Actor.guard", tokenUuid: `Scene.s1.Token.t${i}`, name: `Guard ${i}`, img: "worlds/w/guard.webp" });
+
+test("normalize: garbage becomes an empty state", () => {
+  for (const raw of [null, 3, "x", [], { order: "x" }]) assert.deepEqual(normalizeState(raw), emptyState());
+});
+
+test("show adds an entry with rev+1, a second show of the same token updates in place", () => {
+  n = 0;
+  const a = applyOp(null, { type: "show", entry: guard(1) }, ctx);
+  assert.equal(a.changed, true); assert.equal(a.state.rev, 1); assert.deepEqual(a.state.order, ["id1"]);
+  const b = applyOp(a.state, { type: "show", entry: { ...guard(1), name: "Captain" } }, ctx);
+  assert.equal(b.result.updated, true); assert.equal(b.state.order.length, 1); assert.equal(b.state.entries.id1.name, "Captain");
+});
+
+test("five guards from one actor are five entries", () => {
+  n = 0;
+  const s = run(null, ...[1, 2, 3, 4, 5].map((i) => ({ type: "show", entry: guard(i) })));
+  assert.equal(s.order.length, 5);
+  assert.equal(new Set(s.order.map((id) => s.entries[id].tokenUuid)).size, 5);
+});
+
+test("an actor staged without a token is matched by actor, not merged with its tokens", () => {
+  n = 0;
+  const s = run(null, { type: "show", entry: guard(1) }, { type: "show", entry: { actorUuid: "Actor.guard", name: "G", img: "a.webp" } },
+    { type: "show", entry: { actorUuid: "Actor.guard", name: "G2" } });
+  assert.equal(s.order.length, 2);
+  assert.equal(s.entries.id2.name, "G2");
+});
+
+test("same op twice = same state (absolute operations)", () => {
+  n = 0;
+  const s = run(null, { type: "show", entry: guard(1) });
+  const once = applyOp(s, { type: "set", id: "id1", patch: { flip: true } }, ctx);
+  const twice = applyOp(once.state, { type: "set", id: "id1", patch: { flip: true } }, ctx);
+  assert.equal(once.changed, true); assert.equal(twice.changed, false); assert.equal(twice.state.rev, once.state.rev);
+});
+
+test("hide removes the entry and releases a pin on it", () => {
+  n = 0;
+  const s = run(null, { type: "show", entry: guard(1) }, { type: "pin", id: "id1" }, { type: "hide", id: "id1" });
+  assert.deepEqual(s.order, []); assert.equal(s.pin, null);
+});
+
+test("reorder: unknown ids dropped, missing ones kept at the end, duplicates ignored", () => {
+  n = 0;
+  const s = run(null, ...[1, 2, 3].map((i) => ({ type: "show", entry: guard(i) })), { type: "reorder", order: ["id3", "zz", "id3", "id1"] });
+  assert.deepEqual(s.order, ["id3", "id1", "id2"]);
+});
+
+test("show at a position inserts there", () => {
+  n = 0;
+  const s = run(null, { type: "show", entry: guard(1) }, { type: "show", entry: guard(2) }, { type: "show", entry: guard(3), at: 0 });
+  assert.deepEqual(s.order, ["id3", "id1", "id2"]);
+});
+
+test("errors leave the state unchanged", () => {
+  n = 0;
+  const s = run(null, { type: "show", entry: guard(1) });
+  for (const op of [{ type: "hide", id: "nope" }, { type: "pin", id: "nope" }, { type: "boom" }, { type: "combatView", view: "huge" },
+    { type: "show", entry: { name: "nobody" } }, { type: "set", id: "id1", patch: 5 }]) {
+    const r = applyOp(s, op, ctx);
+    assert.equal(r.changed, false); assert.ok(r.result?.error, JSON.stringify(op)); assert.deepEqual(r.state, s);
+  }
+});
+
+test("input is never mutated", () => {
+  n = 0;
+  const s = run(null, { type: "show", entry: guard(1) });
+  const copy = structuredClone(s);
+  applyOp(s, { type: "clear" }, ctx); applyOp(s, { type: "set", id: "id1", patch: { name: "X" } }, ctx);
+  assert.deepEqual(s, copy);
+});
+
+test("unsafe paths and uuids are refused; numbers clamped", () => {
+  for (const p of ["javascript:alert(1)", "data:image/png;base64,AA", "file:///c:/x.png", "a\"><img src=x>.webp"]) assert.equal(cleanPath(p), "");
+  assert.equal(cleanPath("worlds/w/a b.webp"), "worlds/w/a b.webp");
+  assert.equal(cleanPath("https://x.test/a.webp"), "https://x.test/a.webp");
+  assert.equal(cleanUuid("Actor.<b>"), ""); assert.equal(cleanUuid("Scene.a.Token.b"), "Scene.a.Token.b");
+  n = 0;
+  const s = run(null, { type: "show", entry: { ...guard(1), scale: 99, offsetY: -9, name: "<b>x</b>".repeat(50) } });
+  assert.equal(s.entries.id1.scale, 2); assert.equal(s.entries.id1.offsetY, -0.5); assert.ok(s.entries.id1.name.length <= 80);
+});
+
+test("normalize keeps order and entries in agreement and caps the count", () => {
+  const entries = {}; const order = [];
+  for (let i = 0; i < 40; i++) { entries[`e${i}`] = { ...guard(i), id: `e${i}` }; order.push(`e${i}`); }
+  order.push("ghost", "e1");
+  const s = normalizeState({ order, entries, pin: "ghost", rev: 7, combatView: "full" });
+  assert.equal(s.order.length, 24); assert.equal(s.pin, null); assert.equal(s.rev, 7); assert.equal(s.combatView, "full");
+  assert.ok(s.order.every((id) => s.entries[id]));
+});
+
+test("combat view is absolute and validated", () => {
+  const s = run(null, { type: "combatView", view: "hidden" });
+  assert.equal(s.combatView, "hidden");
+  assert.equal(applyOp(s, { type: "combatView", view: "hidden" }, ctx).changed, false);
+});
+
+console.log(`\n${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);

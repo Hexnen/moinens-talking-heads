@@ -1,0 +1,8 @@
+{
+  "MTH.Settings.FocusDecay.Name": "Chat focus time (s)",
+  "MTH.Settings.FocusDecay.Hint": "How long a portrait stays highlighted after its last in-character chat line. 0 keeps it until someone else speaks.",
+  "MTH.Settings.HideLocal.Name": "Hide Talking Heads for me",
+  "MTH.Settings.HideLocal.Hint": "Hides the portrait row on this device only. Everyone else still sees it.",
+  "MTH.Settings.Height.Name": "Portrait height (%)",
+  "MTH.Settings.Height.Hint": "Height of the portraits as a share of the free space between the interface bars, on this device."
+}
