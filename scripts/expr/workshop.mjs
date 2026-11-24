@@ -8,8 +8,9 @@ import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY
 import { planJobs, overCap } from "./gen-plan.mjs";
 import {
   aigen, canGenerate, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, writeArt,
-  regenerateDepth, startPolling
+  regenerateDepth, startPolling, depthStatus
 } from "./generate.mjs";
+import { DEPTH_CODES } from "./depth-plan.mjs";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
@@ -84,6 +85,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (!this.canvasSize) {
       this.canvasSize = set.canvas ?? (src ? await imageSize(src).catch(() => null) : null);
     }
+    // whether new pictures will get their map automatically (model in this browser's cache, WebGPU, settings)
+    const depth = gen ? await depthStatus() : null;
     const pend = pendingBatches(this.actor.uuid);
     const pendKeys = new Map();
     for (const p of pend) { pendKeys.set(p.key, "batch"); for (const k of p.then) pendKeys.set(k, "afterAnchor"); }
@@ -112,7 +115,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     return {
       gen, src, set, tiles, est, estError, jobs, models, cur, pend, prefs: this.prefs, busy: this.busy,
       noAigen: !aigen(), canBatch: !!cur?.batch, qualities: cur?.qualities ?? null,
-      canvas: this.canvasSize, onStage: !!this.#entryId()
+      canvas: this.canvasSize, onStage: !!this.#entryId(), depth
     };
   }
 
@@ -153,6 +156,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
       : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${c.jobs.anchor ? `${esc(t("Anchor"))} ${usd(est.anchor)} + ` : ""}${c.jobs.items.length} × ${usd(est.perExpression)} = <strong>${usd(est.total)}</strong>
          · ${esc(est.modelLabel)} · ${esc(c.prefs.mode === "batch" ? t("Mode.batch") : t("Mode.now"))} · ${esc(est.size)}${est.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}
          ${overCap(est.total, c.prefs.cap) ? `<br><span class="mth-ws-warn">${esc(t("OverCap", { cap: usd(c.prefs.cap) }))}</span>` : ""}</p>`;
+    const d = c.depth, dStep = d?.step;
+    const depthLine = !d ? "" : d.ok ? `<p class="hint mth-ws-depth">${esc(t("DepthReady", { model: `${dStep.label} ${dStep.dtype}` }))}</p>`
+      : `<p class="notification warning mth-ws-depth">${esc(game.i18n.format(`MTH.Gen.DepthProblem.${d.code}`, { model: dStep?.label ?? "", size: dStep?.sizeMB ? `${dStep.sizeMB} MB` : "" }).replace(/^Talking Heads: /, ""))}</p>`;
     const pend = c.pend.length ? `<p class="mth-ws-pending"><i class="fa-solid fa-hourglass-half"></i> ${esc(t("Pending", { n: c.pend.length }))}
       <button type="button" data-action="check">${esc(t("CheckNow"))}</button></p>` : "";
     const settings = !c.gen ? `<p class="notification warning">${esc(t(c.noAigen ? "NoAigen" : "NoApi"))}</p>` : `
@@ -174,7 +180,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="mth-ws-about"><p>${esc(t("About"))}</p>${c.set.anchor ? "" : `<p class="hint">${esc(t("NoAnchorYet"))}</p>`}${!c.src ? `<p class="notification warning">${esc(t("NoPortrait"))}</p>` : ""}</div>
       </div>`;
     const div = document.createElement("div");
-    div.innerHTML = `${head}${settings}<div class="mth-ws-grid">${tiles}</div>${pend}${estLine}
+    div.innerHTML = `${head}${settings}${depthLine}<div class="mth-ws-grid">${tiles}</div>${pend}${estLine}
       ${c.gen ? `<footer class="form-footer">
         <button type="button" data-action="selectMissing"${c.busy ? " disabled" : ""}><i class="fa-solid fa-list-check"></i> ${esc(t("SelectMissing"))}</button>
         <button type="button" data-action="generate" class="mth-ws-go"${c.busy || !c.est || !c.src ? " disabled" : ""}><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(t("Generate"))}${c.est ? ` (${usd(c.est.total)})` : ""}</button>
@@ -281,7 +287,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
 
   static async #onDepth(_ev, el) {
     try { await regenerateDepth(this.actor, el.dataset.key); ui.notifications.info(t("Notify.DepthDone")); }
-    catch (e) { ui.notifications.error(t("Notify.Error", { error: e.message })); }
+    catch (e) { if (!DEPTH_CODES.includes(e.code)) ui.notifications.error(t("Notify.Error", { error: e.message })); }   // known codes: depthFor showed them
   }
 
   static async #onStage(_ev, el) {

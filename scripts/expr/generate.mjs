@@ -14,6 +14,7 @@ import { normalizeArt, putAnchor, putExpression, setExpressionDepth, SET } from 
 import { chromaCutout } from "./chroma.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId } from "./gen-plan.mjs";
+import { exprDepthSettings, depthReadiness, depthErrorCode, makeSerial, makeOnce } from "./depth-plan.mjs";
 
 export const AIGEN = "moinens-ai-gen";
 export const TYPE_KEY = `${MODULE_ID}.expression`;
@@ -86,17 +87,79 @@ async function encodeRgba(rgba, w, h) {
   return post.encodePng({ width: w, height: h, colorType: 6, bitDepth: 8, raw: new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength) });
 }
 
-/** Depth map of a keyed picture (ai-gen's browser engine, figure mask off: it does not run on the 3070 Ti). "" on failure. */
-export async function depthFor(path) {
-  const d = aigen()?.depth;
-  if (!d?.run) { console.warn(`${MODULE_ID} | depth: ai-gen api.depth is not available`); return { depth: "", error: "noDepthApi" }; }
+// ------------------------------------------------------------------------------------------------ depth maps
+// Each picture gets its own map from its keyed picture (depth-plan.mjs: why that input, which settings, no downloads in
+// an automatic run). Runs are serialised: two workers of a Now run would otherwise load the model twice.
+const serialDepth = makeSerial();
+const depthOnce = makeOnce(60_000);
+const depthLib = async () => {
+  const [S, P, E, C] = await Promise.all([
+    import(`${AIGEN_SCRIPTS}/depth-settings.mjs`), import(`${AIGEN_SCRIPTS}/depth/plan.mjs`),
+    import(`${AIGEN_SCRIPTS}/depth/engine.mjs`), import(`${AIGEN_SCRIPTS}/config-store.mjs`)
+  ]);
+  return { S, P, E, C };
+};
+
+/** The depth settings an expression map is made with (the type's ai-gen settings, forced browser / no mask / no fallback). */
+export async function exprDepth() {
+  const { S, C } = await depthLib();
+  let cfg = {};
+  try { cfg = C.getConfig(TYPE_KEY)?.depth ?? {}; } catch { cfg = {}; }
+  return S.normalizeDepth(exprDepthSettings(S.normalizeDepth(cfg, { webgpu: !!navigator.gpu })), { webgpu: !!navigator.gpu });
+}
+
+/** Can a map be made now without asking anything? depthReadiness(...) + the settings. Never throws. */
+export async function depthStatus() {
+  const hasApi = !!aigen()?.depth?.run;
+  if (!hasApi) return { ok: false, code: "noDepthApi" };
   try {
-    const r = await d.run({ path, depth: { mask: { enabled: false } } });
-    return { depth: r?.depthPath ?? "", error: r?.depthPath ? "" : "noPath" };
+    const { P, E } = await depthLib();
+    const depth = await exprDepth();
+    const plan = P.planBrowserRun(depth, await E.probeWebGPU());
+    // in this browser's cache, or already loaded in this page (the app's browser pane cannot cache a 669 MB file)
+    const p = plan.primary;
+    const cached = p ? (!!E.isLoaded?.(p.repo, p.dtype, p.device) || await E.isCached(p.repo, p.dtype)) : false;
+    return { ...depthReadiness({ hasApi, plan, cached }), depth };
   } catch (e) {
-    console.warn(`${MODULE_ID} | depth for ${path} failed`, e);
-    return { depth: "", error: String(e?.message ?? e) };
+    console.warn(`${MODULE_ID} | depth status`, e);
+    return { ok: false, code: "plan" };
   }
+}
+
+/** One clear message per problem (not one per expression). */
+function depthNotice(code, step) {
+  if (!code || code === "cancelled" || !depthOnce(code)) return;
+  const msg = game.i18n.format(`MTH.Gen.DepthProblem.${code}`, { model: step?.label ?? "", size: step?.sizeMB ? `${step.sizeMB} MB` : "" });
+  if (code === "modelMissing") ui.notifications?.warn(msg, { permanent: true });
+  else ui.notifications?.error(msg, { permanent: true });
+}
+
+/**
+ * Depth map of a keyed picture. `auto` (right after a cutout): never downloads or asks; a missing model -> "" + one
+ * message. Manual (the workshop's Depth button): ai-gen asks for the download when the model is missing.
+ * @returns {Promise<{depth:string, error:string, timings?:object, model?:string, device?:string}>}
+ */
+export function depthFor(path, { auto = true } = {}) {
+  return serialDepth(async () => {
+    const st = await depthStatus();
+    if (!st.ok && (auto || st.code !== "modelMissing")) {
+      console.warn(`${MODULE_ID} | depth for ${path}: ${st.code}`);
+      depthNotice(st.code, st.step);
+      return { depth: "", error: st.code };
+    }
+    try {
+      const r = await aigen().depth.run({ path, depth: st.depth });
+      if (!r?.depthPath) return { depth: "", error: "noPath" };
+      const tm = Object.fromEntries(Object.entries(r.timings ?? {}).map(([k, v]) => [k, Math.round(v ?? 0)]));
+      console.info(`${MODULE_ID} | depth ${path}: ${r.model} ${r.device}/${r.dtype}@${r.resolution}`, tm);
+      return { depth: r.depthPath, error: "", timings: tm, model: r.model, device: r.device };
+    } catch (e) {
+      const code = depthErrorCode(e);
+      console.warn(`${MODULE_ID} | depth for ${path} failed (${code})`, e);
+      depthNotice(code, st.step);
+      return { depth: "", error: code };
+    }
+  });
 }
 
 // ------------------------------------------------------------------------------------------------ flag queue
@@ -176,8 +239,9 @@ export async function regenerateDepth(actor, key) {
   if (!it?.keyed) throw new Error("noKeyed");
   setProgress(actor.uuid, key, "depth");
   try {
-    const d = await depthFor(it.keyed);
-    if (!d.depth) throw new Error(d.error || "depth");
+    const d = await depthFor(it.keyed, { auto: false });
+    // depthFor already showed the message of a known problem (code); the caller only reports an unknown one
+    if (!d.depth) throw Object.assign(new Error(d.error || "depth"), { code: d.error || "failed" });
     await writeArt(actor, (a) => setExpressionDepth(a, key, d.depth));
     await refreshStage(actor, key);
     return d.depth;
