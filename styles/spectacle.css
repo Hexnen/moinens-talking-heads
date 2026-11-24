@@ -1,5 +1,6 @@
 /* Moinen's Talking Heads: spectacle (VS screen / character intro). Framework rules + the PLACEHOLDER look
-   (scripts/spectacle/look-placeholder.mjs, still the intro look) and the COMIC VS look (.mth-vs-*, look-vs.mjs). Plan:
+   (scripts/spectacle/look-placeholder.mjs, kept as a fallback), the COMIC VS look (.mth-vs-*, look-vs.mjs) and the
+   CHARACTER INTRO look (.mth-in-*, look-intro.mjs). Plan:
    dev/vs-screen-plan.md. Loaded through @import at the top of module.css (module.json lists only module.css). */
 
 /* framework: one fixed full-window root per show; the look owns its children; removed at the end */
@@ -132,4 +133,58 @@
 .mth-vs-clashband {
   position: absolute; left: 0; right: 0; transform-origin: 50% 50%; background: #0b0d16;
   border-top: max(3px, .5vh) solid #ffe72a; border-bottom: max(3px, .5vh) solid #ff7a2e;
+}
+
+/* ---------------- CHARACTER INTRO look "cut-in" (scripts/spectacle/look-intro.mjs) ---------------- */
+/* a slanted panel band over the still visible scene, the character breaking out of it, a yellow title ribbon and a
+   speech balloon; every layer placed in window px by the look, motion = WAAPI transform / opacity only */
+.mth-in-dim, .mth-in-stage, .mth-in-fx, .mth-in-letters, .mth-in-band, .mth-in-clip, .mth-in-push, .mth-in-bg,
+.mth-in-cast, .mth-in-front, .mth-in-figin, .mth-in-drift { position: absolute; inset: 0; }
+.mth-in-dim { background: linear-gradient(180deg, rgb(6 7 12 / .72), rgb(6 7 12 / .5) 45%, rgb(6 7 12 / .7)); }
+.mth-in-stage { will-change: transform; }
+.mth-in-fx { pointer-events: none; z-index: 3; }
+.mth-in-letters { pointer-events: none; z-index: 4; }
+.mth-in-anchor { position: absolute; pointer-events: none; }
+.mth-intro-probe { position: absolute; left: 4px; top: 4px; width: 12px; height: 12px; background: #ff00ff; z-index: 9; }
+.mth-in-band, .mth-in-cast, .mth-in-front { will-change: transform; }
+.mth-in-clip { background: var(--in-base); }
+.mth-in-push { will-change: transform; }
+/* the panel picture (rays from the head, halftone, vignette) is a canvas baked by the look (look-intro.mjs panelBake) */
+.mth-in-bg canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mth-in-edge { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.mth-in-figin, .mth-in-drift { will-change: transform; }
+.mth-in-fig { position: absolute; }
+.mth-in-fig canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* the title ribbon: yellow, ink keylines, an accent duplicate stripe under it */
+.mth-in-ribbon { position: absolute; transform-origin: 50% 50%; pointer-events: none; }
+.mth-in-slide { position: absolute; inset: 0; will-change: transform; }
+.mth-in-dup {
+  position: absolute; left: 0; right: 0; background: var(--in-accent);
+  border-block: var(--in-bw) solid #0b0d16;
+}
+.mth-in-face {
+  position: absolute; inset: 0; background: #ffe72a;
+  border-block: var(--in-bw) solid #0b0d16;
+}
+.mth-in-tbox { position: absolute; }
+.mth-in-title {
+  position: absolute; left: 0; top: 0; line-height: .98; text-transform: uppercase; letter-spacing: .015em;
+  font-family: Titles, Comic, "Arial Narrow", sans-serif; color: #0b0d16; overflow-wrap: anywhere;
+  transform-origin: 30% 55%; will-change: transform;
+}
+.mth-in-kicker {
+  position: absolute; white-space: nowrap; padding: .16em .5em .06em; line-height: 1; text-transform: uppercase;
+  font-family: Titles, Comic, sans-serif; letter-spacing: .06em; color: #ffe72a; background: #0b0d16;
+  border: max(2px, .1em) solid #0b0d16; box-shadow: max(3px, .14em) max(3px, .14em) 0 var(--in-accent);
+  transform-origin: 20% 100%; will-change: transform;
+}
+
+/* the catchphrase: a speech balloon with its tail at the head */
+.mth-in-balloon { position: absolute; pointer-events: none; will-change: transform, opacity; }
+.mth-in-pop { position: absolute; inset: 0; will-change: transform, opacity; }
+.mth-in-bsvg { position: absolute; left: 0; top: 0; overflow: visible; }
+.mth-in-quote {
+  position: absolute; text-align: center; line-height: 1.14; text-transform: uppercase;
+  font-family: Comic, Titles, sans-serif; font-weight: bold; color: #0b0d16; overflow-wrap: anywhere;
 }

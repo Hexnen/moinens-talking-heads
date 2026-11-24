@@ -41,7 +41,7 @@ function anim(node, keyframes, from, ms, offsetMs, easing = EASE_OUT) {
 const info = new WeakMap();   // bitmap -> { alpha, top }  (has transparency; first opaque row share)
 const baked = new WeakMap();  // bitmap -> Map(key -> canvas)
 
-function analyse(bm) {
+export function analyse(bm) {
   let a = info.get(bm);
   if (a) return a;
   a = { alpha: false, top: 0 };
@@ -63,7 +63,7 @@ function analyse(bm) {
 }
 
 /** Fill the alpha of `src` with `color`, grown by `r` px (ring of copies), onto a new canvas of the same size. */
-function grown(src, r, color) {
+export function grown(src, r, color) {
   const c = new OffscreenCanvas(src.width, src.height), x = c.getContext("2d");
   const steps = Math.max(12, Math.min(20, Math.round(r * 1.4)));
   for (let k = 0; k < steps; k++) { const t = (k / steps) * Math.PI * 2; x.drawImage(src, Math.cos(t) * r, Math.sin(t) * r); }
@@ -169,7 +169,7 @@ function figure(pic, boxH, side, back, dpr) {
 
 /* ---------------- eye strips: one band canvas per card ---------------- */
 const profiles = new WeakMap(); // bitmap -> alpha profile for faceBand
-function profile(pic) {
+export function profile(pic) {
   let p = profiles.get(pic.bitmap);
   if (p) return p;
   const a = analyse(pic.bitmap);

@@ -102,6 +102,12 @@ test("art flag: vsStripGen survives normalizeArt cleaned; garbage and bad paths 
   assert.equal(normalizeArt({ vsStripGen: { error: { code: "weird" } } }).vsStripGen, undefined);
 });
 
+test("art flag: introPose (the intro's pose picture) survives normalizeArt; bad paths go", () => {
+  assert.equal(normalizeArt({ v: 2, sets: {}, introPose: "moinens-talking-heads/poses/eve.png" }).introPose, "moinens-talking-heads/poses/eve.png");
+  assert.equal(normalizeArt({ cutout: "a.png", introPose: "p.png" }).introPose, "p.png", "v1 flags keep it too");
+  for (const bad of ["javascript:x", "", 7, null, { a: 1 }]) assert.equal(normalizeArt({ v: 2, sets: {}, introPose: bad }).introPose, undefined, String(bad));
+});
+
 test("putStrip: sets art.vsStrip + the raw picture, the old strip goes to the history (MAX_HISTORY), the error is cleared", () => {
   let a = normalizeArt({ v: 2, sets: {}, vsStrip: "worlds/x/manual.webp", vsStripGen: { error: { code: "failed", text: "boom", at: 1 } } });
   a = putStrip(a, gen());

@@ -13,6 +13,7 @@
 //   groupKey: the base actor's id (an unlinked token's base actor, a linked token's actor).
 //   art: the picture of Talking Heads' art flag (its default expression), "" when none.
 //   strip: the art flag's VS eye strip (art.vsStrip: a wide ~4:1 band of the eyes), "" when none.
+//   pose: the art flag's character intro pose (art.introPose: a cut-out full figure), "" when none.
 import { cleanText, cleanPath } from "../state.mjs";
 
 export const DISP = Object.freeze({ SECRET: -2, HOSTILE: -1, NEUTRAL: 0, FRIENDLY: 1 });
@@ -80,6 +81,12 @@ export function pictureOf(r) {
 export function stripOf(r) {
   if (!r || disguised(r)) return "";
   return usablePicture(r.strip);
+}
+
+/** The intro's pose picture (art.introPose): never for a disguised token; "" = the intro shows the card's picture. */
+export function poseOf(r) {
+  if (!r || disguised(r)) return "";
+  return usablePicture(r.pose);
 }
 
 /** The card's name: the art's display name, else the combatant's name (the GM may change it in the tracker), else the
@@ -175,7 +182,7 @@ const nonNeg = (v) => { const n = Math.round(Number(v)); return Number.isFinite(
  * The closed list of payload fields (§2.1): everything else is dropped, so no UUID, document id or path of anything
  * off screen can ride along. Every client reads the world setting, so this is what the whole table can see.
  *   vs:    { layout, sides: { heroes: [card], foes: [card] }, more: { heroes, foes } },  card = { name, img, strip, count, color, tier }
- *   intro: { name, img, title, quote, color }
+ *   intro: { name, img, pose, title, quote, color }   (pose: the art's intro pose, "" = none)
  * Returns null for an unknown kind.
  */
 export function sanitizePayload(kind, raw) {
@@ -196,6 +203,7 @@ export function sanitizePayload(kind, raw) {
     return {
       name: cleanText(p.name, PAYLOAD_LIMITS.name) || "?",
       img: usablePicture(p.img),
+      pose: usablePicture(p.pose),
       title: cleanText(p.title, PAYLOAD_LIMITS.title),
       quote: cleanText(p.quote, PAYLOAD_LIMITS.quote),
       color: color(p.color)
@@ -207,6 +215,6 @@ export function sanitizePayload(kind, raw) {
 /** Every image path a payload makes clients load (warm-up, network checks). */
 export function payloadImages(kind, payload) {
   if (kind === "vs") return [...new Set([...(payload?.sides?.heroes ?? []), ...(payload?.sides?.foes ?? [])].flatMap((c) => [c.img, c.strip]).filter(Boolean))];
-  if (kind === "intro") return payload?.img ? [payload.img] : [];
+  if (kind === "intro") return [...new Set([payload?.pose, payload?.img].filter(Boolean))];
   return [];
 }

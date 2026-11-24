@@ -14,6 +14,7 @@ import { recordsOf, recordOf, seenHere, sidesApi } from "./adapter.mjs";
 import * as P from "./player.mjs";
 import { placeholderVs, placeholderIntro } from "./look-placeholder.mjs";
 import { comicVs } from "./look-vs.mjs";
+import { comicIntro } from "./look-intro.mjs";
 import { registerVsControls } from "./vs-controls.mjs";
 import { openIntroConfig, previewIntro } from "./intro-config.mjs";
 import { pictureOf, stripOf } from "./cast-pure.mjs";
@@ -140,7 +141,7 @@ export function registerSpectacle() {
   registerSettings();
   registerShowWriter();
   P.registerLook("vs", comicVs);
-  P.registerLook("intro", placeholderIntro);
+  P.registerLook("intro", comicIntro);
   registerVsControls();
   Hooks.once("ready", async () => {
     await P.initClock();

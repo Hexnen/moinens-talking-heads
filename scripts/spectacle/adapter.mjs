@@ -41,8 +41,8 @@ function artPicture(base) {
   try {
     const art = artOf(base);
     const look = resolveExpression(art, null);
-    return { img: look.error ? "" : look.img, displayName: art.displayName ?? "", strip: art.vsStrip ?? "" };
-  } catch { return { img: "", displayName: "", strip: "" }; }
+    return { img: look.error ? "" : look.img, displayName: art.displayName ?? "", strip: art.vsStrip ?? "", pose: art.introPose ?? "" };
+  } catch { return { img: "", displayName: "", strip: "", pose: "" }; }
 }
 
 /**
@@ -72,6 +72,7 @@ export function recordOf(target, sides = null) {
     members: actor?.type === "minions" ? Number(actor.system?.derived?.health?.value) : 1,
     art: art.img,
     strip: art.strip,
+    pose: art.pose,
     tokenSrc: token?.texture?.src ?? (token ? "" : proto?.texture?.src ?? ""),
     protoSrc: proto?.texture?.src ?? "",
     actorImg: actor?.img ?? "",

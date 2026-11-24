@@ -6,6 +6,7 @@ import * as S from "../scripts/spectacle/show-state.mjs";
 import * as T from "../scripts/spectacle/timeline.mjs";
 import * as I from "../scripts/spectacle/intro-data.mjs";
 import * as V from "../scripts/spectacle/vs-layout.mjs";
+import * as L from "../scripts/spectacle/intro-layout.mjs";
 
 let passed = 0;
 const test = (name, fn) => {
@@ -59,7 +60,7 @@ test("sanitizePayload keeps only the closed list of fields", () => {
   const p = C.sanitizePayload("vs", raw);
   assert.deepEqual(p, { layout: "auto", sides: { heroes: [{ name: "A", img: "a.webp", strip: "s/a.webp", count: 2, color: "#aabbcc", tier: "pc" }], foes: [] }, more: { heroes: 1, foes: 0 } });
   const i = C.sanitizePayload("intro", { name: "N", img: "x.webp", title: "T", quote: "Q", color: "red", actorUuid: "Actor.a", sound: "s.ogg" });
-  assert.deepEqual(i, { name: "N", img: "x.webp", title: "T", quote: "Q", color: "" });
+  assert.deepEqual(i, { name: "N", img: "x.webp", pose: "", title: "T", quote: "Q", color: "" });
   assert.equal(C.sanitizePayload("boss", {}), null);
   assert.equal(C.sanitizePayload("vs", { sides: { heroes: [{ name: "A", img: "javascript:alert(1)" }, { name: "B", img: "data:image/png;base64,xx" }, { name: "C", img: "x.webm" }, { name: "D", img: "t/*.webp" }] } }).sides.heroes.map((c) => c.img).join(""), "");
   assert.equal(C.sanitizePayload("vs", { sides: { heroes: [{ name: "A", strip: "javascript:alert(1)" }, { name: "B", strip: "x.webm" }, { name: "C", strip: "t/*.webp" }] } }).sides.heroes.map((c) => c.strip).join(""), "");
@@ -236,8 +237,56 @@ test("intro: token fields win over the actor's; payload uses the VS name and dis
   assert.deepEqual(I.mergeIntro({ title: "A", quote: "Qa", color: "#111111" }, { quote: "Qt" }), { title: "A", quote: "Qt", color: "#111111" });
   const r = rec({ displayName: "", combatantName: "", tokenName: "Masked", art: "art/real.webp", tokenSrc: "t/mask.webp", protoSrc: "t/real.webp" });
   const p = I.introPayload(r, { quote: "<i>hi</i>" });
-  assert.deepEqual(p, { name: "Masked", img: "t/mask.webp", title: "Masked", quote: "<i>hi</i>", color: "" });
+  assert.deepEqual(p, { name: "Masked", img: "t/mask.webp", pose: "", title: "Masked", quote: "<i>hi</i>", color: "" });
   assert.ok(!JSON.stringify(p).includes("SECRET ACTOR") && !JSON.stringify(p).includes("real"));
+});
+
+test("intro pose: art.introPose rides on the payload, never for a disguised token, loaded first; bad paths dropped", () => {
+  const r = rec({ displayName: "Eve", art: "art/eve.webp", pose: "poses/eve.png" });
+  const p = I.introPayload(r, { title: "Atom Eve" });
+  assert.equal(p.pose, "poses/eve.png"); assert.equal(p.img, "art/eve.webp");
+  assert.deepEqual(C.payloadImages("intro", p), ["poses/eve.png", "art/eve.webp"]);
+  const masked = rec({ displayName: "", tokenName: "Masked", art: "art/real.webp", pose: "poses/real.png", tokenSrc: "t/mask.webp", protoSrc: "t/real.webp" });
+  const m = I.introPayload(masked, {});
+  assert.equal(m.pose, ""); assert.ok(!JSON.stringify(m).includes("real"));
+  assert.deepEqual(C.payloadImages("intro", m), ["t/mask.webp"]);
+  for (const bad of ["javascript:alert(1)", "x.webm", "t/*.png", "data:image/png;base64,xx"]) assert.equal(C.sanitizePayload("intro", { name: "N", pose: bad }).pose, "", bad);
+  assert.deepEqual(C.payloadImages("intro", C.sanitizePayload("intro", { name: "N", img: "a.png", pose: "a.png" })), ["a.png"]);
+});
+
+test("intro look: beats in order, reduced keeps the clash and the end, palette never a saturated red field", () => {
+  for (const T of [2500, 3000, 3500]) for (const red of [false, true]) {
+    const b = L.introBeats(T, red);
+    assert.ok(b.enterMs <= b.clashMs && b.clashMs <= b.exitMs && b.exitMs <= b.endMs && b.endMs === T, JSON.stringify(b));
+    if (red) assert.equal(b.exitMs, T);
+  }
+  assert.equal(L.introBeats(3000, true).clashMs, L.introBeats(3000, false).clashMs);
+  for (const c of ["", "#ff0000", "#e0457b", "#ffe72a", "#3465a3", "#00ff00", "#808080", "#ff7a2e", "#b00020", "bad"]) {
+    const pal = L.introPalette(c);
+    for (const k of ["base", "ray", "dot", "dark", "accent"]) assert.match(pal[k], /^#[0-9a-f]{6}$/, `${c} ${k}`);
+    for (const k of ["base", "ray", "dot"]) assert.ok(L.redShare(pal[k]) < 0.66, `${c} ${k} ${pal[k]}`);
+  }
+  assert.equal(L.introPalette("#ffe72a").base, L.HERO_PANEL.base, "a yellow character gets the hero blue panel");
+});
+
+test("intro look: geometry inside the window from 1366 x 768 to 4K and ultrawide; fitting and the balloon", () => {
+  for (const [W, H] of [[1366, 768], [1920, 1080], [3840, 2160], [2560, 1080], [1280, 1024]]) {
+    const b = L.bandGeom(W, H), r = L.ribbonGeom(W, H);
+    assert.ok(b.top(0) > 0 && b.top(W) > 0 && b.bottom(0) < H && b.bottom(W) < H, `band ${W}x${H}`);
+    assert.ok(b.top(0) > b.top(W) && r.y(0) > r.y(W), "both rise to the right");
+    assert.ok(r.y(W) - r.y(0) >= -0.28 * H && r.y(0) < H, `ribbon ${W}x${H}`);
+  }
+  assert.deepEqual(L.fitTitle(400, 800, 100, 40), { size: 100, wrap: false });
+  const f = L.fitTitle(1600, 800, 100, 40); assert.equal(f.size, 50); assert.equal(f.wrap, false);
+  assert.equal(L.fitTitle(4000, 800, 100, 40).wrap, true);
+  const q = L.fitQuote((s) => ({ w: 300, h: s * 6 }), { w: 400, h: 200 }, 40, 20);
+  assert.ok(q.fits && q.size <= 33.4, JSON.stringify(q));
+  assert.equal(L.fitQuote((s) => ({ w: 900, h: s }), { w: 400, h: 200 }, 40, 20).fits, false);
+  const room = { left: 600, right: 1800, top: 50, bottom: () => 600 };
+  const bl = L.placeBalloon(500, 200, { x: 500, y: 150 }, room);
+  assert.ok(bl.x >= room.left && bl.x + bl.w <= room.right && bl.y >= room.top && bl.y + bl.h <= 600, JSON.stringify(bl));
+  assert.match(L.balloonBody(300, 80), /^M /); assert.match(L.balloonTail(300, 80, -100, 40), /^M .* Z$/);
+  assert.equal(L.nameDiffers("Mark Grayson", "Invincible"), true); assert.equal(L.nameDiffers("Conquest", "CONQUEST"), false);
 });
 
 /* ---------------- VS eye strips (the no-names VS) ---------------- */

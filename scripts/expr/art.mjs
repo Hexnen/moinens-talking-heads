@@ -13,6 +13,8 @@
 //                         raw?, keyed?, level?, model?, quality?, cost?, anchorAt?, history?: [{img, depth, raw, keyed, level, at}] } } } } }
 //   vsStrip?: path of the VS eye strip (4 : 1 band), vsStripGen?: {raw, crop, model, quality, cost, at, error?, history?}
 //   (how the workshop made it, strip.mjs: the raw picture is kept so the band can be cut again without a new call)
+//   introPose?: path of the character intro's POSE picture (a dramatic full-figure pose cut out on transparency;
+//   dev/vs-screen-plan.md §4: the intro shows it instead of the portrait; none = the portrait / cutout)
 // Phase 2: the anchor = one paid repaint of the portrait on a flat key colour at the portrait's exact size (user §14 Q1);
 // it IS the neutral expression. Every other expression is a whole-image edit of the anchor's keyed picture (`keyed`,
 // portrait size, lossless), cut out by chroma (`img`, PNG with alpha) with its own depth map (`depth`). `raw` = the
@@ -152,6 +154,9 @@ export function normalizeArt(raw) {
   // how the workshop made it (strip.mjs): the raw picture (re-crop without a new call), the band centre, the last error
   const sg = cleanStripGen(raw.vsStripGen);
   if (sg) art.vsStripGen = sg;
+  // the character intro's pose (a cut-out picture; without it the intro shows the portrait / cutout)
+  const pose = cleanPath(raw.introPose);
+  if (pose) art.introPose = pose;
   if (raw.v === ART_VERSION && isObj(raw.sets)) {
     art.sets[SET] = cleanSet(own(raw.sets, SET));
     return art;
