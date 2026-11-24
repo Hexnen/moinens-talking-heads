@@ -4,5 +4,7 @@
   "MTH.Settings.HideLocal.Name": "Hide Talking Heads for me",
   "MTH.Settings.HideLocal.Hint": "Hides the portrait row on this device only. Everyone else still sees it.",
   "MTH.Settings.Height.Name": "Portrait height (%)",
-  "MTH.Settings.Height.Hint": "Height of the portraits as a share of the free space between the interface bars, on this device."
+  "MTH.Settings.Height.Hint": "Height of the portraits as a share of the screen height, on this device. The portraits stand on the bottom edge.",
+  "MTH.Settings.Depth.Name": "Depth parallax",
+  "MTH.Settings.Depth.Hint": "Portraits that have a depth map move slightly in 3D (WebGL). Turn off on weak devices. Needs a reload."
 }

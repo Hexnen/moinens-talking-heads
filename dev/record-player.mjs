@@ -69,7 +69,24 @@ try {
   const t0 = Date.now() / 1000;
   writeFileSync(join(OUT, "ready.flag"), String(Date.now()));
   console.log(`recording ${SECONDS}s as ${USER}`);
-  await sleep(SECONDS * 1000);
+  // --sweep a,b : between second a and b the mouse wanders slowly over the lower half (a drawn dot stands for it,
+  // headless screencasts have no cursor) so the depth parallax turn toward the pointer is visible
+  const sweep = arg("sweep", "");
+  if (sweep) {
+    const [a, b] = sweep.split(",").map(Number);
+    await evaluate(`(() => { const d = document.createElement('div'); d.id = 'rec-cursor';
+      Object.assign(d.style, {position:'fixed', width:'18px', height:'18px', margin:'-9px 0 0 -9px', borderRadius:'50%', background:'rgb(255 255 255 / .85)', boxShadow:'0 0 0 2px #000', zIndex: 99999, pointerEvents:'none', left:'-50px', top:'-50px'});
+      document.body.append(d); addEventListener('pointermove', (e) => { d.style.left = e.clientX + 'px'; d.style.top = e.clientY + 'px'; }); return true; })()`);
+    await sleep(a * 1000);
+    const t1 = Date.now(), dur = (b - a) * 1000;
+    while (Date.now() - t1 < dur) {
+      const u = (Date.now() - t1) / dur;
+      const x = W * (0.2 + 0.6 * (0.5 - 0.5 * Math.cos(u * Math.PI * 2))), y = H * (0.45 + 0.2 * Math.sin(u * Math.PI * 4));
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }).catch(() => {});
+      await sleep(33);
+    }
+    await sleep(Math.max(0, SECONDS * 1000 - b * 1000));
+  } else await sleep(SECONDS * 1000);
   await send("Page.stopScreencast");
   const end = Date.now() / 1000;
   const lines = [];

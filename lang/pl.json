@@ -3,6 +3,8 @@
   "MTH.Settings.FocusDecay.Hint": "Jak długo popiersie zostaje wyróżnione po ostatniej wypowiedzi w postaci na czacie. 0 trzyma, aż odezwie się ktoś inny.",
   "MTH.Settings.HideLocal.Name": "Ukryj Talking Heads u mnie",
   "MTH.Settings.HideLocal.Hint": "Chowa rząd popierść tylko na tym urządzeniu. Pozostali nadal go widzą.",
-  "MTH.Settings.Height.Name": "Wysokość popierść (%)",
-  "MTH.Settings.Height.Hint": "Wysokość popierść jako część wolnego miejsca między paskami interfejsu, na tym urządzeniu."
+  "MTH.Settings.Height.Name": "Wysokość popiersi (%)",
+  "MTH.Settings.Height.Hint": "Wysokość popiersi jako część wysokości ekranu, na tym urządzeniu. Popiersia stoją na dolnej krawędzi.",
+  "MTH.Settings.Depth.Name": "Paralaksa głębi",
+  "MTH.Settings.Depth.Hint": "Popiersia z mapą głębi lekko ruszają się w 3D (WebGL). Wyłącz na słabych urządzeniach. Wymaga przeładowania."
 }

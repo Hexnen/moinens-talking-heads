@@ -34,7 +34,11 @@ function registerSettings() {
   game.settings.register(MODULE_ID, "height", {
     name: "MTH.Settings.Height.Name", hint: "MTH.Settings.Height.Hint",
     scope: "client", config: true,
-    type: new f.NumberField({ initial: 45, min: 30, max: 75, step: 5, integer: true })
+    type: new f.NumberField({ initial: 50, min: 30, max: 75, step: 5, integer: true })
+  });
+  game.settings.register(MODULE_ID, "depth", {
+    name: "MTH.Settings.Depth.Name", hint: "MTH.Settings.Depth.Hint",
+    scope: "client", config: true, requiresReload: true, type: new f.BooleanField({ initial: true })
   });
 }
 
@@ -102,7 +106,7 @@ async function entryFor(target) {
   const art = base.getFlag(MODULE_ID, "art") ?? {};
   const name = art.displayName || token?.name || actor.prototypeToken?.name || actor.name;
   const img = art.cutout || art.base || actor.img || token?.texture?.src || "";
-  return { actorUuid: base.uuid, tokenUuid: token?.uuid ?? "", name, img };
+  return { actorUuid: base.uuid, tokenUuid: token?.uuid ?? "", name, img, depth: art.depth || "" };
 }
 
 function buildApi() {

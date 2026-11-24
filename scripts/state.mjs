@@ -1,7 +1,7 @@
 // Stage state: pure reducer, no Foundry. The writer (writer.mjs) is the only caller that persists the result.
 //
 // State = { v, rev, order: entryId[], entries: { [id]: Entry }, pin: entryId|null, combatView }
-// Entry = { id, actorUuid, tokenUuid, name, img, emotion, flip, scale, offsetY }
+// Entry = { id, actorUuid, tokenUuid, name, img, depth, emotion, flip, scale, offsetY }  (depth: map of the ORIGINAL image)
 //
 // Every operation is ABSOLUTE ("set X to Y", never "toggle"), so replaying one twice gives the same result and two
 // queued operations never undo each other. Unknown / malformed input is dropped, never thrown on: a bad caller can
@@ -50,6 +50,7 @@ export function cleanEntry(raw, id) {
     tokenUuid: cleanUuid(raw.tokenUuid),
     name: cleanText(raw.name, LIMITS.name),
     img: cleanPath(raw.img),
+    depth: cleanPath(raw.depth),
     emotion: cleanText(raw.emotion, LIMITS.emotion),
     flip: raw.flip === true,
     scale: num(raw.scale, ...RANGES.scale),
@@ -91,7 +92,7 @@ export function findSame(state, { actorUuid, tokenUuid }) {
   return null;
 }
 
-const PATCH_KEYS = ["name", "img", "emotion", "flip", "scale", "offsetY"];
+const PATCH_KEYS = ["name", "img", "depth", "emotion", "flip", "scale", "offsetY"];
 
 /**
  * Apply one operation. Returns { state, changed, result }. `state` is a NEW object when changed (the input is never
