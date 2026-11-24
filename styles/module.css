@@ -81,3 +81,61 @@
 #mth-stage.is-thumbs .mth-name { display: none; }
 
 #mth-stage.reduced-motion .mth-head { transition: none; }
+
+/* full-size busts take the bottom of the screen: the macro bar steps away (user 2026-11-24, in and out of combat) */
+#hotbar { transition: opacity 200ms ease, visibility 0s; }
+body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 0s 200ms; }
+
+/* GM: the bust under the pointer (opaque pixel, alpha hit test) takes clicks; everything else passes to the map */
+#mth-stage .mth-head.is-hover { pointer-events: auto; cursor: pointer; }
+#mth-stage .mth-hud {
+  position: absolute;
+  z-index: 300;
+  display: none;
+  gap: 2px;
+  translate: -50% -100%;
+  padding: 3px;
+  border-radius: 6px;
+  background: rgb(10 10 14 / 0.8);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.5);
+  pointer-events: auto;
+}
+#mth-stage .mth-hud.is-on { display: flex; }
+#mth-stage .mth-hud button, #mth-bar .mth-bar-btn {
+  width: 28px; height: 28px; min-height: 0;
+  margin: 0; padding: 0;
+  display: grid; place-items: center;
+  border: none; border-radius: 4px;
+  background: transparent;
+  color: #e9e4d8;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+#mth-stage .mth-hud button:hover, #mth-bar .mth-bar-btn:hover { background: rgb(255 255 255 / 0.14); }
+#mth-stage .mth-hud button.active, #mth-bar .mth-bar-btn.active { background: rgb(255 196 0 / 0.25); color: #ffd35a; }
+#mth-stage .mth-hud button[hidden], #mth-bar .mth-bar-btn[hidden] { display: none; }
+
+/* the stage bar: bottom-left corner of the stage, outside the stage so "hide locally" can bring it back */
+#mth-bar {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 6px;
+  background: rgb(10 10 14 / 0.55);
+  pointer-events: auto;
+  opacity: 0.55;
+  transition: opacity 160ms ease;
+}
+#mth-bar:hover, #mth-bar.is-drop { opacity: 1; }
+#mth-bar.is-drop { outline: 2px dashed #ffd35a; }
+#mth-bar.is-empty:not(:hover) { opacity: 0.3; }
+#mth-bar [data-action="voice"][data-status="on"] { color: #6fdc8c; }
+#mth-bar [data-action="voice"][data-status="connecting"] { color: #ffd35a; }
+#mth-bar [data-action="voice"][data-status="error"] { color: #ff6b6b; }
+
+/* token HUD button */
+#token-hud .mth-hud-btn.active { color: #ffd35a; }

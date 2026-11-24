@@ -10,13 +10,15 @@
 // - Combat: thumbnails ("thumbs"), "full" or "hidden" (stage.combatView).
 import { MODULE_ID } from "./constants.mjs";
 import { DepthView } from "./depth-view.mjs";
+import { updateBar } from "./controls.mjs";
 
 const HOOK = "moinensTalkingHeads";
 const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
 const headTop = new Map(); // img src -> fraction of the image height where the first opaque row is (name tag placement)
 const aspect = new Map();  // img src -> natural width / height
+const alphaMap = new Map(); // img src -> {w, h, a: Uint8Array} small alpha copy (GM hover hit test)
 
-let root = null, row = null, observer = null, measureQueued = false, depth = null;
+let root = null, row = null, observer = null, measureQueued = false, depth = null, hud = null, hover = null;
 const nodes = new Map(); // entry id -> {el, img, name, exiting, entry}
 
 function rectOf(sel) {
@@ -35,7 +37,17 @@ function measure() {
   const left = Math.max(rectOf("#scene-controls")?.right ?? 0, rectOf("#players")?.right ?? 0) + m;
   const sb = rectOf("#sidebar"); const right = (sb ? sb.left : W) - m;
   Object.assign(root.style, { left: `${left}px`, top: `${m}px`, width: `${Math.max(0, right - left)}px`, height: `${Math.max(0, H - m)}px` });
+  // thumbnails stand above the bottom UI (macro bar, plus-ultra tactics dock); full size covers it (macro bar hidden)
+  let lift = 0;
+  if (root.classList.contains("is-thumbs")) {
+    for (const el of document.querySelectorAll("#ui-bottom > *, #invincible-tactics-dock, #mm-dir-bar")) {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height && getComputedStyle(el).visibility !== "hidden" && r.top > H * 0.5) lift = Math.max(lift, H - r.top + 6);
+    }
+  }
+  row.style.paddingBottom = `${lift}px`;
   layout();
+  syncChrome();
 }
 const queueMeasure = () => { if (!measureQueued) { measureQueued = true; requestAnimationFrame(measure); } };
 
@@ -59,7 +71,7 @@ export function fitRow(ws, h, avail, { gapFrac = 0.04, maxOverlap = 0.38 } = {})
 function layout() {
   if (!root || !row) return;
   const ids = [...nodes.keys()].filter((id) => !nodes.get(id).exiting).sort((a, b) => nodes.get(a).order - nodes.get(b).order);
-  const stageW = root.clientWidth, stageH = root.clientHeight;
+  const stageW = root.clientWidth, stageH = root.clientHeight - (parseFloat(row.style.paddingBottom) || 0);
   const thumbs = root.classList.contains("is-thumbs");
   const pct = thumbs ? 16 : game.settings.get(MODULE_ID, "height");
   const h0 = stageH * pct / 100;
@@ -86,6 +98,7 @@ function mount() {
   root.append(row);
   host.append(root);
   if (game.settings.get(MODULE_ID, "depth")) depth = DepthView.create(root, () => nodes);
+  if (game.user.isGM) mountHud();
   observer?.disconnect();
   observer = new ResizeObserver(queueMeasure);
   for (const sel of ["#scene-controls", "#players", "#sidebar", "#interface"]) {
@@ -108,6 +121,8 @@ async function probe(src) {
     const c = new OffscreenCanvas(w, h); const g = c.getContext("2d", { willReadFrequently: true });
     g.drawImage(im, 0, 0, w, h);
     const d = g.getImageData(0, 0, w, h).data;
+    const a = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
+    alphaMap.set(src, { w, h, a });
     let y = 0;
     outer: for (; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 32) break outer;
     headTop.set(src, y / h);
@@ -140,7 +155,7 @@ function enter(n) {
 
 function exit(id, n) {
   if (n.exiting) return;
-  const done = () => { n.el.remove(); nodes.delete(id); layout(); };
+  const done = () => { n.el.remove(); nodes.delete(id); if (hover === id) setHover(null); layout(); syncChrome(); };
   if (reduced()) return done();
   n.exiting = n.el.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 28px" }], { duration: 240, easing: "ease-in", fill: "forwards" });
   n.exiting.onfinish = done;
@@ -156,6 +171,101 @@ function apply(n, e) {
   n.el.classList.toggle("is-flipped", !!e.flip);
   n.el.style.setProperty("--mth-offset", e.offsetY ?? 0);
   n.el.classList.toggle("has-depth", !!(depth && e.depth));
+}
+
+/* ---------------- GM hover: alpha hit test + the bar over a bust ---------------- */
+/** The entry id whose OPAQUE pixel is under (x, y), topmost first; transparent parts let the map get the click. */
+function hitTest(x, y) {
+  const list = [...nodes.entries()].filter(([, n]) => !n.exiting).sort(([, a], [, b]) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex));
+  for (const [id, n] of list) {
+    const r = n.img.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+    const m = alphaMap.get(n.entry.img); if (!m) continue;
+    let u = (x - r.left) / r.width; if (n.entry.flip) u = 1 - u;
+    const v = (y - r.top) / r.height;
+    if (m.a[Math.min(m.h - 1, Math.floor(v * m.h)) * m.w + Math.min(m.w - 1, Math.floor(u * m.w))] > 64) return id;
+  }
+  return null;
+}
+
+function hudButton(action, icon, key) {
+  const b = document.createElement("button");
+  b.type = "button"; b.dataset.action = action;
+  const label = game.i18n.localize(`MTH.Head.${key}`);
+  b.dataset.tooltip = label; b.setAttribute("aria-label", label);
+  b.innerHTML = `<i class="fa-solid ${icon}" inert></i>`;
+  return b;
+}
+
+function mountHud() {
+  hud = document.createElement("div");
+  hud.className = "mth-hud";
+  hud.append(hudButton("pin", "fa-thumbtack", "Pin"), hudButton("speakAs", "fa-microphone", "SpeakAs"),
+    hudButton("flip", "fa-arrow-right-arrow-left", "Flip"), hudButton("hide", "fa-xmark", "Hide"));
+  root.append(hud);
+  hud.addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button[data-action]"); const id = hud.dataset.entry;
+    const api = game.modules.get(MODULE_ID)?.api; const e = api?.getState().entries[id];
+    if (!b || !e) return;
+    try {
+      switch (b.dataset.action) {
+        case "pin": await api.pin(api.getState().pin === id ? null : id); break;
+        case "speakAs": api.voice?.speakAs?.(api.voice?.speakingAs?.() === id ? null : id); break;
+        case "flip": await api.set(id, { flip: !e.flip }); break;
+        case "hide": setHover(null); await api.hide(id); break;
+      }
+    } catch (err) { console.warn(`${MODULE_ID} | head bar`, err); }
+    syncHud();
+  });
+  // a click on the opaque bust itself toggles the GM pin
+  row.addEventListener("click", async (ev) => {
+    const el = ev.target.closest(".mth-head"); if (!el) return;
+    const api = game.modules.get(MODULE_ID)?.api; const id = el.dataset.entry;
+    try { await api.pin(api.getState().pin === id ? null : id); } catch (err) { console.warn(`${MODULE_ID} | pin`, err); }
+  });
+  window.addEventListener("pointermove", (ev) => {
+    if (!root || root.classList.contains("is-hidden")) return setHover(null);
+    if (hud.contains(ev.target)) return;
+    setHover(hitTest(ev.clientX, ev.clientY));
+  }, { passive: true });
+}
+
+function setHover(id) {
+  if (id === hover) return;
+  if (hover) nodes.get(hover)?.el.classList.remove("is-hover");
+  hover = id;
+  if (id) nodes.get(id)?.el.classList.add("is-hover");
+  syncHud();
+}
+
+function syncHud() {
+  if (!hud) return;
+  const n = hover && nodes.get(hover);
+  hud.classList.toggle("is-on", !!n);
+  if (!n) return;
+  const api = game.modules.get(MODULE_ID)?.api;
+  const sr = root.getBoundingClientRect(), r = n.img.getBoundingClientRect();
+  const top = r.top + (headTop.get(n.entry.img) ?? 0) * r.height;
+  hud.dataset.entry = hover;
+  hud.style.left = `${r.left + r.width / 2 - sr.left}px`;
+  hud.style.top = `${Math.max(0, top - sr.top - 34)}px`;
+  hud.querySelector('[data-action="pin"]').classList.toggle("active", api?.getState().pin === hover);
+  const sa = hud.querySelector('[data-action="speakAs"]');
+  sa.hidden = !api?.voice?.speakAs;
+  sa.classList.toggle("active", api?.voice?.speakingAs?.() === hover);
+  hud.querySelector('[data-action="flip"]').classList.toggle("active", !!n.entry.flip);
+}
+
+/** Macro bar off while full-size busts are up (in or out of combat; user 2026-11-24) + the stage bar. */
+function syncChrome() {
+  if (!root) return;
+  const count = [...nodes.values()].filter((n) => !n.exiting).length;
+  const shown = !root.classList.contains("is-hidden");
+  document.body.classList.toggle("mth-full", shown && count > 0 && !root.classList.contains("is-thumbs"));
+  const state = game.modules.get(MODULE_ID)?.api?.getState();
+  const inCombat = !!game.combat?.started;
+  updateBar({ box: root.getBoundingClientRect(), hiddenLocal: game.settings.get(MODULE_ID, "hideLocal"), inCombat, view: inCombat ? state?.combatView : "normal", count });
+  syncHud();
 }
 
 export function render() {
@@ -190,12 +300,14 @@ export function render() {
     if (n.focus) n.el.style.zIndex = "100";
   }
   depth?.setFocus(!!focus);
+  queueMeasure(); // thumbs lift may change with the view
   layout();
+  syncChrome();
 }
 
 export function registerStage() {
   Hooks.once("ready", () => {
     render();
-    for (const h of [`${HOOK}.stageChanged`, `${HOOK}.speaker`, `${HOOK}.hideLocal`, "combatStart", "deleteCombat", "updateCombat"]) Hooks.on(h, () => render());
+    for (const h of [`${HOOK}.stageChanged`, `${HOOK}.speaker`, `${HOOK}.hideLocal`, "combatStart", "deleteCombat", "updateCombat", `${HOOK}.voiceStatus`]) Hooks.on(h, () => render());
   });
 }
