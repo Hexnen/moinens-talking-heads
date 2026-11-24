@@ -123,7 +123,7 @@ export class DepthView {
     const nodes = [...this.getNodes().entries()].filter(([, n]) => n.entry?.depth && n.el.isConnected);
     if (!nodes.length) { this.clear(); return; }
     this.raf = requestAnimationFrame((tt) => this.frame(tt));
-    if (t - this.last < 30) return;
+    // every display frame (no 30 fps cap: it made the breathing look stop-motion next to the CSS motion)
     const dt = Math.min(0.1, (t - this.last) / 1000); this.last = t;
     this.draw(nodes, t / 1000, dt);
   }

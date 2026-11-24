@@ -81,7 +81,7 @@ try {
     const t1 = Date.now(), dur = (b - a) * 1000;
     while (Date.now() - t1 < dur) {
       const u = (Date.now() - t1) / dur;
-      const x = W * (0.2 + 0.6 * (0.5 - 0.5 * Math.cos(u * Math.PI * 2))), y = H * (0.45 + 0.2 * Math.sin(u * Math.PI * 4));
+      const x = W * (0.22 + 0.56 * (0.5 - 0.5 * Math.cos(u * Math.PI * 2))), y = H * (0.6 + 0.1 * Math.sin(u * Math.PI * 6));
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }).catch(() => {});
       await sleep(33);
     }

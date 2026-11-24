@@ -19,6 +19,7 @@
 // - prefers-reduced-motion: cuts only (no FLIP, rise, breath, speech; the drag still follows the pointer).
 import { MODULE_ID } from "./constants.mjs";
 import { DepthView } from "./depth-view.mjs";
+import { AigenDepthView } from "./depth-aigen.mjs";
 import { updateBar } from "./controls.mjs";
 import { classifyMessage, matchEntry } from "./speaker.mjs";
 
@@ -36,6 +37,7 @@ const FLIP_MS = 560, ENTER_MS = 780, EXIT_MS = 380, STAGGER_MS = 70;
 const DRAG_PX = 6;                                  // press + this much movement = drag; less = click (pin)
 const SPEECH_MS_PER_CHAR = 60, SPEECH_MIN_MS = 900, SPEECH_MAX_MS = 9000;
 
+let menu = null; // GM right-click bar on a bust: {id, x, y} (viewport px of the click) or null
 let root = null, row = null, observer = null, measureQueued = false, depth = null, hud = null, hover = null;
 const nodes = new Map(); // entry id -> node (see build)
 let drag = null;          // GM drag in progress (see beginDrag)
@@ -167,7 +169,10 @@ function mount() {
   row.className = "mth-row";
   root.append(row);
   host.append(root);
-  if (game.settings.get(MODULE_ID, "depth")) depth = DepthView.create(root, () => nodes);
+  // depth: moinens-ai-gen's shared parallax (light, rim, dust, springs) when it is active, else our own prototype
+  if (game.settings.get(MODULE_ID, "depth")) {
+    AigenDepthView.create(root, () => nodes).then((v) => { depth = v ?? DepthView.create(root, () => nodes); render(); });
+  }
   if (game.user.isGM) mountHud();
   observer?.disconnect();
   observer = new ResizeObserver(queueMeasure);
@@ -473,11 +478,22 @@ function mountHud() {
         case "pin": await api.pin(api.getState().pin === id ? null : id); break;
         case "speakAs": api.voice?.speakAs?.(api.voice?.speakingAs?.() === id ? null : id); break;
         case "flip": await api.set(id, { flip: !e.flip }); break;
-        case "hide": setHover(null); await api.hide(id); break;
+        case "hide": closeMenu(); setHover(null); await api.hide(id); break;
       }
     } catch (err) { console.warn(`${MODULE_ID} | head bar`, err); }
     syncHud();
   });
+  // right-click on the opaque bust opens the bar at the pointer (user 2026-11-24: "jako PPM, nie hover")
+  row.addEventListener("contextmenu", (ev) => {
+    const el = ev.target.closest(".mth-head"); if (!el || drag) return;
+    ev.preventDefault(); ev.stopPropagation();
+    menu = { id: el.dataset.entry, x: ev.clientX, y: ev.clientY };
+    syncHud();
+  });
+  // any press outside the bar closes it (the press itself still does what it does)
+  window.addEventListener("pointerdown", (ev) => {
+    if (menu && !(ev.target instanceof Node && hud.contains(ev.target))) closeMenu();
+  }, { capture: true });
   // a click on the opaque bust itself toggles the GM pin (not the click that ends a drag)
   row.addEventListener("click", async (ev) => {
     const el = ev.target.closest(".mth-head"); if (!el) return;
@@ -496,7 +512,7 @@ function mountHud() {
     if (press && ev.pointerId === press.pointerId && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > DRAG_PX) beginDrag(ev);
     if (!root || root.classList.contains("is-hidden")) return setHover(null);
     if (ev.target instanceof Node && hud.contains(ev.target)) return;
-    setHover(hitTest(ev.clientX, ev.clientY));
+    setHover(hitTest(ev.clientX, ev.clientY)); // only makes the opaque bust take clicks; the bar opens on right-click
   }, { passive: true });
   const up = (ev) => {
     if (drag && ev.pointerId === drag.pointerId) { if (ev.type === "pointercancel") cancelDrag(); else dropDrag(); }
@@ -505,6 +521,7 @@ function mountHud() {
   window.addEventListener("pointerup", up);
   window.addEventListener("pointercancel", up);
   window.addEventListener("keydown", (ev) => {
+    if (menu && !drag && ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); closeMenu(); return; }
     if (!drag || ev.key !== "Escape") return;
     ev.preventDefault(); ev.stopImmediatePropagation();
     cancelDrag();
@@ -622,18 +639,20 @@ function setHover(id) {
   syncHud();
 }
 
+function closeMenu() { if (!menu) return; menu = null; syncHud(); }
+
 function syncHud() {
   if (!hud) return;
-  const n = !drag && hover && nodes.get(hover);
+  if (menu && !nodes.has(menu.id)) menu = null; // the bust left the stage
+  const n = !drag && menu && nodes.get(menu.id);
   hud.classList.toggle("is-on", !!n);
   if (!n) return;
   const api = game.modules.get(MODULE_ID)?.api;
-  const sr = root.getBoundingClientRect(), r = n.img.getBoundingClientRect();
-  const top = r.top + (headTop.get(n.entry.img) ?? 0) * r.height;
-  hud.dataset.entry = hover;
-  hud.style.left = `${r.left + r.width / 2 - sr.left}px`;
-  hud.style.top = `${Math.max(0, top - sr.top - 34)}px`;
-  hud.querySelector('[data-action="pin"]').classList.toggle("active", api?.getState().pin === hover);
+  const sr = root.getBoundingClientRect();
+  hud.dataset.entry = menu.id;
+  hud.style.left = `${menu.x - sr.left}px`;
+  hud.style.top = `${Math.max(0, menu.y - sr.top - 8)}px`; // just above the right-click point
+  hud.querySelector('[data-action="pin"]').classList.toggle("active", api?.getState().pin === menu.id);
   const sa = hud.querySelector('[data-action="speakAs"]');
   sa.hidden = !api?.voice?.speakAs;
   sa.classList.toggle("active", api?.voice?.speakingAs?.() === hover);
