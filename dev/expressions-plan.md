@@ -1,0 +1,442 @@
+# Miny i pozy w Talking Heads: plan wdrożenia (v2, 2026-11-24)
+
+v2 = v1 poprawiony po recenzji adwersarza (`dev/review-expressions-plan.md`). Poprzednia wersja jest w historii git. Jak potraktowano każde znalezisko: sekcja 13 „Odpowiedź na recenzję”.
+
+Prośba użytkownika: „Emocje i pozy”. Przenosimy proces z aplikacji roleplay do Foundry:
+- MG robi z portretu postaci zestaw min (później póz);
+- przełącza minę popiersia na scenie;
+- opcjonalnie mina idzie za znacznikiem w czacie.
+
+Mina podmienia się na popiersiu 1:1, w tym samym kadrze. Parallax, światło i miękkie krawędzie działają dalej.
+
+**Najważniejsza zmiana względem v1:** model edytuje cały obraz, ale do miny bierzemy z wyniku **tylko łatę głowy** i wklejamy ją na kotwicę. Tułów, alfa poza łatą i mapa głębi zostają z kotwicy bit w bit. Wymiana jest więc 1:1 z definicji, a nie dzięki progom wyrównania (wzorzec: AI Tile w ai-gen też wycina z pełnego wyniku tylko swój prostokąt, `tile/tile-core.mjs` nagłówek W7-B).
+
+Źródła:
+- `dev/research/roleplay-expressions/` (FINDINGS.md i kod roleplay);
+- `dev/research/expressions-modules.md` (inne moduły i narzędzia);
+- `dev/proposal.md`, `dev/review-expressions-plan.md`;
+- kod Talking Heads (TH), moinens-ai-gen (ai-gen) i rdzenia Foundry 14.363 (`resources/app`).
+
+Oznaczenia: **[Z]** = zweryfikowane w kodzie (plik:linia albo funkcja), **[A]** = założenie do sprawdzenia (z opisem, jak), **[R]** = wniosek z researchu modułów.
+
+---
+
+## 1. Stan wyjściowy
+
+### Talking Heads
+- **[Z] Wpis sceny ma pole `emotion`** (`state.mjs` `cleanEntry`, limit `LIMITS.emotion`). `api.setEmotion(id, emotion)` (`module.mjs` `buildApi`) ustawia **tylko tekst**: nikt go nie czyta.
+- **[Z] Obraz i mapa wpisu** pochodzą z flagi aktora bazowego `flags.moinens-talking-heads.art` (`module.mjs:113-116` `entryFor`): `img = art.cutout || art.base || actor.img`, `depth = art.depth`. Kopia trafia do stanu sceny (ustawienie świata), razem z `actorUuid` aktora bazowego.
+- **[Z] Nie ma okna konfiguracji `art`.** Flaga jest tylko czytana (`module.mjs:113`). Faza 3 propozycji (cutout, konfiguracja aktora) nie jest wdrożona.
+- **[Z] Ponowne `show` dla wpisu, który już stoi, nadpisuje `img`/`depth` z `entryFor`** (`state.mjs:160-163`, pętla po `PATCH_KEYS`). `toggleSelected` woła `show` dla wszystkich zaznaczonych, gdy choć jeden jest poza sceną (`controls.mjs:57`). Dziś to bez znaczenia, po minach zresetowałoby obraz do domyślnego (a `emotion` zostałoby stare).
+- **[Z] `slots` trzyma tylko `{l, r}`** (`state.mjs:83-87`).
+- **[Z] Zmiana `img` na scenie to twarde cięcie.** `stage.mjs:344-361` `apply()`: `n.img.src = e.img`; na mapę głębi (do 2,5 s) czeka tylko popiersie, które wchodzi (`n.waiting`).
+- **[Z] Parallax** (`depth-aigen.mjs`): zasoby w `assets` z kluczem `${img}|${depth}` (`:74, :113-135`), bez limitu i bez sprzątania. Ten sam plik mapy dla dwóch obrazów wczytałby się na GPU dwa razy. Gdy zasób nie jest gotowy, `draw()` zdejmuje `depth-live` i popiersie jest płaskie (`:181-183`). Ruch (sprężyny) jest per wpis (`motions` po `id`), więc przeżyje zmianę obrazu. `webglcontextlost` tylko ustawia `lost` (`:81`).
+- **[Z] Przy `depth-live` `<img>` ma `opacity: 0`** (`styles/module.css:63`), służy tylko jako prostokąt.
+- **[Z] Pisarz** przyjmuje operacje tylko od MG (`writer.mjs:31-35`). Każda operacja to zapis ustawienia świata rozsyłany do wszystkich.
+- **[Z] Portrety testowe** (`worlds/invincible/portraits`): 3 obrazy 941×1672 z tłem i `_depth.webp` do każdego. **Cutouty tych trzech portretów już są** (`dev/demo/*_cutout.webp`, 941×1672 RGBA, z testu ToonOut w propozycji §7).
+
+### moinens-ai-gen
+- **[Z] `api.generateImage({ typeKey, description, name, refs, width, height, count, pick, saveTo:{dir,name}, output:{maxEdge,quality,format}, caller, signal })`** (`api.mjs:110-200`), tylko MG:
+  - rozmiar przechodzi przez `configFor` → `round16` → `fitConfig` (dopasowanie do modelu);
+  - zwraca `{ paths, path, cost, candidates:[{index,path,cost}], failed, prompt }`; bez Blobów;
+  - gdy po opłaconej generacji żaden zapis się nie uda, rzuca błąd z `e.candidates` (z Blobami) i `e.cost` (`api.mjs:160-166`);
+  - **nie przekazuje `mask`**, choć `executeGeneration` i dostawca OpenAI ją przyjmują (`generate-flow.mjs:280, 327`; `openai.mjs:24, 51`).
+- **[Z] Zapis (`save-image.mjs:151-166` `saveImageBlobEx`)**:
+  - nazwa pliku = `slug(name)` + znacznik czasu + losowy sufiks, więc `smile.r3_raw` → `smile-r3-raw-<czas><los>.webp`;
+  - przy wyłączonym `optimizeImages` `output` jest ignorowane i plik idzie przez `blobToWebp(blob, 0.92)` (stratnie);
+  - przy włączonym jakość jest przycinana do ≤ 1 (`optimize.mjs:129`), a enkoder wybiera local-media-optimizer albo canvas.
+- **[Z] ai-gen ma już czysty, bezstratny koder PNG:** `encodePng({width,height,colorType,bitDepth,raw})` i `deflateZlib` przez `CompressionStream` (`depth/post.mjs:308-375`), testowany w Node. Bez pobierania czegokolwiek.
+- **[Z] Renderer** wgrywa obraz bez przemnażania alfy i z mipmapami (`parallax-gl.mjs:176-179`); mapa to RGBA16F (`:203-204`). Ma `dropImage` i `dropDepth` (`:187, :254`). Limit boku tekstury to naturalny rozmiar obrazu, najwyżej 4096 (`portrait-core.mjs:160-169`); dawną regułę „1,5 × wyświetlany rozmiar” ai-gen celowo usunął (W6-Q: tekstura była bardziej miękka niż sam obraz).
+- **[Z] `fitSizeFor`** nie jest funkcją API najwyższego poziomu: dla MG jest `api.providers.fitSizeFor` (`module.mjs:93`). Dla Gemini daje najbliższy aspekt z listy (9:16 → 864×1536, `models.mjs:240-258`), a do Gemini idzie tylko `aspect_ratio` i `image_size` (`gemini.mjs:86, 159`), więc rozmiar wyjścia ustala dostawca.
+- **[Z] Limity:** `api.limits.reserveBudget`, `recordCost` (dzienne i miesięczne, USD). Limitu „na sesję” nie ma.
+- **[Z] Głębia:** `api.depth.run({ path, typeKey, depth, signal, recover })` powstaje dopiero w hooku `aiImageGen.ready` (`depth/entry.mjs:37-39`). Domyślnie maska BiRefNet lite włączona (`depth-settings.mjs:143`); na RTX 3070 Ti nie rusza (17 buforów zamiast 16) i jest pomijana z góry (`depth/plan.mjs:58-65`).
+- **[Z] Anthropic:** publiczne API ai-gen nie wystawia transportu Anthropic (`module.mjs:86-108`); klucz jest w skarbcu świata tylko dla MG (`key-store.mjs:31`).
+- **[Z] Maska przy edycji:** AI Tile porzucił maskę po teście na żywo („maska całego prostokąta = model rysuje kadr od nowa”, `tile/tile-core.mjs:34`).
+
+### Rdzeń Foundry 14.363
+- **[Z]** `foundry.data.operators.ForcedReplacement` i `ForcedDeletion`, skróty globalne `_replace` i `_del` (`client/client.mjs:68, 81`). Klucze `-=` są przestarzałe (`common/data/operators.mjs:17`). `setFlag` z obiektem scala go z zapisanym, więc usunięcia kluczy wymagają tych operatorów.
+
+### Roleplay (wzorzec)
+**[Z]** kotwica; miny = edycja wyłącznie kotwicy; tło w kolorze klucza i `chromaCutout` bez przycinania; surowy plik z kluczem jako referencja; rodowód `anchorImage`; 27 emocji × 3 poziomy, grupa „Bazowy” = neutral, smile, laugh, sad, angry, surprise, shy, worry. **[Z] Część klauzul rusza głową lub ręką** (np. sad L2 „lowered head”, laugh L3 „head tilted back”, dalsze grupy „tilted head”, „hand on chin”), a prompt roleplay pozwala na 15° obrotu głowy.
+
+---
+
+## 2. Co gdzie żyje
+
+| Element | Moduł | Dlaczego |
+|---|---|---|
+| Dostawcy, edycje z referencją, budżet, log, szacunek kosztu | **ai-gen** (istnieje) | Jedno miejsce na klucze i wydatki. |
+| Mała zmiana w `generateImage`: `saveTo.exactName` i `output.passthrough` | **ai-gen** (nowe, faza 2) | Bez tego surowy wynik zapisuje się stratnie i pod zmienioną nazwą (B1). |
+| Chroma (`chromaKey(rgba,w,h,opts)`, czysta), łata głowy (`patch.mjs`), rejestracja (`align.mjs`), kotwica z cutoutu | **Talking Heads** `scripts/expr/` | Używa tego tylko TH. Decyzja z propozycji §7 dotyczyła narzędzia ToonOut, które dalej żyje w ai-gen. Funkcję można przenieść później, gdy będzie drugi użytkownik. |
+| Zapis cutoutu min | **TH** przez `encodePng` z ai-gen (import po URL, jak parallax) i `FilePicker.upload` | Bezstratnie, z prostą alfą; canvas 2D tego nie gwarantuje. |
+| Mapa głębi | **ai-gen** `api.depth.run` (istnieje) | Domyślnie jedna mapa na zestaw (mapa kotwicy). |
+| `tools/cutout.py` (ToonOut) | **ai-gen** (faza 4, za zgodą Q6) | Decyzja propozycji §7. |
+| Katalog min, prompty, model danych, pracownia, scena, czat | **Talking Heads** | Wiedza o popiersiach VN i synchronizacja sceny. |
+| Typy obrazka `moinens-talking-heads.expression` (+ `.anchor` przy Q1=B) | **TH** rejestruje w ai-gen | Model, jakość i szablon MG ustawia w znanym oknie ai-gen. |
+
+**Talking Heads działa bez ai-gen.** Faza 1 nie potrzebuje generacji; bez ai-gen przyciski generowania są ukryte.
+
+---
+
+## 3. Model danych
+
+### 3.1 Flaga aktora bazowego
+```js
+flags["moinens-talking-heads"].art = {
+  v: 2,
+  // pola v1 (base, cutout, depth, heightMul, offsetY, flip, displayName): heightMul/offsetY/flip/displayName
+  // zostają polami popiersia; base/cutout/depth czytamy tylko przy leniwej migracji do sets.base
+  sets: {
+    base: {                              // jedyny zestaw do fazy 5; nazwa "base" zostawia miejsce na pozy
+      id: "k3j9x0pq",                    // losowy setId = nazwa folderu plików
+      canvas: { w: 941, h: 1672 },       // RZECZYWISTY rozmiar kotwicy; wszystkie pliki zestawu mają ten rozmiar
+      anchor: {
+        id: "a1k2", origin: "original" | "repaint" | "upload",
+        raw: "<kotwica na płaskim tle klucza>", cutout: "<kotwica z alfą>", depth: "<mapa>",
+        key: "#00ff00", model?, at
+      },
+      face: { x, y, w, h } | null,       // prostokąt łaty głowy, ułamki płótna; ustawia MG (domyślny z alfy)
+      default: "neutral",
+      order: ["neutral", "smile", ...],
+      items: {
+        neutral: {
+          label: "Neutralna",            // escapowana przy wyświetlaniu
+          img: "<cutout miny, PNG z alfą>",
+          raw: "<surowy wynik modelu>" | null,
+          depth: null,                   // null = mapa kotwicy (domyślnie); ścieżka tylko po „Głębia” na żądanie
+          anchorId: "a1k2",
+          origin: "anchor" | "gen" | "upload",
+          fit: { dx, dy, s, err } | null, // wynik rejestracji łaty (px płótna)
+          status: "ok" | "shifted" | "nokey" | "oldAnchor",
+          at, model?, cost?, level?
+        }
+      },
+      history: { [key]: [{ img, raw, at }] } // najwyżej 3 wpisy na klucz
+    }
+  }
+};
+```
+- **Klucz miny** pasuje do `^[a-z0-9_-]{1,40}$` (mieści się w `LIMITS.emotion`). Klucz jest stały, plik się zmienia [R: Shifting Faces Pair ID].
+- **Zestaw po aktorze bazowym, nigdy po nazwie** [R: pułapka SillyTavern]. Pięciu strażników z jednego aktora dzieli zestaw, każdy wpis ma własną minę.
+- **Jedno źródło prawdy:** `entryFor` czyta tylko `resolveExpression(normalizeArt(art))`. Pola v1 `base/cutout/depth` są wejściem migracji, nie drugim źródłem.
+- **Leniwa migracja:** `normalizeArt()` robi z v1 zestaw `base` z jedną miną `neutral = { img: cutout||base, depth }`. Nic nie zapisujemy, dopóki MG czegoś nie zmieni.
+- **`normalizeArt(raw)`**: czysta, testowana w Node; ścieżki przez `cleanPath`, etykiety przez `cleanText`, nieznane klucze odrzucone, historia obcięta do 3.
+- **Pozy nie mają jeszcze pól** (`art.pose`, parametr `pose` w API): dojdą w fazie 5, gdy będą wymagania. Nazwa `sets.base` wystarcza, żeby nie migrować danych.
+- **Zapis flagi zawsze w całości:** `actor.update({ "flags.moinens-talking-heads.art": _replace(art) })` [Z: operator w v14]. Dzięki temu „Usuń z listy” i obcięcie historii naprawdę usuwają klucze. Wszystkie zapisy idą przez jedną kolejkę w pracowni.
+
+### 3.2 Pliki na dysku
+- **Folder:** `moinens-talking-heads/sets/<setId>/` w katalogu Data (ten sam korzeń co cutouty w propozycji §7.2, wspólny dla wszystkich światów, jak `ai-image-gen/`).
+- **Nazwy:** `<key>.<los6>.png` (cutout), `<key>.<los6>_raw.png` (surowy wynik), `anchor.<los6>_raw.png`, `anchor.<los6>.png`. Losowy sufiks zamiast `rev`: kopia aktora dzieli folder, a dwie regeneracje nie mogą trafić w tę samą nazwę (upload Foundry nadpisuje) [A: nadpisywanie przy uploadzie; i tak go unikamy].
+- **Nigdy nie nadpisujemy.** Foundry nie kasuje plików. Pracownia pokazuje listę plików folderu, których nie wskazuje flaga (do ręcznego usunięcia).
+- **Miny nie są tajne.** Stan sceny już dziś niesie `actorUuid` i ścieżki, a pliki w Data są dostępne po URL. Sekretna tożsamość opiera się tylko na migawce `name` (`state.mjs:8-10`). Klucze własnych min nie powinny zdradzać fabuły (uwaga w pomocy).
+
+### 3.3 Wpis sceny i synchronizacja
+- **Wpis dostaje kopie pól** `emotion` (klucz), `img` i `depth` miny w chwili wyboru (`depth` miny albo mapa kotwicy).
+- **`api.setExpression(idOrTarget, key)`**: MG rozwiązuje klucz na pliki i wysyła istniejące `set {emotion, img, depth}` (jedna operacja, jeden zapis). `key = null` → mina domyślna. Błędy: `noActor`, `noKey`, `notReady` (status ≠ ok).
+- **Zmiana reducera (jawna, z testami):** `show` dla wpisu, który już stoi, nie nadpisuje `img`, `depth` i `emotion`, chyba że wołający poda je w `opts.entry`. Ponowne wystawienie zachowuje minę. Pamięci miny między zejściem a wejściem nie robimy (wejście = mina domyślna).
+- **Regeneracja miny, która jest na scenie:** pisarz w `updateActor` odświeża wpisy tego aktora, które pokazują zmieniony klucz.
+- **Spóźniony gracz** widzi stan sceny, czyli aktualną minę [R: Theatre #124, ViNo].
+- **Przeładowanie u graczy:** zależy od tego, czy gracz dostaje flagi cudzego aktora. **[A]** Wg wiedzy recenzenta Foundry wysyła klientom wszystkich aktorów świata. Test w fazie 1a: konsola Test Gracz 1, `game.actors.get(id)?.getFlag("moinens-talking-heads","art")` dla aktora bez uprawnień. Tak → gracz przeładowuje obrazy min z flagi. Nie → wpis sceny dostaje opcjonalną listę `pre` (same ścieżki obrazów).
+
+---
+
+## 4. Generowanie (faza 2)
+
+### 4.1 Kotwica: dwie drogi (decyzja Q1)
+Obie kończą się tym samym: `canvas` = rozmiar kotwicy, `anchor.raw` (płaskie tło klucza), `anchor.cutout` (alfa), `anchor.depth`.
+
+**A. Oryginał + cutout (rekomendowane, $0):**
+1. Wejście: portret i jego cutout (gotowy dla 3 portretów testowych; dla innych wgrany przez MG z dowolnego narzędzia, a od fazy 4 z `tools/cutout.py`).
+2. `anchorFromCutout(cutout, key)` (czysta): kompozycja cutoutu na płaskim kolorze klucza = `anchor.raw`. `canvas` = rozmiar portretu.
+3. `anchor.depth` = istniejąca mapa oryginału (`art.depth`). Neutralna = cutout oryginału.
+4. Wszystkie miny mają kreskę i kolor oryginału poza łatą głowy.
+
+**B. Przemalowana kotwica (jedna płatna edycja):**
+1. Edycja portretu: „replace the background with a single uniform flat {key}, keep everything else exactly” + stopka zakazu koloru klucza (`anchorKeyFooter`).
+2. `canvas` = **rzeczywisty rozmiar zwróconego obrazu** (nie wynik `fitSizeFor`).
+3. Cutout kotwicy chromą, nowa mapa głębi kotwicy (`api.depth.run` z `depth: { mask: { enabled: false } }`).
+4. Neutralna = cutout kotwicy. Oryginał zostaje w `art.base`, ale nie wraca na scenę, bo różniłby się od min kreską i światłem.
+
+**Kolor klucza:** paleta jak `lib_workshopCatalog_keyColors.ts`, domyślnie zielony. Pracownia ostrzega, gdy barwy postaci (próbka z alfy kotwicy) są blisko klucza.
+
+**Prostokąt głowy `face`:** domyślnie z alfy kotwicy (od pierwszego nieprzezroczystego wiersza w dół o ok. 1,3 szerokości głowy, szerokość z profilu alfy) [A: heurystyka do sprawdzenia na 3 portretach]. MG może go przeciągnąć w pracowni raz na zestaw.
+
+### 4.2 Edycja miny
+- **Zawsze z `anchor.raw`**, nigdy z innej miny ani z cutoutu [Z: roleplay `rawImage`].
+- **Wejście do modelu:** `anchor.raw` dopasowany do rozmiaru, który ai-gen wyśle (`api.providers.fitSizeFor`), przez skalowanie i dopełnienie kolorem klucza. Transformację (skala, prostokąt dopełnienia) zapisujemy, żeby wynik odwzorować z powrotem na `canvas`.
+- **Bez maski:** AI Tile pokazał, że maska nie trzyma modelu [Z]; łata głowy robi to deterministycznie.
+- **Prompt:** port `workshopExpressionPrompt`, jedna referencja, bez przyzwolenia na obrót głowy:
+  > Using the reference image, change ONLY the facial expression to: {clause}. Keep the head position, size, angle and tilt exactly as in the reference; change only the eyes, brows, mouth and cheeks. Keep the face, identity, hairstyle, outfit, body pose, camera distance, framing, lighting, the flat {key name} background and art style exactly as in the reference. Keep facial proportions natural; no caricature.
+  - plus stopka zakazu koloru klucza; szablon w typie `moinens-talking-heads.expression`, edytowalny w oknie ai-gen.
+- **Katalog:** port 27 × 3 klauzul do `scripts/expr/catalog.mjs`. **Klauzule przepisane dla popiersia:** bez ruchu głowy, rąk i ramion (np. sad L2 bez „lowered head”, laugh L3 bez „head tilted back”). Start: 8 min „Bazowy” na poziomie 2 (Q2). Własne miny: klucz, etykieta, klauzula.
+- **Wywołanie:**
+  ```js
+  api.generateImage({
+    typeKey: "moinens-talking-heads.expression",
+    description: prompt, refs: [inputBlob],
+    width: fit.w, height: fit.h,
+    saveTo: { dir: `moinens-talking-heads/sets/${set.id}`, name: `${key}.${rnd}_raw`, exactName: true },  // exactName: nowe w ai-gen
+    output: { passthrough: true },                                                                       // nowe w ai-gen
+    caller: "moinens-talking-heads", signal
+  })
+  ```
+  - `passthrough`: zapis bajtów od dostawcy bez przekodowania (OpenAI zwraca PNG), z flagą `optimized: true` dla local-media-optimizer.
+  - `exactName`: nazwa bez sufiksu ai-gen; kolizja → błąd (nazwę i tak losuje TH).
+  - Błąd zapisu z `e.candidates`: TH zapisuje Blob sam (opłacony obraz nie przepada).
+
+### 4.3 Po wygenerowaniu (przeglądarka MG, bez płatnych kroków)
+1. **Odwzorowanie na płótno:** wynik → odwrotność transformacji wejścia. Proporcje wyniku różne od wysłanych o > 2% → odrzucenie z komunikatem. Mniejsze różnice (np. Gemini zwraca własny rozmiar [A]) wchłania krok 3.
+2. **Chroma** (`chromaKey`, port `lib_workshopChroma.ts` z dekontaminacją koloru): alfa łaty; `null`, gdy brzeg łaty nie ma tła klucza → status `nokey`.
+3. **Rejestracja łaty** (`align.mjs`, czyste): korelacja fazowa luminancji w pierścieniu prostokąta `face` (włosy, uszy, linia szczęki; bez oczu i ust), potem dopasowanie skali w zakresie ±3%. Błąd resztkowy ≤ 2 px płótna → `ok`; więcej → `shifted`, mina niedostępna na scenie, przycisk „Regeneruj”. **[A]** progi do strojenia na pierwszych wynikach.
+4. **Wklejenie:** łata wyniku na `anchor.cutout` przez miękką elipsę (pióro ok. 6% boku prostokąta). Poza elipsą RGB i alfa kotwicy bit w bit; w elipsie RGB wyniku i alfa z chromy, mieszane tą samą wagą. **[A]** Ryzyko szwu (model przesuwa barwy całego obrazu): dopasowanie średniej i odchylenia kanałów łaty do kotwicy w pierścieniu pióra.
+5. **Zapis cutoutu:** `encodePng` (RGBA 8 bit, prosta alfa) + `FilePicker.upload` jako `<key>.<los6>.png`. Test Node: zapis → dekodowanie → piksele z a=0 zachowują RGB.
+6. **Głębia:** `depth = null` (mapa kotwicy). Mimika prawie nie zmienia głębi, a tułów jest identyczny. „Głębia” na żądanie liczy osobną mapę miny przez `api.depth.run({ path, depth: { mask: { enabled: false } } })`.
+7. **Wpis do flagi:** przez kolejkę pracowni, zapis całej flagi `_replace`.
+
+### 4.4 Koszt, kolejka, batch
+- **Przed startem:** `estimateGeneration({ typeKey, count, refsCount: 1, width, height })` i zgoda MG. ai-gen pilnuje limitów dziennych i miesięcznych.
+- **Limit sesji pracowni:** TH sumuje `cost` z wyników i zatrzymuje kolejkę po przekroczeniu kwoty wpisanej przy starcie (np. $1 dla testu z Q5). Tego limitu nie ma w ai-gen [Z].
+- **Szacunek własny [A]:** GPT Image 2.6 medium przy ok. 944×1680 to ok. 1449 tokenów wyjścia (`models.mjs:36`) plus wejście z referencją, czyli ok. $0,05–0,06 za edycję (wyliczenie recenzenta, nie sprawdzone ceną z API). 8 min z ok. 30% powtórek ≈ $0,55–0,65; droga B dokłada jedną edycję. Rzeczywisty koszt pokaże log ai-gen.
+- **Tryb „Teraz”:** równoległość 2, anulowanie (`signal`), postęp na kafelkach.
+- **Dwóch MG:** zestaw ma blokadę doradczą w pracowni (`set.lock = { userId, at }`, ważna 10 min); drugi MG dostaje ostrzeżenie zamiast startu.
+- **Regeneracja jednej miny:** nowy plik, poprzedni do `history` (3), powrót jednym klikiem bez kosztu.
+- **Rodowód:** każda mina ma `anchorId`; nowa kotwica oznacza stare miny `oldAnchor` (działają, pracownia proponuje „Regeneruj wszystkie (N, ~$X)”).
+- **Batch:** faza 4 (wymaga ogólnego `registerBatchApply` w ai-gen; dziś batch zapisuje tylko do dokumentu albo kafla [Z]).
+
+---
+
+## 5. UI
+
+### 5.1 Pracownia min (ApplicationV2, tylko MG; faza 1b, generowanie od fazy 2)
+Wejścia: menu katalogu aktorów „Miny…”, menu popiersia „Miny…”, `api.openWorkshop(actor)`.
+- **Zastępuje brakujące okno `art`:** pola popiersia (`displayName`, `heightMul`, `offsetY`, `flip`), portret, cutout, mapa.
+- **Góra:** kotwica (miniatura, droga A/B, kolor klucza, płótno, prostokąt `face`, model z typu ai-gen).
+- **Siatka kafelków:** miniatura, etykieta, status (brak / w kolejce / generuje / ok / przesunięta / brak tła klucza / stara kotwica), akcje: Generuj, Regeneruj, Historia, Wgraj plik, Głębia, Domyślna, Usuń z listy (pliku nie kasujemy).
+- **Stopka:** „Generuj brakujące (N) ~ $X”, „Wczytaj folder” (dopasowanie po nazwie klucza, np. `smile.png`) [R: Exalted, EmotiveHUD], „Dodaj własną minę”, „Nieużywane pliki”.
+- **Bez ai-gen** zostają wgrywanie i wczytywanie folderu. Obecność `api.depth` i `api.generateImage` sprawdzana w chwili użycia (powstają w `aiImageGen.ready`).
+- **Aktor z kompendium:** pracownia tylko do odczytu.
+
+### 5.2 Zmiana miny na scenie (MG)
+- **Menu popiersia** (istniejący pasek) dostaje „Mina” (`fa-face-smile`): galeria miniatur pod popiersiem, otwarta do Esc lub kliknięcia obok [R: Vista]; aktywna podświetlona; klawisze 1–9 działają tylko przy otwartej galerii (bez kolizji z rdzeniem).
+- **Skróty** (domyślnie nieprzypisane): następna/poprzednia mina popiersia w fokusie, mina domyślna.
+- **API:** `setExpression(target, key)`, `listExpressions(target)`.
+- **Gracz:** tylko jeśli Q3 = tak (cofa decyzję propozycji §2.7). Wtedy: osobna kwerenda `moinens-talking-heads.expr` z samym kluczem; pisarz sprawdza właściciela aktora bazowego **i** aktora tokena (niepołączone tokeny), odrzuca wpisy bez `actorUuid`, limit 1 zmiana/s na użytkownika; gracz nigdy nie podaje ścieżki.
+
+### 5.3 Mina z czatu (faza 3)
+Działa tylko dla **publicznych wiadomości IC** według `classifyMessage` (`speaker.mjs:24` odrzuca szepty i ślepe).
+- **Znacznik `:klucz:` albo `:etykieta:`** na początku wiadomości (deterministyczny, darmowy) [R: Game Faces, ViNo, SillyTavern]:
+  - `preCreateChatMessage` u autora zdejmuje znacznik i zapisuje go we fladze wiadomości;
+  - wiadomość z samym znacznikiem jest anulowana, a mina i tak zmieniona (przez kwerendę do pisarza);
+  - w szepcie znacznik też jest zdejmowany, ale nie zmienia popiersia (nie zdradza treści);
+  - rozpoznajemy tylko klucze z zestawu mówiącej postaci, więc `:smile:` modułu emoji przechodzi bez zmian, gdy postać nie ma takiej miny; przy kolizji wygrywa mina (opisane w pomocy) [A: sprawdzić, czy zainstalowany jest moduł emoji];
+  - autor: MG zawsze; gracz tylko przy Q3 = tak.
+- **Klasyfikator Claude:** poza zakresem do decyzji Q4. Jeśli kiedyś: przez publiczne `api.anthropic.message()` w ai-gen (nie import plików wewnętrznych), `api.limits.reserveBudget/recordCost` plus limit dzienny TH (domyślnie $0,20), informacja dla graczy, że ich linie IC idą do Anthropic.
+
+---
+
+## 6. Podmiana na scenie
+
+### 6.1 DOM (płaskie popiersie, bez `depth-live`)
+1. `apply()` wykrywa zmianę `img` u popiersia, które stoi (`!n.waiting`).
+2. **Przeładowanie:** `probe(newImg)` i `Image.decode()`. Przenikanie rusza dopiero po dekodowaniu (bez limitu czasu: do tego momentu stoi stary obraz).
+3. **Przenikanie:** nowy `<img class="mth-img mth-img-next">` nad starym w tym samym `.mth-breath`, opacity 0→1 przez 240 ms; stary pod spodem pełny przez pierwsze 70%, potem wygasa (1→0), żeby suma alf w miękkich krawędziach nie skakała na końcu. Potem stary znika, nowy staje się `n.img`.
+4. **Nowsze przejście anuluje starsze** (token per węzeł). Powrót do poprzedniego obrazu w trakcie zdejmuje warstwę górną [R: FadePortrait, Ginzzzu].
+5. **Bez przeliczania układu.** Różnica proporcji > 0,5% → układ jak dziś i ostrzeżenie w konsoli.
+6. **Po przejściu:** `--mth-head-top`, `is-frame`, `alphaMap` na nowy obraz; zmiana `head-top` < 1% wysokości → zostaje stara wartość (tabliczka nie drga).
+7. **Ograniczony ruch:** cięcie po dekodowaniu.
+8. **Bez filtrów CSS na minach** [R: błąd Ginzzzu z `!important`].
+
+### 6.2 Głębia (WebGL, `depth-aigen.mjs`)
+- **Przy `depth-live` animuje tylko GL.** `<img>` w DOM (ukryty, `opacity: 0`) podmieniamy bez animacji; WAAPI nadpisałoby regułę CSS i pokazało płaski obraz.
+- **Rozdzielony cache:** obrazy po ścieżce `img`, mapy po ścieżce `depth`, para tylko łączy klucze. Zestaw ze wspólną mapą trzyma jedną mapę na GPU.
+- **Stary zasób trzymamy do gotowości nowego** (`n.prev = { img, depth }`): `depth-live` nie gaśnie w trakcie ładowania, więc nie ma podwójnego skoku płasko→parallax.
+- **Faza 1a:** cięcie w GL w chwili gotowości nowego zasobu. **Faza 1b:** przenikanie: popiersie w przejściu rysuje się dwa razy w tym samym pudełku i z tym samym ruchem `M`; nowy z `uOpacity = op·t`, stary z `op·(t<0,7 ? 1 : (1−t)/0,3)`.
+- **Utrata kontekstu w trakcie:** przejście kończy się cięciem; po przywróceniu kontekstu zasoby wczytują się od nowa.
+- **Pamięć (faza 1b):** LRU liczone w MB, domyślnie 128 MB, przez `dropImage`/`dropDepth` [Z: istnieją]. Liczymy realnie: obraz 941×1672×4 B × 1,33 (mipmapy) ≈ 8,4 MB, mapa 576×1024×8 B (RGBA16F) ≈ 4,7 MB. Chronione: zasoby popierść na scenie i ich `prev`. Limitu boku tekstury nie zmieniamy (decyzja ai-gen W6-Q).
+
+### 6.3 Przeładowanie min
+- **MG** przeładowuje w tle obrazy min (dekodowanie, cache przeglądarki) popiersia w fokusie. Tekstury GL ładują się przy zmianie.
+- **Gracz:** zależnie od testu z §3.3: z flagi albo z listy `pre`. Przy wspólnej mapie zmiana miny ładuje tylko jeden obraz.
+
+---
+
+## 7. Pozy (faza 5, tylko szkic)
+
+Poza zmienia sylwetkę, często proporcje i wysokość głowy. To nowy kadr, nowa kotwica, nowa mapa i inne przejście (FLIP zamiast przenikania), a koszt rośnie jako poza × miny. Roleplay robi pozy całej sylwetki, a do popiersia pasują tylko pozy górnej połowy.
+
+Teraz robimy tylko jedno: zestaw nazywa się `sets.base`, więc kolejne pozy to kolejne zestawy bez migracji. Pola `pose`, parametr API i lista póz dojdą w fazie 5, po rozmowie z użytkownikiem o wymaganiach.
+
+---
+
+## 8. Fazy
+
+### Przed fazą 1a: pomiar bazy
+- Pas z `moinen-pixel-vfx/dev/multi-foundry.ps1` [Z: plik istnieje], świat `invincible`, 8 popierść z głębią, 60 s bezczynności i 60 s ruchu kursora: p50/p99 czasu klatki z `depth-aigen`. Wynik dopisujemy do tego planu (sekcja 8, „Baza”). Bez tej liczby warunek „bez regresji” nie obowiązuje.
+
+### Faza 1a: przełączanie min z gotowych plików
+**Zakres:**
+- `scripts/expr/art.mjs`: `normalizeArt`, `resolveExpression`, leniwa migracja; `entryFor` czyta tylko v2;
+- reducer: `show` dla stojącego wpisu nie nadpisuje `img/depth/emotion` (+ testy w `dev/test-state.mjs`);
+- `api.setExpression`, `api.listExpressions`;
+- DOM: przenikanie (bez `depth-live`); GL: rozdzielony cache, stary zasób do gotowości nowego, cięcie;
+- `dev/make-expr-fixture.*`: z cutoutu demo robi 4 „miny” (różne kolorowe znaczniki na twarzy, reszta pikseli identyczna) i jedną wspólną mapę; makro dev zapisuje flagę v2 na aktorze testowym. Bez pracowni.
+- test widoczności flag u gracza (§3.3).
+
+**Gotowe, gdy (każdy punkt mierzalny):**
+1. `node dev/test-expr-art.mjs` i `node dev/test-state.mjs` przechodzą (w tym: ponowne `show` zachowuje minę; v1 → v2; zła ścieżka odrzucona).
+2. Na pasie MG woła `setExpression` po kolei na 4 miny × 2 popiersia: u Test Gracz 1 każda zmiana kończy się (obraz/zasób zgodny z kluczem) w ≤ 1,0 s od zapisu stanu u MG (oba klienty na tym samym PC, `Date.now()` w logu obu stron) i w ≤ 2,5 s z dławieniem sieci DevTools „Fast 4G” u gracza.
+3. Prostokąt popiersia (`getBoundingClientRect` `.mth-img`) przed i po zmianie różni się o ≤ 0,5 px w każdym boku.
+4. W nagraniu webm (`dev/record-player.mjs`) gracza: 0 klatek, w których popiersie znika albo spada do płaskiego obrazu (przegląd klatek wokół każdej zmiany).
+5. Spóźniony gracz po przeładowaniu ma `img` wpisu = bieżąca mina.
+6. `toggleSelected` z jednym nowym tokenem nie zmienia miny tokenów, które stoją.
+7. Ograniczony ruch: 0 klatek pośrednich (obie warstwy naraz) w nagraniu.
+8. Wynik testu widoczności flag zapisany w planie.
+
+### Faza 1b: przenikanie GL, pamięć, UI
+**Zakres:** przenikanie GL (z poprawką alfy), LRU w MB, galeria w menu popiersia, skróty, pracownia minimalna (pola `art`, wgranie pliku, „Wczytaj folder”, etykieta, domyślna, usuń z listy, „Głębia” przez ai-gen, lista nieużywanych plików), zapis flagi `_replace`, odświeżanie wpisów po `updateActor`.
+
+**Gotowe, gdy:**
+1. Testy Node przechodzą (`test-expr-art`, `test-expr-swap`: start, anulowanie, powrót w trakcie, ograniczony ruch).
+2. Kryteria 2–7 fazy 1a dalej spełnione, teraz z przenikaniem.
+3. 8 popierść × 3 zmiany miny: p99 klatki ≤ baza + 10%.
+4. 3 zestawy po 8 min wczytane i przełączone po kolei: suma zasobów GL (licznik w `depth-aigen`) ≤ 128 MB.
+5. „Usuń z listy”, przeładowanie świata: klucza nie ma we fladze (`getFlag`).
+6. MG ustawia popiersie aktora od zera (portret, cutout, mapa) w pracowni, bez konsoli.
+
+### Faza 2: generowanie min
+**Zakres:**
+- ai-gen: `saveTo.exactName`, `output.passthrough` (+ test w `dev/` ai-gen);
+- TH: `chroma.mjs`, `patch.mjs` (łata + wklejenie), `align.mjs`, `anchorFromCutout`; typ `expression` (+ `anchor` przy Q1=B); katalog 8 bazowych z przepisanymi klauzulami; kolejka z kosztem, zgodą i limitem sesji; regeneracja z historią; rodowód.
+
+**Gotowe, gdy:**
+1. Testy Node: chroma (przypadki z roleplay: zielony (24,240,20), dziury we włosach, ciemne piksele, brak klucza → null, rozmiar wejścia = wyjścia); łata (poza elipsą piksele = kotwica bit w bit); rejestracja (syntetyczne przesunięcia 0,5/1/3/5%, skala 0,98 → oczekiwane statusy); zapis PNG (a=0 zachowuje RGB); prompty (żadna klauzula i prompt miny nie zawiera słów `\b(head|hand|hands|arm|arms|tilt|tilted|turn|turned)\b`; stopka klucza na końcu; brak `charRef`).
+2. Za zgodą Q5: jeden portret Invincible daje 8 min; ≥ 6 ze statusem `ok` za pierwszym razem; koszt z logu ai-gen ≤ $1.
+3. Skrypt porównania: poza elipsą łaty różnica pikseli miny i kotwicy = 0.
+4. Użytkownik ocenił wideo przełączania (webm).
+
+### Faza 3: znacznik z czatu (+ kwerenda gracza przy Q3 = tak)
+**Gotowe, gdy:**
+1. `node dev/test-expr-chat.mjs`: znacznik (`:złość:`, polskie znaki, nieznany klucz zostaje w tekście, `[[1d6]]` nietknięty, wiadomość z samym znacznikiem anulowana), filtr szeptów.
+2. Na pasie: znacznik MG zmienia minę postaci; szept MG→gracz 1 ze znacznikiem: u gracza 2 brak zmiany i brak znacznika w tekście u gracza 1.
+3. Przy Q3 = tak: znacznik gracza zmienia minę jego postaci; na cudzej postaci odrzucony; 5 zmian w 1 s → 1 zapis stanu.
+
+### Faza 4: ToonOut, kotwica ze zdjęć, pełny katalog, batch
+`tools/cutout.py` w ai-gen (za zgodą Q6); „Ze zdjęć” (do 6 referencji); poziomy 1–3 i grupy; `registerBatchApply` w ai-gen. **Gotowe, gdy:** cutout nowego portretu powstaje lokalnie i wchodzi przez pracownię; batch 8 min przeżywa restart przeglądarki MG; kotwica ze zdjęć oceniona przez użytkownika.
+
+### Faza 5: pozy (§7), wymagania do ustalenia.
+
+---
+
+## 9. Ryzyka
+
+| Ryzyko | Skutek | Środek zaradczy |
+|---|---|---|
+| Model przesuwa lub skaluje postać | Mina „skacze” | Tułów zawsze z kotwicy (łata głowy); rejestracja łaty ±3%; status `shifted` i regeneracja |
+| Model przemalowuje barwy całego obrazu | Szew na brzegu łaty | Dopasowanie średniej/odchylenia w pierścieniu pióra [A]; szersze pióro; ocena na wideo w fazie 2 |
+| Mina zmienia kontur głowy (włosy) poza elipsą | Ucięte kosmyki | Prostokąt `face` z zapasem, ustawiany przez MG; klauzule bez ruchu głowy |
+| Rozmiar wyjścia inny niż wysłany (Gemini ma własne rozmiary) [A] | Zestaw niespójny | `canvas` = kotwica; wynik odwzorowany transformacją wejścia, reszta w rejestracji; > 2% proporcji → odrzucenie |
+| Kolor klucza na postaci | Dziury w łacie | Wybór koloru, stopka zakazu, ostrzeżenie; chroma dotyczy tylko łaty, reszta alfy z kotwicy |
+| Stratny zapis | Kolorowa obwódka | `passthrough` dla surowego, własny PNG z prostą alfą dla cutoutu, test a=0 |
+| Pamięć GPU | Spadek klatek, utrata kontekstu | Wspólna mapa, LRU 128 MB, cięcie przy utracie kontekstu |
+| Wolna sieć gracza (zdalny host za Cloudflare) | Opóźniona mina | Stary obraz stoi do dekodowania nowego; przeładowanie min; pomiar z dławieniem |
+| Szept zmienia publiczne popiersie | Wyciek treści | Tylko `classifyMessage`; test z Test Gracz 1/2 |
+| Opłacony obraz bez zapisu | Podwójna płatność | Obsługa `e.candidates` |
+| Dwóch MG w jednym zestawie | Nadpisane miny | Blokada doradcza + kolejka + `_replace` |
+| Aktor usunięty, gdy mina stoi | Błąd przy zmianie | Wpis zostaje z migawką; `setExpression` zwraca `noActor` |
+| Foundry nie kasuje plików | Pliki rosną | Lista nieużywanych w pracowni |
+| Miny nie są tajne (URL, `actorUuid` w stanie) | Gracz z konsolą widzi zestaw | Uwaga w pomocy; klucze bez treści fabularnej |
+
+---
+
+## 10. Testy
+
+### Node (jak `dev/test-state.mjs`)
+- `dev/test-expr-art.mjs`: `normalizeArt` (v1→v2, złe ścieżki i klucze, limit historii), `resolveExpression` (domyślna, brak klucza, mapa kotwicy gdy `depth: null`), `setExpression` → operacja `set`.
+- `dev/test-state.mjs` (rozszerzony): `show` na stojącym wpisie zachowuje `img/depth/emotion`, chyba że podane jawnie.
+- `dev/test-expr-swap.mjs`: maszyna stanów przejścia.
+- `dev/test-expr-chroma.mjs`, `dev/test-expr-patch.mjs`, `dev/test-expr-align.mjs`, `dev/test-expr-png.mjs`, `dev/test-expr-prompts.mjs` (faza 2, treść w kryteriach).
+- `dev/test-expr-chat.mjs` (faza 3).
+- ai-gen: test `exactName`/`passthrough` (faza 2).
+
+### Na żywo
+- Pas z `moinen-pixel-vfx/dev/multi-foundry.ps1`, najwyżej dwie przeglądarki naraz, Test Gracz 1/2, nagrania `dev/record-player.mjs` (webm).
+- Każda faza: kryteria z sekcji 8.
+
+### Czego nie robimy bez zgody
+Płatne wywołania (generacja, LLM), pobieranie modeli i pakietów (ToonOut, modele głębi), npm, commit/push.
+
+---
+
+## 11. Pytania do użytkownika (z rekomendacją)
+
+1. **Q1. Co stoi na scenie: oryginalny portret czy przemalowana kotwica?**
+   - A: oryginał + cutout, model zmienia tylko łatę głowy. B: jedna płatna edycja przemalowuje cały portret na tło klucza, oryginał znika ze sceny.
+   - **Rekomendacja: A.** Zostaje wybrany portret i jego mapa głębi, kotwica kosztuje $0; dla nowych portretów potrzebny cutout (wgrany albo z ToonOut, Q6).
+2. **Q2. Zestaw startowy.**
+   - **Rekomendacja: 8 min „Bazowy” na poziomie 2, z „shy” zamienionym na „determined”.** Superbohaterowie częściej są zdeterminowani niż zawstydzeni; reszta katalogu w fazie 4.
+3. **Q3. Czy gracz może zmieniać minę swojej postaci?** To cofa decyzję z propozycji §2.7 („gracze nie wysyłają operacji na scenie”).
+   - **Rekomendacja: nie teraz.** Gramy na głosie Discord, więc MG i tak prowadzi scenę; wrócimy do tego po fazie 3.
+4. **Q4. Automat min z czatu.**
+   - **Rekomendacja: tylko znacznik `:klucz:` (MG), klasyfikator Claude odłożony.** Na głosie linii IC w czacie jest mało; klasyfikator wysyłałby czat graczy do Anthropic i potrzebuje własnego limitu kosztu.
+5. **Q5. Zgoda na pierwszy płatny test w fazie 2.**
+   - **Rekomendacja: tak, jeden portret Invincible, 8 min na GPT Image 2.6 medium, limit sesji $1 (szacunek ok. $0,6).** Porównanie z Gemini (osobne $0,50) dopiero, gdy OpenAI przejdzie kryteria.
+6. **Q6. Zgoda na instalację ToonOut (`tools/cutout.py` w ai-gen: pakiety Python i wagi modelu) w fazie 4.**
+   - **Rekomendacja: tak, w fazie 4.** Bez niego droga A działa tylko dla 3 portretów z gotowym cutoutem albo z cutoutem wgranym ręcznie [A: czy wagi z testu w propozycji §7 są jeszcze na dysku].
+
+Usunięte z v1 (decyzje techniczne albo przedwczesne): sposób wycinania (chroma łaty, §4.3), folder plików (§3.2), powrót do miny po ciszy (nikt o to nie prosił), lista póz (faza 5).
+
+---
+
+## 12. Co sprawdziłem, a co zakładam
+
+**Sprawdzone w kodzie [Z]:** wszystkie punkty sekcji 1 z podanymi plikami; w tym `saveImageBlobEx` (nazwa, `blobToWebp 0.92`), `optimizeForSave` (jakość ≤ 1), `encodePng` w `depth/post.mjs`, `dropImage/dropDepth`, mipmapy i RGBA16F, `portraitTextureSide` (cap 4096, W6-Q), `api.providers.fitSizeFor`, `dimsForAspect` (9:16 → 864×1536), brak `mask` w `generateImage`, `e.candidates`, porzucona maska AI Tile, brak publicznego transportu Anthropic, `api.limits`, `api.depth` w `aiImageGen.ready`, maska BiRefNet lite domyślnie włączona i pomijana na 3070 Ti, `show`/`PATCH_KEYS`/`toggleSelected`, `slots {l,r}`, `.depth-live .mth-img { opacity: 0 }`, klauzule katalogu z głową i ręką, `_replace`/`_del` w Foundry 14.363, gotowe cutouty 3 portretów, plik `multi-foundry.ps1`.
+
+**Założenia [A]:**
+- rozmiar wyjścia edycji GPT 2.6 i Gemini (recenzent podaje dla Gemini 9:16 1K 768×1376 z dokumentacji Google; nie sprawdzałem);
+- czy gracz dostaje flagi cudzego aktora (test w fazie 1a);
+- heurystyka prostokąta głowy, progi rejestracji, szew łaty;
+- czy upload Foundry nadpisuje plik o tej samej nazwie (unikamy tego losową nazwą);
+- ceny 2.6 (bierzemy z `estimateGeneration` i logu);
+- czas podmiany u gracza przez zdalny host;
+- obecność modułu emoji kolidującego z `:klucz:`;
+- czy wagi ToonOut z testu są jeszcze na dysku.
+
+---
+
+## 13. Odpowiedź na recenzję
+
+Recenzja: `dev/review-expressions-plan.md`. Numery linii recenzenta dla `state.mjs` (241-245, 316-324) i `writer.mjs` (403-410) nie istnieją (pliki mają 225 i 51 linii); treść zarzutów W6 i W8 sprawdziłem pod prawdziwymi liniami i jest trafna.
+
+**Blokery**
+- **B1 (zapis stratny, zmieniona nazwa, alfa przez canvas): przyjęte.** [Z] `save-image.mjs:151-166`, `optimize.mjs:129`. Naprawa: `saveTo.exactName` + `output.passthrough` w ai-gen (§4.2), cutout przez istniejący `encodePng` z ai-gen zamiast vendorowanego UPNG/fast-png (bez pobierania), test a=0 (§8 faza 2).
+- **B2 (płótno z `fitSizeFor` odrzuci Gemini): przyjęte.** [Z] `dimsForAspect` 9:16 → 864×1536, do Gemini idzie tylko aspekt. `canvas` = rzeczywisty rozmiar kotwicy, wynik odwzorowany transformacją wejścia, resztę wchłania rejestracja łaty (§4.1–4.3). Rozmiar 768×1376 z dokumentacji Google zostaje [A]; naprawa od niego nie zależy.
+
+**Ważne**
+- **W1 (przemalowanie całego popiersia, autokorekta szkodzi): przyjęte jako domyślna droga, bez maski.** Łata głowy na kotwicę, tułów bit w bit (§4.3). Maskę odrzucam: AI Tile porzucił ją po teście na żywo [Z] `tile-core.mjs:34`. `align.mjs` zostaje tylko jako bramka rejestracji łaty.
+- **W2 (brak decyzji: oryginał czy przemalowana kotwica): przyjęte.** Nowe Q1 z rekomendacją A. Recenzent pominął, że cutouty 3 portretów testowych już są (`dev/demo`), więc droga A nie czeka na `tools/cutout.py`.
+- **W3 (mapa na każdą minę, maska lite): przyjęte.** Domyślnie mapa kotwicy, osobna tylko na żądanie z `mask.enabled: false`; cache obrazów i map rozdzielony (§4.3.6, §6.2).
+- **W4 (pamięć GPU): przyjęte częściowo.** Liczby poprawione, [A] o zwalnianiu skreślone (`dropImage/dropDepth` istnieją), LRU w MB. Odrzucone: limit boku „wysokość × DPR × 1,5”, bo ai-gen celowo usunął tę regułę (W6-Q, `portrait-core.mjs:157-160`: tekstura była miększa niż obraz). Odrzucone też „podmiana w spoczynku”: obie miny rysują się z tym samym stanem ruchu `M`, kadr jest ten sam.
+- **W5 (≤ 1 s sprzeczne z ładowaniem u gracza): przyjęte.** Stary obraz stoi do dekodowania nowego (bez limitu 1,5 s), kryterium mierzone lokalnie i z dławieniem „Fast 4G”, wspólna mapa skraca ładowanie, przeładowanie u graczy zależne od testu flag (§3.3, §8 faza 1a). Pomiar przez prawdziwy zdalny host odrzucam jako warunek fazy: agenci go nie mają; dławienie zastępuje.
+- **W6 (ponowne wystawienie kasuje minę; `slots` tylko `{l,r}`): przyjęte.** [Z] `state.mjs:160-163, 83-87`, `controls.mjs:57`. Jawna zmiana reducera z testem (§3.3); pamięć miny w `slots` odpuszczona.
+- **W7 (Claude omija budżet, import plików wewnętrznych, prywatność): przyjęte.** [Z] brak transportu w API ai-gen, `api.limits` istnieje. Klasyfikator odłożony (Q4); warunki na przyszłość w §5.3.
+- **W8 (Q3 cofa decyzję, spam): przyjęte.** Q3 mówi wprost o §2.7, rekomendacja zmieniona na „nie teraz”; limit 1/s i sprawdzenie obu aktorów w §5.2 na wypadek „tak”.
+- **W9 (faza 1 za duża, brak plików, brak bazy p99): przyjęte.** Podział 1a/1b, generator fikstur, pomiar bazy przed 1a, pracownia zastępuje brakujące okno `art` (§8). [Z] „6,2 ms” nie ma w repozytorium.
+- **W10 (`setFlag` scala, usunięcia nie działają): przyjęte.** Zapis całej flagi przez `_replace` [Z: Foundry 14.363 `client.mjs:81`], test usunięcia w kryteriach 1b.
+- **W11 (tożsamość przez ścieżki): przyjęte częściowo.** Folder po losowym `setId`, uwaga „miny nie są tajne”. Odrzucone jako ochrona: `actorUuid` jest w stanie sceny już dziś (`module.mjs:116`), więc ukrywanie id w ścieżce nic nie chroni; losowy sufiks nazw plików zostaje, ale z powodu kolizji (kopia aktora), nie tajności. Widoczność flag u gracza: test w 1a.
+- **W12 (klauzule z ruchem głowy i rąk): przyjęte.** [Z] linie 57, 66, 176-178, 260, 290-291. Klauzule przepisane, test słów z granicami `\b` (regex recenzenta `arm` trafiłby w „warm” z klauzuli smile).
+
+**Drobne**
+- **D1 (`fitSizeFor` w `api.providers`): przyjęte** (§1, §4.2).
+- **D2 (`api.depth` dopiero w `aiImageGen.ready`): przyjęte** (§5.1).
+- **D3 (WAAPI przy `depth-live`): przyjęte** (§6.2: animuje tylko GL).
+- **D4 (suma alf przy przenikaniu): przyjęte** (§6.1.3, §6.2: wygaszanie starego od 70%).
+- **D5 (podwójny skok, gdy nowy zasób niegotowy): przyjęte** (stary zasób do gotowości nowego).
+- **D6 (limit $1 nie istnieje w ai-gen): przyjęte** (limit sesji w pracowni, §4.4).
+- **D7 (koszt 2.6): przyjęte** (szacunek w §4.4 i Q5, oznaczony [A]).
+- **D8 (znacznik: emoji, pusta wiadomość, szepty): przyjęte** (§5.3).
+- **D9 (dwa źródła prawdy v1/v2): przyjęte** (`entryFor` czyta tylko v2, §3.1).
+- **D10 (rusztowanie póz, Q5, Q7): przyjęte.** Bez `art.pose` i parametru `pose`; Q5 i Q7 usunięte. Zostaje tylko nazwa `sets.base` (zero kodu, brak migracji później).
+- **D11 (chroma może żyć w TH): przyjęte** (§2); ToonOut zostaje w ai-gen zgodnie z §7 propozycji.
+- **D12 (brakujące awarie): przyjęte** (kontekst GL §6.2, aktor usunięty i kompendium §5.1/§9, dwóch MG §4.4, `e.candidates` §4.2).
+
+**Ocena pytań przez recenzenta:** Q0 dodane jako Q1; stare Q1 (technika) usunięte; Q2 bez zmian; Q3 z odwołaniem do §2.7; Q4 z prywatnością i limitem; Q5 i Q7 usunięte; Q6 rozstrzygnięte technicznie (losowy `setId`); Q8 (teraz Q5) z limitem sesji i Gemini dopiero po OpenAI. Dodane Q6: zgoda na instalację ToonOut (wymóg „pytaj przed pobraniem”).
