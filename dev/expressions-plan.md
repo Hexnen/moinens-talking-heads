@@ -443,7 +443,7 @@ Recenzja: `dev/review-expressions-plan.md`. Numery linii recenzenta dla `state.m
 
 ## 14. Decyzje użytkownika (2026-11-24)
 - **Bez „podmiany tylko głowy”.** Mina to nie tylko wyraz twarzy, może się zmienić też pozycja głowy. Każda mina jest więc całym obrazem: wariacją na temat portretu, o DOKŁADNIE tym samym rozmiarze co portret (np. rozmiar portretu 1024×1536 → mina też 1024×1536). Wynik modelu jest dopasowywany do wymiarów portretu. Każda mina ma własne wycięcie i własną mapę głębi. Sekcje planu o łacie głowy (head patch) są nieaktualne i trzeba je przepisać.
-- **Q1 (oryginał czy przemalowany wzorzec):** użytkownik nie zrozumiał pytania. Wyjaśnione, czeka na odpowiedź.
+- **Q1:** PRZEMALOWANY WZORZEC. Najpierw jedna płatna przeróbka portretu na jednolitym tle kluczującym, w rozmiarze portretu. Ona jest miną neutralną na scenie i bazą wszystkich min (każda mina = edycja wzorca, nigdy innej miny). Wycinanie chroma działa od razu, bez ToonOut.
 - **Q2:** 9 emocji: 8 bazowych plus „zdeterminowany” (nieśmiały zostaje).
 - **Q3:** tak, gracz może zmieniać minę swojej postaci, jeśli MG włączy to ustawieniem świata.
 - **Q4:** bez min z czatu, ani znacznika `:klucz:`, ani klasyfikatora. Minę zmienia się tylko ręcznie.
