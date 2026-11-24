@@ -2,9 +2,15 @@
 // Uses ai-gen's own pure settings and planner, so a change there that would make an automatic run download something
 // else (fallback, mask) fails here. Run from the module folder: node dev/test-expr-depth.mjs
 import assert from "node:assert/strict";
-import { exprDepthSettings, depthReadiness, depthErrorCode, makeSerial, makeOnce, DEPTH_CODES } from "../scripts/expr/depth-plan.mjs";
-import { normalizeDepth, depthDefaults } from "../../moinens-ai-gen/scripts/depth-settings.mjs";
+import {
+  exprDepthSettings, depthReadiness, depthErrorCode, makeSerial, makeOnce, DEPTH_CODES, DEPTH_ENGINES, cleanDepthEngine, STYLE_DEFAULT, GEN_POST,
+  portraitDepthCandidates, pickStyleRef, genExprDepthSettings, depthKeys, genDepthCost, withinApproved, APPROVE_SLACK
+} from "../scripts/expr/depth-plan.mjs";
+import { normalizeDepth, depthDefaults, GEN_STYLE_PREFIX, GEN_PROMPT_DEFAULT } from "../../moinens-ai-gen/scripts/depth-settings.mjs";
 import { planBrowserRun } from "../../moinens-ai-gen/scripts/depth/plan.mjs";
+import { genDepthConfig, genPrompt, genEstimate } from "../../moinens-ai-gen/scripts/depth/generative.mjs";
+import { estimateSyncCost } from "../../moinens-ai-gen/scripts/batch/cost.mjs";
+import { postProcess } from "../../moinens-ai-gen/scripts/depth/post.mjs";
 
 let passed = 0;
 const pending = [];
@@ -100,6 +106,109 @@ test("once: one message per code within the window", () => {
   assert.equal(once("failed"), true);
   t = 999; assert.equal(once("modelMissing"), false);
   t = 1000; assert.equal(once("modelMissing"), true);
+});
+
+// ------------------------------------------------------------------ depth through the API (generative engine)
+
+test("engines: local stays the default, only the two known engines", () => {
+  assert.deepEqual([...DEPTH_ENGINES], ["browser", "generative"]);
+  assert.equal(cleanDepthEngine("generative"), "generative");
+  for (const v of [undefined, null, "", "comfyui", "GENERATIVE", 1]) assert.equal(cleanDepthEngine(v), "browser");
+});
+
+test("style example: portrait map first, anchor map for expressions only, else the default (Szara)", () => {
+  const P = "worlds/invincible/portraits/rudy-z-mackami_depth.webp", A = "moinens-talking-heads/sets/x/anchor.ab_key.browser-1_depth.png";
+  assert.deepEqual(pickStyleRef({ key: "sad", portraitDepth: P, anchorDepth: A }), { path: P, source: "portrait" });
+  assert.deepEqual(pickStyleRef({ key: "neutral", portraitDepth: P, anchorDepth: A }), { path: P, source: "portrait" });
+  assert.deepEqual(pickStyleRef({ key: "sad", anchorDepth: A }), { path: A, source: "anchor" }, "an expression of a set keeps the anchor's look");
+  assert.deepEqual(pickStyleRef({ key: "neutral", anchorDepth: A }), { path: STYLE_DEFAULT, source: "default" }, "the anchor never copies its own old map");
+  assert.deepEqual(pickStyleRef({ key: "laugh" }), { path: STYLE_DEFAULT, source: "default" }, "a new character: Szara's map");
+  assert.equal(STYLE_DEFAULT, "worlds/invincible/portraits/szara-wampirzyca_depth.webp");
+  assert.deepEqual(pickStyleRef({ key: "laugh", fallback: "a/b_depth.png" }), { path: "a/b_depth.png", source: "default" });
+  assert.equal(pickStyleRef({ key: "laugh", fallback: "" }), null);
+  assert.deepEqual(pickStyleRef({ key: "sad", portraitDepth: "  ", anchorDepth: ` ${A} ` }), { path: A, source: "anchor" });
+});
+
+test("hand-made portrait map names next to the portrait", () => {
+  assert.deepEqual(portraitDepthCandidates("worlds/invincible/portraits/rudy-z-mackami.webp"),
+    ["worlds/invincible/portraits/rudy-z-mackami_depth.webp", "worlds/invincible/portraits/rudy-z-mackami_depth.png"]);
+  assert.deepEqual(portraitDepthCandidates("a/szara.png?x=1"), ["a/szara_depth.webp", "a/szara_depth.png"]);
+  for (const v of ["", null, "https://x.y/a.webp", "a/b_depth.webp", "a/noext"]) assert.deepEqual(portraitDepthCandidates(v), [], String(v));
+});
+
+test("generative settings: style example kept by ai-gen, no mask / fallback, lite post, the type's model + quality", () => {
+  const env = { webgpu: true };
+  const ref = "worlds/invincible/portraits/rudy-z-mackami_depth.webp";
+  const d = normalizeDepth(genExprDepthSettings(normalizeDepth({}, env), ref), env);
+  assert.equal(d.engine, "generative"); assert.equal(d.fallback, false); assert.equal(d.mask.enabled, false);
+  assert.equal(d.gen.styleRef, ref);
+  assert.equal(d.gen.model, "gpt-image-2.6-sunburst"); assert.equal(d.gen.quality, "low"); assert.equal(d.gen.maxLong, 1280);
+  assert.equal(d.post.flyingPixels, false); assert.equal(d.post.guided, false); assert.equal(d.post.smoothPx, 0);
+  assert.equal(d.post.gamma, depthDefaults(env).post.gamma); assert.equal(d.post.normalize, true);
+  // the GM's choices of model / quality / gamma survive, the forced parts do not
+  const g = normalizeDepth(genExprDepthSettings(normalizeDepth({ gen: { model: "gpt-image-2.5-flare", quality: "medium" }, post: { gamma: 0.75, guided: true }, mask: { enabled: true } }, env), ref), env);
+  assert.equal(g.gen.model, "gpt-image-2.5-flare"); assert.equal(g.gen.quality, "medium"); assert.equal(g.post.gamma, 0.75);
+  assert.equal(g.post.guided, false); assert.equal(g.mask.enabled, false);
+  assert.deepEqual({ ...GEN_POST }, { flyingPixels: false, guided: false, smoothPx: 0 });
+  // the local settings are unchanged by all this
+  assert.equal(normalizeDepth(exprDepthSettings(normalizeDepth({}, env)), env).engine, "browser");
+});
+
+test("the request ai-gen builds from them: Rudy's 941×1672 -> 720×1280, style prefix before the owner's prompt", () => {
+  const env = { webgpu: true };
+  const d = normalizeDepth(genExprDepthSettings(normalizeDepth({}, env), "x_depth.webp"), env);
+  const cfg = genDepthConfig(d, { width: 941, height: 1672 });
+  assert.deepEqual([cfg.provider, cfg.model, cfg.quality, cfg.width, cfg.height], ["openai", "gpt-image-2.6-sunburst", "low", 720, 1280]);
+  const prompt = genPrompt(d, { style: true });
+  assert.ok(prompt.startsWith(GEN_STYLE_PREFIX)); assert.ok(prompt.endsWith(GEN_PROMPT_DEFAULT));
+  const est = genEstimate(cfg, { width: 941, height: 1672 }, NaN, {}, { width: 941, height: 1672 });
+  assert.deepEqual(est.ref, { width: 288, height: 512 }); assert.deepEqual(est.styleRef, { width: 288, height: 512 });
+  // measured 2026-11-24: 1152 image tokens in (2 refs) and 446 out = $0.0236 a map; the table (what the GM sees until
+  // ai-gen has learned 3 real costs) stays above it
+  assert.equal(est.refTokens, 1152);
+  const table = estimateSyncCost("openai", cfg.model, [{ quality: cfg.quality, width: cfg.width, height: cfg.height, refs: [1, 1] }]);
+  assert.ok(table >= 0.0236, `table ${table}`);
+});
+
+test("lite post keeps a model's sharp map sharp (the full recipe blurs it)", () => {
+  const w = 64, h = 64, D = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) D[y * w + x] = (y < 2 ? 0 : y > 61 ? 1 : 0.5) + (x % 8 < 2 && y >= 2 && y <= 61 ? 0.25 : 0);   // 2 px strands, like hair
+  const contrast = (a) => { let s = 0; for (let i = 1; i < a.length; i++) s += Math.abs(a[i] - a[i - 1]); return s / a.length; };
+  const base = depthDefaults({ webgpu: true }).post;
+  const full = postProcess(D, { w, h, post: base, modelSize: 48 }).depth;
+  const lite = postProcess(D, { w, h, post: { ...base, ...GEN_POST }, modelSize: 48 }).depth;
+  assert.ok(contrast(lite) > contrast(full) * 1.3, `${contrast(lite)} vs ${contrast(full)}`);
+});
+
+test("cost of N paid maps: key, estimate, cap", () => {
+  assert.deepEqual(genDepthCost({ n: 9, perMap: 0.0236 }), { n: 9, perMap: 0.0236, total: 0.2124, ok: true, code: "" });
+  assert.equal(genDepthCost({ n: 9, perMap: 0.0236, cap: 0.2 }).code, "overCap");
+  assert.equal(genDepthCost({ n: 9, perMap: 0.0236, cap: 0 }).ok, true, "cap 0 = no limit");
+  assert.equal(genDepthCost({ n: 1, perMap: 0.05, hasKey: false }).code, "noKey");
+  assert.equal(genDepthCost({ n: 1, perMap: NaN }).code, "noEstimate");
+  assert.equal(genDepthCost({ n: 1, perMap: -1 }).code, "noEstimate");
+  assert.equal(genDepthCost({ n: 2.7, perMap: 0.01 }).n, 2);
+  assert.equal(genDepthCost({ n: 0, perMap: 0.05 }).total, 0);
+});
+
+test("ai-gen's per-map question is answered yes only within the approved estimate", () => {
+  assert.equal(withinApproved(0.05, { usd: 0.05 }), true);
+  assert.equal(withinApproved(0.05, { usd: 0.05 * APPROVE_SLACK }), true);
+  assert.equal(withinApproved(0.05, { usd: 0.05 * APPROVE_SLACK + 0.006 }), false);
+  assert.equal(withinApproved(0.05, { usd: null }), false);
+  assert.equal(withinApproved(undefined, { usd: 0.01 }), false, "nothing approved = no");
+  assert.equal(withinApproved(0.05, null), false);
+});
+
+test("keys of a depth run: selected, with a keyed picture, in set order", () => {
+  const items = { neutral: { keyed: "a" }, smile: { keyed: "b" }, sad: {}, laugh: { keyed: "c" } };
+  assert.deepEqual(depthKeys(items, new Set(["laugh", "sad", "neutral"]), ["neutral", "smile", "laugh", "sad"]), ["neutral", "laugh"]);
+  assert.deepEqual(depthKeys(items, ["smile"], null), ["smile"]);
+  assert.deepEqual(depthKeys(null, ["smile"], null), []);
+});
+
+test("the generative error codes have messages", () => {
+  for (const c of ["noStyleRef", "styleRef", "notApproved"]) assert.ok(DEPTH_CODES.includes(c), c);
 });
 
 await Promise.all(pending);
