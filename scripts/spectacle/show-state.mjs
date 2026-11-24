@@ -1,0 +1,148 @@
+// Spectacle (VS screen / character intro), phase 0: the shared show state. Pure, no Foundry.
+// Plan: dev/vs-screen-plan.md §2.1, §2.4, §3.1, §5.
+//
+// One world setting `spectacle` holds the LAST show; only the writer (scripts/writer.mjs stageWriter) writes it:
+//   { v, rev, id, kind: "vs" | "intro", combatId, sceneId, wrote, at, until, tableMs, payload, stop, skip }
+//   wrote / at / until: table time (server ms); every seat converts them to its own page clock and plays the same
+//   instant. `wrote` = when the writer wrote it (measurements: lead needed per seat).
+//   stop:  the GM skipped it for everyone (until is cut to the moment of the stop).
+//   skip:  the writer decided this VS does not play (a side was empty): every seat that waits for it hears "end" at once.
+// A new show never overlaps the last one: it starts at max(now + lead, previous.until) (a queue without memory: the
+// seat that is playing the previous show keeps it locally until it ends).
+import { sanitizePayload } from "./cast-pure.mjs";
+
+export const SHOW_VERSION = 1;
+export const KINDS = Object.freeze(["vs", "intro"]);
+/** Show lengths (ms). VS 3.5-4.5 s (plan §3.5), intro 2.5-3.5 s (§4.1); world settings choose inside these. */
+export const LENGTH = Object.freeze({ vs: { min: 3500, max: 4500, def: 4000 }, intro: { min: 2500, max: 3500, def: 3000 } });
+/** Lead: time between the write and the start, for every seat to receive the setting and decode the pictures. */
+export const LEAD = Object.freeze({ min: 300, max: 5000, def: 1200 });
+/** A start further ahead of this seat's clock than this is another clock's time (a broken clock): refused. */
+export const FUTURE_MAX = 60000;
+/** A seat joining with less than this left does not start the show any more (a flash of the last frames). */
+export const LATE_TAIL = 250;
+/** How long plus-ultra waits for "start" beyond the lead before it decides that no VS comes (plan §2.4). */
+export const DEADLINE_PAD = 2000;
+
+const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+const fin = (v, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+const idish = (v) => (typeof v === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : null);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+export function emptyShow() {
+  return { v: SHOW_VERSION, rev: 0, id: "", kind: null, combatId: null, sceneId: null, wrote: 0, at: 0, until: 0, tableMs: 0, payload: null, stop: false, skip: false };
+}
+
+export const clampLength = (kind, ms) => { const L = LENGTH[kind] ?? LENGTH.vs; return clamp(Math.round(fin(ms, L.def)), L.min, L.max); };
+export const clampLead = (ms) => clamp(Math.round(fin(ms, LEAD.def)), LEAD.min, LEAD.max);
+
+/** Any stored value -> a valid show (an unknown kind or a bad payload = no show). */
+export function normalizeShow(raw) {
+  const s = emptyShow();
+  if (!isObj(raw) || !KINDS.includes(raw.kind)) return s;
+  const payload = raw.skip === true ? null : sanitizePayload(raw.kind, raw.payload);
+  if (raw.skip !== true && !payload) return s;
+  s.rev = Number.isSafeInteger(raw.rev) && raw.rev >= 0 ? raw.rev : 0;
+  s.id = idish(raw.id) ?? "";
+  if (!s.id) return emptyShow();
+  s.kind = raw.kind;
+  s.combatId = idish(raw.combatId);
+  s.sceneId = idish(raw.sceneId);
+  s.at = fin(raw.at);
+  s.wrote = Math.min(s.at, fin(raw.wrote, s.at));
+  s.tableMs = raw.skip === true ? 0 : clampLength(raw.kind, raw.tableMs);
+  s.until = raw.skip === true ? s.at : s.at + s.tableMs;
+  if (fin(raw.until, s.until) < s.until) s.until = Math.max(s.at, fin(raw.until)); // a stop cut it short
+  s.payload = payload;
+  s.stop = raw.stop === true;
+  s.skip = raw.skip === true;
+  return s;
+}
+
+/** Is `show` still running (or waiting for its start) at table time `now`? */
+export const isLive = (show, now) => !!show?.kind && !show.stop && !show.skip && now < show.until;
+
+/**
+ * A new show after `prev`: { v, rev, id, kind, combatId, sceneId, at, until, tableMs, payload, stop, skip }.
+ * req = { kind, combatId?, sceneId?, payload, tableMs?, skip? }; ctx = { now (table ms), lead (ms), newId() }.
+ * at = max(now + lead, prev.until when prev is still live); a skip is written at `now` with no length.
+ */
+export function startShow(prev, req, ctx) {
+  const p = normalizeShow(prev);
+  const now = fin(ctx?.now);
+  const kind = KINDS.includes(req?.kind) ? req.kind : null;
+  if (!kind) return { show: p, error: "badKind" };
+  const skip = req.skip === true;
+  const payload = skip ? null : sanitizePayload(kind, req.payload);
+  const lead = clampLead(ctx?.lead);
+  const at = skip ? now : Math.max(now + lead, isLive(p, now) ? p.until : -Infinity);
+  const tableMs = skip ? 0 : clampLength(kind, req.tableMs);
+  let id = idish(ctx?.newId?.()) ?? "";
+  if (!id || id === p.id) id = `s${p.rev + 1}x${Math.floor(Math.abs(now)) % 1e6}`;
+  return {
+    show: { v: SHOW_VERSION, rev: p.rev + 1, id, kind, combatId: idish(req.combatId), sceneId: idish(req.sceneId), wrote: now, at, until: at + tableMs, tableMs, payload, stop: false, skip },
+    error: null
+  };
+}
+
+/** The GM stops the show for everyone at table time `now`. Unchanged (null) when nothing is live. */
+export function stopShow(prev, now) {
+  const p = normalizeShow(prev);
+  if (!isLive(p, now)) return null;
+  return { ...p, rev: p.rev + 1, stop: true, until: Math.max(p.at, Math.min(p.until, fin(now))) };
+}
+
+/** "none" | "pending" (before at) | "playing" | "over" | "stopped" | "skipped" at table time `now`. */
+export function phaseOf(show, now) {
+  if (!show?.kind) return "none";
+  if (show.skip) return "skipped";
+  if (show.stop) return "stopped";
+  if (now >= show.until) return "over";
+  return now < show.at ? "pending" : "playing";
+}
+
+/**
+ * Should THIS seat play `show` now, and from where? null when not (none, stopped, skipped, over, too little left, or
+ * a start further ahead than FUTURE_MAX: a clock that cannot be right). Else { offset, remaining }: offset = ms into
+ * the timeline (negative = wait that long; a late joiner starts in the middle), remaining = ms until the end.
+ */
+export function joinPlan(show, now) {
+  if (!show?.kind || show.stop || show.skip) return null;
+  if (show.at - now > FUTURE_MAX) return null;
+  const remaining = show.until - now;
+  if (remaining <= LATE_TAIL) return null;
+  return { offset: now - show.at, remaining };
+}
+
+/** ms until the end of the show this seat plays (0 = nothing). `relevant` = the show is for this seat (scene filter). */
+export const busyMs = (show, now, relevant = true) => (relevant && isLive(show, now) ? Math.max(0, Math.round(show.until - now)) : 0);
+
+/**
+ * Will a VS play for this combat on this seat? The same conditions on the writer and on every seat (plan §3.1):
+ *   c = { enabled (world "VS at combat start"), off (the combat's own switch), playedAt (the combat's flag),
+ *         writer (an active writer exists), relevant (the combat is this seat's: scene / game.combat),
+ *         breakActive (technical break), mode (this seat's "spectacles": full | static | off), lead (ms) }
+ * Returns { deadlineMs } (how long to wait for the "start" hook before deciding that no VS comes), else null.
+ * expectWhy() names the first condition that failed ("" when all hold).
+ */
+export function expectWhy(c) {
+  if (!isObj(c)) return "input";
+  if (c.enabled !== true) return "disabled";
+  if (c.off === true) return "off";
+  if (fin(c.playedAt, 0) > 0) return "played";
+  if (c.writer !== true) return "noWriter";
+  if (c.relevant !== true) return "notMine";
+  if (c.breakActive === true) return "break";
+  if (c.mode === "off") return "mode";
+  return "";
+}
+export const expectVs = (c) => (expectWhy(c) ? null : { deadlineMs: clampLead(c.lead) + DEADLINE_PAD });
+
+/** Does a show belong on this seat? sceneId set: the seat views that scene. No scene: the seat's combat is the show's
+ *  combat, or the show has no combat either (an intro from the actor directory plays for everyone). */
+export function showIsMine(show, { sceneId = null, combatId = null } = {}) {
+  if (!show?.kind) return false;
+  if (show.sceneId) return show.sceneId === sceneId;
+  if (show.combatId) return show.combatId === combatId;
+  return true;
+}

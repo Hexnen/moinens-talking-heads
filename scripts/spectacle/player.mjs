@@ -1,0 +1,294 @@
+// Spectacle playback on THIS seat (plan dev/vs-screen-plan.md §2.1-2.3, §5): every client plays the show the writer
+// wrote into the world setting `spectacle`, on the table's shared clock, from its own warmed pictures.
+//
+//  - Clock: LETR's minimum-round-trip table clock (globalThis.MoinenLetters, L.clock) when an engine is there, else
+//    game.time.serverTime. Show times are table ms; toPage() converts them to this page's performance.now().
+//  - Filter: a seat plays only a show that is its own (scene / combat, show-state showIsMine), not during a technical
+//    break, and not when its "Spectacles" setting is off. A seat that will not play a show it might wait for gets the
+//    "end" hook at once.
+//  - Late joiners and reloads: the setting is read in `ready` and on every scene change; a live show starts at its
+//    current offset (show-state joinPlan).
+//  - Skip: a click on the show or the "skip" key ends it here; Escape too, but only while a show is up and the focus is
+//    not in a text field. A GM's Shift+click (or api.vs.stop / the "skip for all" key) stops it for everyone.
+//  - Everything runs on timers from the clock, nothing waits for animationend (hidden tabs, late joiners).
+//  - While a show is up the bust stage's depth parallax loop is paused (its rAF loop draws even when the stage is
+//    collapsed to thumbnails: plan §2.3 / review W1) and resumed at the end.
+//
+// LOOKS (the design agent's hook): registerLook(kind, look) replaces the look of "vs" or "intro". A look is
+//   { id, timeline?(payload, { tableMs, reduced }) -> { enterMs, clashMs, exitMs }, mount(ctx) -> { destroy?(), clash?() } }
+//   ctx = { root, kind, payload, timeline, reduced, offsetMs, startPage, picture(url), letters, isGM, edgeFade, t }
+//     root      fixed full-window element, empty, already in the DOM (the look owns its children; it is removed after
+//               the end, so destroy() is only for the look's own timers / LETR handles);
+//     payload   the sanitized payload (cast-pure.mjs sanitizePayload);
+//     timeline  normalized beats (timeline.mjs): 0 <= enterMs <= clashMs <= exitMs <= endMs = tableMs;
+//     reduced   static version (reduced motion or the seat's "static" setting): cut in, hold, cut out, same end;
+//     offsetMs  ms into the timeline at mount (> 0 for a late joiner: start WAAPI animations with delay = beat -
+//               offsetMs, negative delays join mid-way); startPage = performance.now() of the timeline's 0 here (LETR
+//               startAt / blowAt);
+//     picture(url) -> { bitmap, w, h } (warmed ImageBitmap, longer side <= 1536) or null (draw a silhouette);
+//     letters   the LETR engine (L.play, L.impact) or null.
+//   clash() is called at the clash beat (not for a late joiner past it).
+import { MODULE_ID, reducedMotion, edgeFade } from "../constants.mjs";
+import { stageDebug } from "../stage.mjs";
+import { normalizeShow, joinPlan, showIsMine, isLive } from "./show-state.mjs";
+import { normalizeTimeline, defaultTimeline, beatsAhead } from "./timeline.mjs";
+import { payloadImages } from "./cast-pure.mjs";
+
+export const HOOK = "moinensTalkingHeads.spectacle";
+export const SHOW_SETTING = "spectacle";
+const BREAK = "moinens-technical-break";
+const MAX_SIDE = 1536;
+const CACHE_MAX = 48;
+
+/* ---------------- clock ---------------- */
+let L = null;
+export async function initClock() {
+  try { L = (await globalThis.MoinenLetters?.engine?.()) ?? null; } catch { L = null; }
+  return L;
+}
+export const letters = () => L;
+/** Table time (server ms). */
+export function tableNow() {
+  try {
+    const c = L?.clock;
+    if (c && (typeof c.ready === "function" ? c.ready() : c.ready)) {
+      const v = typeof c.now === "function" ? c.now() : c.serverNow?.();
+      if (Number.isFinite(v)) return v;
+    }
+  } catch { /* fall back */ }
+  return game.time.serverTime;
+}
+/** Table ms -> this page's performance.now(). */
+export const toPage = (ms) => performance.now() + (ms - tableNow());
+
+/* ---------------- seat settings ---------------- */
+const get = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
+export const seatMode = () => (["full", "static", "off"].includes(get("spectacleMode", "full")) ? get("spectacleMode", "full") : "full");
+export function breakActive() {
+  try { return !!game.modules.get(BREAK)?.active && game.settings.get(BREAK, "active") === true; } catch { return false; }
+}
+export const readShow = () => normalizeShow(get(SHOW_SETTING, null));
+const here = () => ({ sceneId: canvas?.scene?.id ?? null, combatId: game.combat?.id ?? null });
+
+/* ---------------- pictures: warm-up cache ---------------- */
+const cache = new Map(); // url -> { promise, pic: {bitmap, w, h} | null, used }
+const route = (p) => (/^https?:/i.test(p) ? p : foundry.utils.getRoute(p));
+/** Fetch + decode one picture into an ImageBitmap (longer side <= 1536). Cached; never rejects (null = failed). */
+export function warm(url) {
+  if (!url) return Promise.resolve(null);
+  const had = cache.get(url);
+  if (had) { had.used = performance.now(); return had.promise; }
+  const e = { pic: null, used: performance.now(), promise: null };
+  e.promise = (async () => {
+    try {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = route(url);
+      await img.decode();
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const k = Math.min(1, MAX_SIDE / Math.max(w, h, 1));
+      const bitmap = await createImageBitmap(img, k < 1 ? { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: "high" } : {});
+      e.pic = { bitmap, w: bitmap.width, h: bitmap.height };
+    } catch (err) { console.warn(`${MODULE_ID} | spectacle picture`, url, err?.message ?? err); e.pic = null; }
+    return e.pic;
+  })();
+  cache.set(url, e);
+  trimCache();
+  return e.promise;
+}
+function trimCache() {
+  if (cache.size <= CACHE_MAX) return;
+  const inUse = new Set([...runs.values()].flatMap((r) => r.images));
+  const old = [...cache.entries()].filter(([u]) => !inUse.has(u)).sort((a, b) => a[1].used - b[1].used);
+  for (const [u, e] of old.slice(0, cache.size - CACHE_MAX)) { cache.delete(u); e.pic?.bitmap?.close?.(); }
+}
+const pictureNow = (url) => cache.get(url)?.pic ?? null;
+
+/* ---------------- looks ---------------- */
+const looks = new Map();
+/** Replace the look of a kind ("vs" | "intro"). Returns the previous one. */
+export function registerLook(kind, look) {
+  if (!["vs", "intro"].includes(kind) || typeof look?.mount !== "function") throw new Error("badLook");
+  const prev = looks.get(kind);
+  looks.set(kind, look);
+  return prev;
+}
+export const lookOf = (kind) => looks.get(kind) ?? null;
+
+/* ---------------- runs ---------------- */
+const runs = new Map();      // show id -> run (at most one playing and one waiting: the writer never overlaps shows)
+const done = new Set();      // show ids this seat finished or skipped (a re-delivered setting must not restart them)
+const stats = [];            // measurements, newest last (api.spectacle.stats())
+let paused = null;           // the depth view this seat paused
+
+function emit(phase, show, endsInMs = 0) {
+  try { Hooks.callAll(HOOK, { phase, kind: show.kind, id: show.id, combatId: show.combatId ?? null, endsInMs: Math.max(0, Math.round(endsInMs)) }); }
+  catch (e) { console.warn(`${MODULE_ID} | spectacle hook`, e); }
+}
+
+function stat(run, k, v) { run.stat[k] = v; }
+
+function pauseDepth(on) {
+  try {
+    if (on) {
+      const v = stageDebug?.()?.depth;
+      if (!v || paused) return;
+      paused = v;
+      cancelAnimationFrame(v.raf); v.raf = 0;
+      v.wake = () => {};                                   // instance shadow of the prototype method: nothing schedules a frame
+    } else if (paused && ![...runs.values()].some((r) => r.mounted)) {
+      const v = paused; paused = null;
+      delete v.wake;                                       // back to the prototype's wake()
+      v.last = 0;
+      v.wake?.();
+    }
+  } catch (e) { console.warn(`${MODULE_ID} | spectacle depth pause`, e); }
+}
+export const depthPaused = () => !!paused;
+
+/** Schedule `show` here (or say "end" at once when this seat will not play it). `local` = a private preview. */
+export function schedule(show, { local = false } = {}) {
+  if (!show?.kind || runs.has(show.id) || done.has(show.id)) return null;
+  if (show.skip) { if (showIsMine(show, here())) emit("end", show); done.add(show.id); return null; }
+  if (!local && (!showIsMine(show, here()) || breakActive() || seatMode() === "off")) { emit("end", show); done.add(show.id); return null; }
+  const now = tableNow();
+  const plan = joinPlan(show, now);
+  if (!plan) { done.add(show.id); return null; }
+  const run = { show, local, timers: [], mounted: false, handle: null, root: null, images: payloadImages(show.kind, show.payload), stat: { id: show.id, kind: show.kind, local } };
+  stat(run, "recvMs", Math.round(now - show.wrote));
+  stat(run, "lateMs", Math.max(0, Math.round(plan.offset)));
+  runs.set(show.id, run);
+  Promise.all(run.images.map(warm)).then(() => { stat(run, "readyMs", Math.round(tableNow() - show.wrote)); stat(run, "readyBeforeStartMs", Math.round(show.at - tableNow())); });
+  const startIn = Math.max(0, toPage(show.at) - performance.now());
+  run.timers.push(setTimeout(() => mount(run), startIn));
+  return run;
+}
+
+function mount(run) {
+  if (!runs.has(run.show.id) || run.mounted) return;
+  const show = run.show;
+  if (!run.local && (!showIsMine(show, here()) || breakActive() || seatMode() === "off")) return finish(run, "filtered");
+  const look = lookOf(show.kind);
+  if (!look) return finish(run, "noLook");
+  const reduced = reducedMotion() || seatMode() === "static";
+  const startPage = toPage(show.at);
+  const offsetMs = Math.max(0, performance.now() - startPage);
+  let tl;
+  try { tl = normalizeTimeline(look.timeline?.(show.payload, { tableMs: show.tableMs, reduced }) ?? defaultTimeline(show.kind, show.tableMs, { reduced }), show.tableMs, reduced); }
+  catch { tl = defaultTimeline(show.kind, show.tableMs, { reduced }); }
+  if (offsetMs >= tl.endMs - 1) return finish(run, "late");
+  const root = document.createElement("div");
+  root.className = `mth-spectacle mth-spectacle-${show.kind}${reduced ? " is-static" : ""}`;
+  root.dataset.show = show.id;
+  root.setAttribute("role", "presentation");
+  root.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (ev.shiftKey && game.user.isGM && !run.local) game.modules.get(MODULE_ID)?.api?.vs?.stop?.().catch?.(() => {});
+    finish(run, "skipped");
+  });
+  document.body.append(root);
+  run.root = root; run.mounted = true;
+  pauseDepth(true);
+  addEscape();
+  stat(run, "mountLateMs", Math.round(offsetMs));
+  stat(run, "mountWall", Date.now());
+  requestAnimationFrame(() => stat(run, "firstFrameWall", Date.now()));
+  try {
+    run.handle = look.mount({ root, kind: show.kind, payload: show.payload, timeline: tl, reduced, offsetMs, startPage, picture: pictureNow,
+      letters: L, isGM: game.user.isGM, edgeFade, t: (k, data) => (data ? game.i18n.format(`MTH.Show.${k}`, data) : game.i18n.localize(`MTH.Show.${k}`)) }) ?? null;
+  } catch (e) { console.warn(`${MODULE_ID} | spectacle look`, e); return finish(run, "error"); }
+  emit("start", show, tl.endMs - offsetMs);
+  for (const b of beatsAhead(tl, offsetMs)) {
+    run.timers.push(setTimeout(() => {
+      if (b.name === "clash") {
+        try { run.handle?.clash?.(); } catch (e) { console.warn(`${MODULE_ID} | spectacle clash`, e); }
+        emit("clash", show, tl.endMs - tl.clashMs);
+        playSound(show.kind);
+      } else finish(run, "end");
+    }, b.inMs));
+  }
+}
+
+/** End a run here: look torn down, DOM gone, depth resumed, "end" hook. */
+export function finish(run, reason = "end") {
+  if (!run || !runs.has(run.show.id)) return;
+  runs.delete(run.show.id);
+  done.add(run.show.id);
+  if (done.size > 200) done.delete(done.values().next().value);
+  for (const t of run.timers) clearTimeout(t);
+  try { run.handle?.destroy?.(); } catch (e) { console.warn(`${MODULE_ID} | spectacle destroy`, e); }
+  run.root?.remove();
+  stat(run, "end", reason);
+  stats.push(run.stat); if (stats.length > 50) stats.shift();
+  pauseDepth(false);
+  if (![...runs.values()].some((r) => r.mounted)) removeEscape();
+  emit("end", run.show);
+}
+
+/** Skip whatever plays (or waits) here. */
+export function skipLocal() {
+  let any = false;
+  for (const run of [...runs.values()]) { finish(run, "skipped"); any = true; }
+  return any;
+}
+export const showing = () => [...runs.values()].some((r) => r.mounted);
+
+/** ms until the end of what this seat plays or waits to play (0 = nothing). */
+export function busyMs() {
+  let ms = 0;
+  for (const r of runs.values()) ms = Math.max(ms, toPage(r.show.until) - performance.now());
+  return Math.max(0, Math.round(ms));
+}
+
+function onKey(ev) {
+  if (ev.key !== "Escape" || !showing()) return;
+  const t = ev.target;
+  if (t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  skipLocal();
+}
+let escOn = false;
+const addEscape = () => { if (!escOn) { window.addEventListener("keydown", onKey, true); escOn = true; } };
+const removeEscape = () => { if (escOn) { window.removeEventListener("keydown", onKey, true); escOn = false; } };
+
+function playSound(kind) {
+  const src = get(kind === "vs" ? "vsSound" : "introSound", "");
+  if (!src) return;
+  try {
+    const volume = Number(game.settings.get("core", "globalInterfaceVolume")) || 0.5;
+    foundry.audio.AudioHelper.play({ src, volume, autoplay: true, loop: false }, false);
+  } catch (e) { console.warn(`${MODULE_ID} | spectacle sound`, e); }
+}
+
+/* ---------------- the shared setting ---------------- */
+/** onChange of the world setting, ready, scene change: start, join or stop what the setting says. */
+export function syncFromSetting() {
+  const show = readShow();
+  if (!show.kind) return;
+  const run = runs.get(show.id);
+  if (run) {
+    if (show.stop) finish(run, "stopped");
+    return;
+  }
+  // a new show replaces a waiting one that never started (the writer only queues after a LIVE show)
+  for (const r of [...runs.values()]) if (!r.mounted && !r.local && r.show.id !== show.id && r.show.at >= show.at) finish(r, "replaced");
+  if (show.stop) { done.add(show.id); return; }
+  schedule(show);
+}
+
+/** Scene changed on this seat: a show that is no longer ours ends; a live one that is ours now joins. */
+export function onSceneChange() {
+  for (const r of [...runs.values()]) if (!r.local && !showIsMine(r.show, here())) finish(r, "scene");
+  const show = readShow();
+  if (show.kind && isLive(show, tableNow()) && showIsMine(show, here())) { done.delete(show.id); schedule(show); }
+}
+
+/** A private preview: the same show only on this screen, nothing written. */
+export function playLocal(show) {
+  const s = normalizeShow(show);
+  if (!s.kind) return null;
+  return schedule(s, { local: true });
+}
+
+export const spectacleStats = () => stats.slice();
+export const currentRuns = () => [...runs.values()].map((r) => ({ id: r.show.id, kind: r.show.kind, mounted: r.mounted, local: r.local, combatId: r.show.combatId, untilMs: Math.round(toPage(r.show.until) - performance.now()) }));

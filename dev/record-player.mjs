@@ -5,10 +5,15 @@
 //   button?: "left"|"right", drag?: {from: [x, y], to: [x, y], ms}}] (eval runs in the page; move / click / drag are real
 //   CDP mouse input). move / click / drag may also be a JS expression string evaluated in the page to that value (for
 //   positions that depend on the layout). Steps run in order.
+// --after <file>: the action clock starts when that file exists (e.g. another recorder's ready.flag), so two
+//   recorders' steps share one timeline.
 // --slow <rate>: slow motion for all CSS / Web Animations (see below).
 // An action step may carry save: "<name>": its eval result is written in full to <out>/<name>.json (measurements).
 // --net fast4g: DevTools-like "Fast 4G" throttling for the player (9 Mbit/s down, 1.5 Mbit/s up, 165 ms latency),
-//   applied after login, before the recording starts.
+//   applied after login, before the recording starts. --net rtt150: 150 ms round trip (75 ms each way), no bandwidth cap
+//   (the spectacle lead measurement, plan dev/vs-screen-plan.md §7 phase 1); every run has a fresh profile = a cold cache.
+// Also writes <out>/frames.json: [{f, t}] with each screencast frame's system-clock timestamp (s), for timing checks
+//   across two recorders on one machine (the spectacle start sync).
 // Encode: ffmpeg -f concat -safe 0 -i frames.txt -vf fps=30 -c:v libvpx-vp9 -crf 32 -b:v 0 out.webm
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -80,6 +85,11 @@ try {
     await send("Network.emulateNetworkConditions", { offline: false, latency: 165, downloadThroughput: 9e6 / 8, uploadThroughput: 1.5e6 / 8 });
     console.log("network: fast4g");
   }
+  if (arg("net", "") === "rtt150") {
+    await send("Network.enable");
+    await send("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: -1, uploadThroughput: -1 });
+    console.log("network: rtt150");
+  }
   const slow = Number(arg("slow", "1"));
   if (slow !== 1) { await send("Animation.enable"); await send("Animation.setPlaybackRate", { playbackRate: slow }); }
   await send("Page.startScreencast", { format: "jpeg", quality: 88, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
@@ -97,6 +107,8 @@ try {
     const { readFileSync } = await import("node:fs");
     const steps = JSON.parse(readFileSync(actionsFile, "utf8"));
     await evaluate(cursorDot);
+    const after = arg("after", "");
+    if (after) { const { existsSync } = await import("node:fs"); while (!existsSync(after)) await sleep(100); }
     const tStart = Date.now();
     const mouse = (type, x, y, extra = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...extra }).catch((e) => console.warn("mouse", e.message));
     for (const st of steps) {
@@ -155,6 +167,12 @@ try {
   frames.forEach((fr, i) => { const next = frames[i + 1]?.t ?? end; lines.push(`file 'frames/${fr.f}'`, `duration ${Math.max(0.001, next - fr.t).toFixed(4)}`); });
   if (frames.length) lines.push(`file 'frames/${frames.at(-1).f}'`);
   writeFileSync(join(OUT, "frames.txt"), lines.join("\n") + "\n");
+  writeFileSync(join(OUT, "frames.json"), JSON.stringify(frames));
   console.log(`frames ${frames.length} over ${(end - t0).toFixed(1)}s`);
 } catch (e) { console.error("FAILED", e.message); process.exitCode = 1; }
-finally { try { ws?.close(); } catch {} chrome.kill(); }
+finally {
+  try { ws?.close(); } catch {}
+  chrome.kill();
+  // the throwaway profile (100-250 MB each) must not pile up in the temp folder: it filled the disk on 2026-11-24
+  await sleep(1500); try { rmSync(profile, { recursive: true, force: true }); } catch {}
+}

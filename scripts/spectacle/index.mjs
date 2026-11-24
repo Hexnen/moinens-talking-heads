@@ -1,0 +1,142 @@
+// Spectacle layer (VS screen and character intros), the entry point. Plan: dev/vs-screen-plan.md (v2), phases 0, 1, 3
+// and the v1 intro trigger. module.mjs calls registerSpectacle() in init and merges spectacleApi() into the module API
+// (apiVersion 2: api.vs, api.intro, api.spectacle; api.show stays "put on the stage").
+//
+// Hooks for others: "moinensTalkingHeads.spectacle" { phase: "start" | "clash" | "end", kind, id, combatId, endsInMs }
+// ("end" also when this seat will not play a show: another scene, a break, spectacles off, a skipped VS).
+// api.vs.expect(combat) -> null | { deadlineMs } (synchronous, this seat's own data), api.vs.busyMs().
+import { MODULE_ID } from "../constants.mjs";
+import { stageWriter } from "../writer.mjs";
+import { LENGTH, LEAD, expectVs, expectWhy, startShow } from "./show-state.mjs";
+import { vsPayload, payloadImages } from "./cast-pure.mjs";
+import { registerShowWriter, showOp, vsFlag } from "./show-writer.mjs";
+import { recordsOf, recordOf, seenHere, sidesApi } from "./adapter.mjs";
+import * as P from "./player.mjs";
+import { placeholderVs, placeholderIntro } from "./look-placeholder.mjs";
+import { registerVsControls } from "./vs-controls.mjs";
+import { openIntroConfig, previewIntro } from "./intro-config.mjs";
+import { pictureOf } from "./cast-pure.mjs";
+
+function registerSettings() {
+  const f = foundry.data.fields;
+  game.settings.register(MODULE_ID, P.SHOW_SETTING, { scope: "world", config: false, type: Object, default: {}, onChange: () => P.syncFromSetting() });
+  game.settings.register(MODULE_ID, "vsAuto", { name: "MTH.Show.Settings.VsAuto.Name", hint: "MTH.Show.Settings.VsAuto.Hint", scope: "world", config: true, type: new f.BooleanField({ initial: true }) });
+  game.settings.register(MODULE_ID, "vsLength", { name: "MTH.Show.Settings.VsLength.Name", hint: "MTH.Show.Settings.VsLength.Hint", scope: "world", config: true,
+    type: new f.NumberField({ initial: LENGTH.vs.def, min: LENGTH.vs.min, max: LENGTH.vs.max, step: 100, integer: true }) });
+  game.settings.register(MODULE_ID, "introLength", { name: "MTH.Show.Settings.IntroLength.Name", hint: "MTH.Show.Settings.IntroLength.Hint", scope: "world", config: true,
+    type: new f.NumberField({ initial: LENGTH.intro.def, min: LENGTH.intro.min, max: LENGTH.intro.max, step: 100, integer: true }) });
+  game.settings.register(MODULE_ID, "spectacleLead", { name: "MTH.Show.Settings.Lead.Name", hint: "MTH.Show.Settings.Lead.Hint", scope: "world", config: true,
+    type: new f.NumberField({ initial: LEAD.def, min: LEAD.min, max: LEAD.max, step: 100, integer: true }) });
+  game.settings.register(MODULE_ID, "vsSound", { name: "MTH.Show.Settings.VsSound.Name", hint: "MTH.Show.Settings.VsSound.Hint", scope: "world", config: true,
+    type: new f.FilePathField({ categories: ["AUDIO"], blank: true, initial: "" }) });
+  game.settings.register(MODULE_ID, "introSound", { name: "MTH.Show.Settings.IntroSound.Name", hint: "MTH.Show.Settings.IntroSound.Hint", scope: "world", config: true,
+    type: new f.FilePathField({ categories: ["AUDIO"], blank: true, initial: "" }) });
+  game.settings.register(MODULE_ID, "spectacleMode", { name: "MTH.Show.Settings.Mode.Name", hint: "MTH.Show.Settings.Mode.Hint", scope: "client", config: true,
+    type: new f.StringField({ initial: "full", choices: { full: "MTH.Show.Settings.Mode.full", static: "MTH.Show.Settings.Mode.static", off: "MTH.Show.Settings.Mode.off" } }),
+    onChange: (v) => { if (v === "off") P.skipLocal(); } });
+}
+
+/* ---------------- expect(): will a VS come for this combat, here? (plan §2.4, §3.1) ---------------- */
+function expectInput(combat) {
+  return {
+    enabled: game.settings.get(MODULE_ID, "vsAuto") === true,
+    off: vsFlag(combat).off === true,
+    playedAt: Number(vsFlag(combat).playedAt) || 0,
+    writer: !!stageWriter(),
+    relevant: combat.scene ? combat.scene.id === canvas?.scene?.id : game.combat?.id === combat.id,
+    breakActive: P.breakActive(),
+    mode: P.seatMode(),
+    lead: game.settings.get(MODULE_ID, "spectacleLead")
+  };
+}
+const expect = (combat) => { try { return combat ? expectVs(expectInput(combat)) : null; } catch { return null; } };
+
+/* ---------------- warm-up before the start (plan §2.1) ---------------- */
+// GM seats warm every combatant of the viewed scene's combats that have not started; a player only those it may see
+// (plus-ultra's bar rule). The rest reaches a player only through the payload.
+let warmTimer = 0;
+function warmSoon() {
+  clearTimeout(warmTimer);
+  warmTimer = setTimeout(() => {
+    try {
+      if (P.seatMode() === "off" || !game.settings.get(MODULE_ID, "vsAuto")) return;
+      const sides = sidesApi();
+      for (const c of game.combats.contents) {
+        if (c.round > 0 || (c.scene && c.scene.id !== canvas?.scene?.id)) continue;
+        if (vsFlag(c).off === true || Number(vsFlag(c).playedAt) > 0) continue;
+        for (const cb of c.combatants) if (seenHere(cb)) { const url = pictureOf(recordOf(cb, sides)); if (url) P.warm(url); }
+      }
+    } catch (e) { console.warn(`${MODULE_ID} | spectacle warm-up`, e); }
+  }, 600);
+}
+
+/** A combat (document or id); default: the active combat of the viewed scene, else the viewed combat. */
+const combatOf = (combat) => (typeof combat === "string" ? game.combats.get(combat) : combat)
+  ?? game.combats.find((c) => c.active && c.scene && c.scene.id === canvas?.scene?.id) ?? game.combat;
+
+export function spectacleApi() {
+  return {
+    apiVersion: 2,
+    vs: {
+      /** GM: play the VS of a combat for everyone (default: the viewed combat; force: also when switched off / played). */
+      play: (combat, { force = true } = {}) => { const c = combatOf(combat); return c ? showOp({ type: "vs", combatId: c.id, force }) : Promise.reject(new Error("noCombat")); },
+      /** GM: stop the live show (VS or intro) for everyone. */
+      stop: () => showOp({ type: "stop" }),
+      /** GM: the VS of a combat on this screen only (nothing written). */
+      preview: (combat) => {
+        const c = combatOf(combat); if (!c || !game.user.isGM) return null;
+        const { show } = startShow(null, { kind: "vs", payload: vsPayload(recordsOf(c)), tableMs: game.settings.get(MODULE_ID, "vsLength") },
+          { now: P.tableNow(), lead: 300, newId: () => `p${foundry.utils.randomID(10)}` });
+        return P.playLocal(show);
+      },
+      expect,
+      /** Why expect() says no ("" = it says yes): disabled, off, played, noWriter, notMine, break, mode. */
+      expectWhy: (combat) => { const c = combatOf(combat); return c ? expectWhy(expectInput(c)) : "noCombat"; },
+      busyMs: () => P.busyMs()
+    },
+    intro: {
+      /** GM: a character's intro for everyone (Token / TokenDocument / Actor / UUID). */
+      play: async (target) => {
+        let doc = typeof target === "string" ? await fromUuid(target) : target;
+        doc = doc?.document ?? doc;
+        if (!doc?.uuid) throw new Error("notActor");
+        return showOp({ type: "intro", uuid: doc.uuid });
+      },
+      stop: () => showOp({ type: "stop" }),
+      /** This screen only, nothing written. */
+      preview: async (target) => previewIntro(typeof target === "string" ? await fromUuid(target) : target),
+      /** The "Character intro" window (GM, or the owner). */
+      edit: (target) => openIntroConfig(target)
+    },
+    spectacle: {
+      /** The design agent's hook: replace the look of "vs" or "intro" (see player.mjs). */
+      registerLook: P.registerLook,
+      look: P.lookOf,
+      placeholders: { vs: placeholderVs, intro: placeholderIntro },
+      skip: () => P.skipLocal(),
+      showing: () => P.showing(),
+      current: () => P.currentRuns(),
+      state: () => P.readShow(),
+      stats: () => P.spectacleStats(),
+      tableNow: () => P.tableNow(),
+      depthPaused: () => P.depthPaused(),
+      payloadImages
+    }
+  };
+}
+
+export function registerSpectacle() {
+  registerSettings();
+  registerShowWriter();
+  P.registerLook("vs", placeholderVs);
+  P.registerLook("intro", placeholderIntro);
+  registerVsControls();
+  Hooks.once("ready", async () => {
+    await P.initClock();
+    P.syncFromSetting();                                   // a reload / late joiner joins a live show mid-way
+    Hooks.on("canvasReady", () => { P.onSceneChange(); warmSoon(); });
+    for (const h of ["createCombatant", "createCombat", "updateCombatant"]) Hooks.on(h, warmSoon);
+    Hooks.on("updateCombat", (c, ch) => { if ("round" in (ch ?? {}) || "active" in (ch ?? {})) warmSoon(); });
+    warmSoon();
+  });
+}

@@ -1,0 +1,124 @@
+// The ONE writer of the `spectacle` setting (plan §2.1, §3.1, §5). The same designated user as the stage
+// (writer.mjs stageWriter: the active user with the highest role who may modify world settings) computes the plan:
+// it is a GM and sees every combatant, so the payload is made, filtered and sanitised in one place, and every seat
+// gets the same picture. Other GMs send only ids (a combat id, a token / actor UUID) as a v14 user query; players
+// cannot ask for anything. Operations run in a strict queue like the stage's.
+//   { type: "vs", combatId, force }        manual; force = a replay (ignores the per-combat switch and "already played")
+//   { type: "vs", combatId, auto: true }   the round 0 -> 1 trigger (the writer calls itself)
+//   { type: "intro", uuid }                a TokenDocument or Actor UUID
+//   { type: "stop" }                       stop the live show for everyone
+import { MODULE_ID } from "../constants.mjs";
+import { stageWriter } from "../writer.mjs";
+import { startShow, stopShow, clampLead, clampLength, normalizeShow } from "./show-state.mjs";
+import { vsPayload } from "./cast-pure.mjs";
+import { introPayload } from "./intro-data.mjs";
+import { recordsOf, recordOf, introOf, docsOf } from "./adapter.mjs";
+import { tableNow, readShow, SHOW_SETTING } from "./player.mjs";
+
+export const QUERY_SHOW = `${MODULE_ID}.show`;
+const get = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
+export const vsFlag = (combat) => { try { return combat?.getFlag?.(MODULE_ID, "vs") ?? {}; } catch { return {}; } };
+
+let chain = Promise.resolve();
+const inFlight = new Set(); // combat ids whose auto VS is being written (several YZE updates in one start)
+
+async function write(req) {
+  const { show, error } = startShow(readShow(), { ...req, tableMs: clampLength(req.kind, get(req.kind === "vs" ? "vsLength" : "introLength")) },
+    { now: tableNow(), lead: clampLead(get("spectacleLead")), newId: () => foundry.utils.randomID(12) });
+  if (error) throw new Error(error);
+  await game.settings.set(MODULE_ID, SHOW_SETTING, show);
+  return show;
+}
+
+async function opVs(op) {
+  const combat = game.combats.get(op.combatId);
+  if (!combat) throw new Error("noCombat");
+  const flag = vsFlag(combat);
+  if (op.auto && (!get("vsAuto", true) || (!combat.scene && !combat.active))) return { ok: false, reason: "notDue" };
+  if (!op.force && (flag.off === true || Number(flag.playedAt) > 0 || inFlight.has(combat.id))) return { ok: false, reason: "notDue" };
+  inFlight.add(combat.id);
+  try {
+    const payload = vsPayload(recordsOf(combat));
+    const empty = !payload.sides.heroes.length || !payload.sides.foes.length;
+    const base = { kind: "vs", combatId: combat.id, sceneId: combat.scene?.id ?? null };
+    let show;
+    if (empty && op.auto) show = await write({ ...base, skip: true });                   // seats waiting for this VS hear "end" now
+    else if (!payload.sides.heroes.length && !payload.sides.foes.length) throw new Error("emptyCast");
+    else show = await write({ ...base, payload });
+    if (!(Number(flag.playedAt) > 0)) await combat.setFlag(MODULE_ID, "vs", { ...flag, playedAt: Date.now() });
+    return { ok: !show.skip, id: show.id, skip: show.skip, at: show.at };
+  } finally { inFlight.delete(combat.id); }
+}
+
+async function opIntro(op) {
+  const doc = await fromUuid(op.uuid);
+  const { actor, token } = docsOf(doc);
+  if (!actor) throw new Error("notActor");
+  const payload = introPayload(recordOf(token ?? actor), introOf(token ?? actor));
+  const show = await write({ kind: "intro", combatId: null, sceneId: token?.parent?.id ?? null, payload });
+  return { ok: true, id: show.id, at: show.at };
+}
+
+async function opStop() {
+  const next = stopShow(readShow(), tableNow());
+  if (!next) return { ok: false, reason: "nothingLive" };
+  await game.settings.set(MODULE_ID, SHOW_SETTING, next);
+  return { ok: true, id: next.id };
+}
+
+function applyHere(op) {
+  const run = chain.then(() => {
+    switch (op?.type) {
+      case "vs": return opVs(op);
+      case "intro": return opIntro(op);
+      case "stop": return opStop();
+      default: throw new Error("badOp");
+    }
+  });
+  chain = run.catch(() => {});
+  return run;
+}
+
+/** Query handler (registered on every client in init): GMs only, and only on the writer. */
+async function handleShowQuery(op, { user } = {}) {
+  if (!user?.isGM) throw new Error("notPermitted");
+  if (stageWriter()?.id !== game.user.id) throw new Error("notWriter");
+  // a remote GM never triggers the automatic path: that one is the writer's own reaction to the round change
+  const clean = { type: op?.type, combatId: typeof op?.combatId === "string" ? op.combatId : null, uuid: typeof op?.uuid === "string" ? op.uuid : null, force: op?.force === true };
+  return applyHere(clean);
+}
+
+/** Any GM: run a show operation on the writer. Rejects notPermitted / noWriter / writerSilent:<name> / the op's error. */
+export async function showOp(op) {
+  if (!game.user.isGM) throw new Error("notPermitted");
+  const writer = stageWriter();
+  if (!writer) throw new Error("noWriter");
+  if (writer.id === game.user.id) return applyHere(op);
+  try { return await writer.query(QUERY_SHOW, op, { timeout: 8000 }); }
+  catch (e) {
+    if (/time/i.test(String(e?.message))) { const err = new Error("writerSilent"); err.writer = writer.name; throw err; }
+    throw e;
+  }
+}
+
+/* ---------------- the automatic VS: round 0 -> >= 1, seen by every client, acted on by the writer ---------------- */
+const known = new Map(); // combat id -> the round this client last saw
+function onUpdateCombat(combat, changes) {
+  if (!combat || changes?.round === undefined) return;
+  const to = Number(combat.round) || 0;
+  const from = known.has(combat.id) ? known.get(combat.id) : (to === 1 ? 0 : to);
+  known.set(combat.id, to);
+  if (!(from === 0 && to >= 1)) return;
+  if (stageWriter()?.id !== game.user.id) return;
+  applyHere({ type: "vs", combatId: combat.id, auto: true }).catch((e) => console.warn(`${MODULE_ID} | auto VS`, e));
+}
+
+export function registerShowWriter() {
+  CONFIG.queries[QUERY_SHOW] = handleShowQuery;
+  Hooks.on("createCombat", (c) => known.set(c.id, Number(c.round) || 0));
+  Hooks.on("deleteCombat", (c) => known.delete(c.id));
+  Hooks.on("updateCombat", onUpdateCombat);
+  Hooks.once("ready", () => { for (const c of game.combats ?? []) known.set(c.id, Number(c.round) || 0); });
+}
+
+export { normalizeShow };

@@ -11,6 +11,7 @@ import { artOf, registerExpressions, setExpression, listExpressions } from "./ex
 import { resolveExpression } from "./expr/art.mjs";
 import { registerGeneration } from "./expr/generate.mjs";
 import { registerWorkshop, openWorkshop } from "./expr/workshop.mjs";
+import { registerSpectacle, spectacleApi } from "./spectacle/index.mjs"; // VS screen + character intros (dev/vs-screen-plan.md)
 
 const HOOK = "moinensTalkingHeads";
 const focus = { chat: new ChatFocus(), voice: null, timer: null, last: undefined };
@@ -166,12 +167,13 @@ Hooks.once("init", () => {
   registerWriter();
   registerExpressions({ find: async (target) => findSame(readStage(), await entryFor(target))?.id ?? null });
   focus.chat.decayMs = (game.settings.get(MODULE_ID, "focusDecay") ?? 20) * 1000;
-  game.modules.get(MODULE_ID).api = buildApi();
+  game.modules.get(MODULE_ID).api = Object.assign(buildApi(), spectacleApi()); // apiVersion 2: + api.vs / api.intro / api.spectacle
   registerStage();
   registerControls();
   registerVoice();
   registerGeneration();
   registerWorkshop();
+  registerSpectacle();
 });
 
 Hooks.once("ready", () => {

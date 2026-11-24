@@ -1,4 +1,5 @@
 /* Moinen's Talking Heads: the stage (scripts/stage.mjs). Plan: dev/proposal.md §5. */
+@import url("spectacle.css"); /* VS screen + character intros (scripts/spectacle/) */
 #mth-stage {
   position: absolute;
   pointer-events: none;
