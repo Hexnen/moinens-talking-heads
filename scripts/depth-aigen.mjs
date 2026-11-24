@@ -16,6 +16,8 @@
 // Per bust: pass 1 = ai-gen's renderer draws the bust into an offscreen framebuffer at its stage position (straight
 // alpha); pass 2 = our composite shader takes that box, softens the side edges, dims, applies the head opacity,
 // premultiplies and blends it over the busts already drawn.
+import { EDGE_GLSL, reducedMotion as isReduced } from "./constants.mjs";
+
 const AIGEN = "moinens-ai-gen";
 const BASE = `/modules/${AIGEN}/scripts/parallax/`;
 
@@ -27,16 +29,16 @@ precision highp float;
 in vec2 vP; out vec4 o;
 // uExact = where the bust is NOW (sub-pixel, with breathing / nods / glides), uBox = where pass 1 drew it in the
 // framebuffer (whole pixels, layout size): the picture is placed by bilinear sampling, never snapped to pixels.
-uniform sampler2D uSrc; uniform vec4 uBox, uExact; uniform vec2 uSize; uniform float uBright, uOpacity;
+uniform sampler2D uSrc; uniform vec4 uBox, uExact; uniform vec2 uSize; uniform float uBright, uOpacity, uFrame;
+${EDGE_GLSL}
 void main(){
   vec2 pc = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y);   // canvas px, y down
   vec2 l = (pc - uExact.xy) / uExact.zw;                      // 0..1 inside the bust
   if (any(lessThan(l, vec2(0.0))) || any(greaterThan(l, vec2(1.0)))) { o = vec4(0.0); return; }
   vec2 px = uBox.xy + l * uBox.zw;
   vec4 c = texture(uSrc, vec2(px.x / uSize.x, 1.0 - px.y / uSize.y));
-  // our soft side edges (symmetric, so mirroring does not matter): only below the shoulders
-  float side = smoothstep(0., .07, l.x) * smoothstep(0., .07, 1. - l.x);
-  float a = c.a * mix(1., side, smoothstep(.3, .65, l.y)) * uOpacity;
+  // our soft edges (symmetric, so mirroring does not matter): constants.mjs EDGE (cutout vs full frame)
+  float a = c.a * edgeFade(l, uFrame) * uOpacity;
   o = vec4(c.rgb * uBright * a, a);
 }`;
 
@@ -65,7 +67,7 @@ export class AigenDepthView {
     const p = this.prog = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    this.u = Object.fromEntries(["uSrc", "uBox", "uExact", "uSize", "uBright", "uOpacity"].map((k) => [k, gl.getUniformLocation(p, k)]));
+    this.u = Object.fromEntries(["uSrc", "uBox", "uExact", "uSize", "uBright", "uOpacity", "uFrame"].map((k) => [k, gl.getUniformLocation(p, k)]));
     this.vao = gl.createVertexArray();
     this.fbo = gl.createFramebuffer(); this.fboTex = null; this.fboSize = [0, 0];
     this.view = this.#view();
@@ -93,7 +95,7 @@ export class AigenDepthView {
     try {
       const raw = Object.fromEntries(FX.FX_KEYS.map((k) => [k, game.settings.get(AIGEN, FX.fxSettingKey("portrait", k))]));
       const deviceOff = !!game.settings.get(AIGEN, FX.FX_DEVICE_OFF_KEY);
-      const reducedMotion = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      const reducedMotion = isReduced();
       return FX.effectiveFx(FX.normalizeFx(raw, "portrait"), { reducedMotion, deviceOff });
     } catch { return { ...FX.FX_DEFAULTS.portrait, animates: true }; }
   }
@@ -228,6 +230,7 @@ export class AigenDepthView {
       n.bright = n.bright === undefined ? bT : n.bright + (bT - n.bright) * kB;
       gl.uniform1f(this.u.uBright, n.bright);
       gl.uniform1f(this.u.uOpacity, Number(getComputedStyle(n.el).opacity) || 0);
+      gl.uniform1f(this.u.uFrame, n.frame ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
     }

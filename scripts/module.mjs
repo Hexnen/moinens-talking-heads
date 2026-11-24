@@ -38,6 +38,11 @@ function registerSettings() {
     scope: "client", config: true,
     type: new f.NumberField({ initial: 50, min: 30, max: 75, step: 5, integer: true })
   });
+  game.settings.register(MODULE_ID, "reducedMotion", {
+    name: "MTH.Settings.ReducedMotion.Name", hint: "MTH.Settings.ReducedMotion.Hint",
+    scope: "client", config: true, type: new f.BooleanField({ initial: false }),
+    onChange: (v) => Hooks.callAll(`${HOOK}.reducedMotion`, v)
+  });
   game.settings.register(MODULE_ID, "depth", {
     name: "MTH.Settings.Depth.Name", hint: "MTH.Settings.Depth.Hint",
     scope: "client", config: true, requiresReload: true, type: new f.BooleanField({ initial: true })

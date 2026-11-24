@@ -7,33 +7,35 @@
 //   scaled down. So 2 portraits breathe, 8 overlap like a group shot, 14 shrink.
 // - Elements are reused by entry id. One bust is a stack of wrappers, each owning ONE kind of motion so they never
 //   fight over a property:
-//     .mth-head   layout box (width/height/margin/order from layout()), opacity (enter/exit), focus scale + dim (CSS)
+//     .mth-head   layout box (width/height/margin/order from layout()), focus scale + dim (CSS)
 //     .mth-move   FLIP (every re-layout: add, remove, reorder, resize) and the GM drag
-//     .mth-rise   entrance (rise from below the bottom edge, small settle) / exit (sink back down)
+//     .mth-rise   entrance (rise from fully below the screen's bottom edge, small settle) / exit (sink until fully
+//                 below it): never a fade in mid-air, also for the lifted combat thumbnails (user 2026-11-24)
 //     .mth-speak  "this one is talking": a syllable-like rhythm of tiny nods while a line is being said
 //     .mth-breath breathing: three breaths of different depth and length per cycle, per-character tempo
 //   The depth canvas reads the <img> rect (so it follows every transform) and the head's opacity.
 // - Focus (pin > voice > chat, module.mjs): the speaker steps forward and comes to the front, the others dim.
 // - GM: hover bar over the opaque pixels; click = pin; press + move = drag to reorder (Escape cancels).
 // - Combat: thumbnails ("thumbs"), "full" or "hidden" (stage.combatView).
-// - prefers-reduced-motion: cuts only (no FLIP, rise, breath, speech; the drag still follows the pointer).
-import { MODULE_ID } from "./constants.mjs";
+// - reduced motion (prefers-reduced-motion or the client setting): cuts only (no FLIP, rise, breath, speech; the drag still follows the pointer).
+import { MODULE_ID, edgeFade, reducedMotion } from "./constants.mjs";
 import { DepthView } from "./depth-view.mjs";
 import { AigenDepthView } from "./depth-aigen.mjs";
-import { updateBar } from "./controls.mjs";
+import { syncControls } from "./controls.mjs";
 import { classifyMessage, matchEntry } from "./speaker.mjs";
 
 const HOOK = "moinensTalkingHeads";
-const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+const reduced = reducedMotion;
 const headTop = new Map(); // img src -> fraction of the image height where the first opaque row is (name tag placement)
 const aspect = new Map();  // img src -> natural width / height
 const alphaMap = new Map(); // img src -> {w, h, a: Uint8Array} small alpha copy (GM hover hit test)
+const fullFrames = new Set(); // img srcs that are full-frame pictures (no real transparency): soft edges all round
 
 // motion tokens
 const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";   // confident arrival (expo out): settles, short distances
 const EASE_GLIDE = "cubic-bezier(0.3, 0.9, 0.3, 1)"; // row re-layout: starts softer than expo (no first-frame jump)
 const EASE_IN = "cubic-bezier(0.55, 0, 0.8, 0.2)";  // leaving: accelerate away
-const FLIP_MS = 560, ENTER_MS = 780, EXIT_MS = 380, STAGGER_MS = 70;
+const FLIP_MS = 560, ENTER_MS = 820, EXIT_MS = 480, STAGGER_MS = 70;
 const DRAG_PX = 6;                                  // press + this much movement = drag; less = click (pin)
 const SPEECH_MS_PER_CHAR = 60, SPEECH_MIN_MS = 900, SPEECH_MAX_MS = 9000;
 
@@ -197,8 +199,11 @@ function probe(src) {
       const c = new OffscreenCanvas(w, h); const g = c.getContext("2d", { willReadFrequently: true });
       g.drawImage(im, 0, 0, w, h);
       const d = g.getImageData(0, 0, w, h).data;
-      const a = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
+      const a = new Uint8Array(w * h); let clear = 0;
+      for (let i = 0; i < w * h; i++) { a[i] = d[i * 4 + 3]; if (a[i] < 10) clear++; }
       alphaMap.set(src, { w, h, a });
+      // already a cutout = more than 5% (nearly) transparent pixels (proposal §7.3); otherwise a full-frame picture
+      if (clear <= 0.05 * w * h) fullFrames.add(src); else fullFrames.delete(src);
       let y = 0;
       outer: for (; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 32) break outer;
       headTop.set(src, y / h);
@@ -244,18 +249,28 @@ function startBreath(n) {
   n.breathAnim = n.breath.animate(frames, { duration: total, iterations: Infinity, delay: -r() * total });
 }
 
-/** Entrance: rise from below the bottom edge with a small settle, fading in on the way up. */
+/**
+ * How far (px, in the rise layer's own units) the bust must sink so that all of it, shadow included, is below the
+ * bottom edge of the screen, measured from its slot (the lifted combat thumbnails too).
+ */
+function belowEdge(n) {
+  const r = n.el.getBoundingClientRect();
+  const k = n.el.offsetHeight ? r.height / n.el.offsetHeight : 1; // focus / FLIP scale of the ancestors
+  const H = n.el.offsetHeight || 300;
+  return Math.ceil((window.innerHeight - r.top) / (k || 1) + H * 0.04 + 48); // + shadow and a name tag above the head
+}
+
+/** Entrance: rise from fully below the bottom edge of the screen with a small settle (no fade: it comes in from below). */
 function enter(n, delay = 0) {
   if (reduced()) return;
   const H = n.el.offsetHeight || 300;
-  const from = Math.round(H * 0.42);
+  const from = belowEdge(n);
   n.enterAnims = [
     n.rise.animate([
       { translate: `0 ${from}px`, easing: "cubic-bezier(0.25, 0.75, 0.35, 1)" },
-      { translate: `0 ${-Math.round(H * 0.012)}px`, offset: 0.7, easing: "cubic-bezier(0.45, 0, 0.55, 1)" },
+      { translate: `0 ${-Math.round(H * 0.012)}px`, offset: 0.72, easing: "cubic-bezier(0.45, 0, 0.55, 1)" },
       { translate: "0 0" }
-    ], { duration: ENTER_MS, delay, fill: "backwards" }),
-    n.el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.36 }, { opacity: 1 }], { duration: ENTER_MS, delay, fill: "backwards", easing: "linear" })
+    ], { duration: ENTER_MS, delay, fill: "backwards" })
   ];
   depth?.wake();
 }
@@ -289,14 +304,13 @@ function exitMany(list) {
   for (const [[, n, delay], i] of list.map((x, i) => [x, i])) {
     if (pins[i] === null || reduced()) { done(n); continue; }
     n.enterAnims?.forEach((a) => a.cancel()); n.enterAnims = null;
-    const H = n.el.offsetHeight || 300;
     const fromY = parseFloat(getComputedStyle(n.rise).translate.split(" ")[1]) || 0;
-    const fromO = Number(getComputedStyle(n.el).opacity);
     const opts = { duration: EXIT_MS, delay, fill: "forwards" };
+    // sink until all of it is below the screen's bottom edge (no fade: it leaves through the bottom)
     n.exiting.anims = [
-      n.rise.animate([{ translate: `0 ${fromY}px` }, { translate: `0 ${Math.round(H * 0.38)}px` }], { ...opts, easing: EASE_IN }),
-      n.el.animate([{ opacity: fromO }, { opacity: fromO, offset: 0.25 }, { opacity: 0 }], { ...opts, easing: "ease-in" })
+      n.rise.animate([{ translate: `0 ${fromY}px` }, { translate: `0 ${belowEdge(n)}px` }], { ...opts, easing: EASE_IN })
     ];
+    depth?.wake();
     n.exiting.anims[0].onfinish = () => { if (n.exiting) done(n); };
   }
 }
@@ -318,16 +332,13 @@ function adopt(id, e, first) {
 /** A re-show while sinking: reverse from wherever it is now back into its slot. */
 function revive(n) {
   const curY = parseFloat(getComputedStyle(n.rise).translate.split(" ")[1]) || 0;
-  const curO = Number(getComputedStyle(n.el).opacity);
   n.exiting.anims.forEach((a) => a.cancel());
   n.exiting = null;
   n.el.classList.remove("is-leaving");
   Object.assign(n.el.style, { left: "", bottom: "" });
   if (reduced()) return;
-  n.enterAnims = [
-    n.rise.animate([{ translate: `0 ${curY}px` }, { translate: "0 0" }], { duration: 520, easing: EASE_OUT }),
-    n.el.animate([{ opacity: curO }, { opacity: 1 }], { duration: 300, easing: "ease-out" })
-  ];
+  n.enterAnims = [n.rise.animate([{ translate: `0 ${curY}px` }, { translate: "0 0" }], { duration: 520, easing: EASE_OUT })];
+  depth?.wake();
 }
 
 function apply(n, e) {
@@ -339,6 +350,8 @@ function apply(n, e) {
     Promise.all(ready).then(() => {
       if (n.entry.img !== e.img || !n.el.isConnected) return;
       n.el.style.setProperty("--mth-head-top", headTop.get(e.img) ?? 0);
+      n.frame = fullFrames.has(e.img);
+      n.el.classList.toggle("is-frame", n.frame);
       const first = snapshot();
       const wasWaiting = n.waiting;
       if (wasWaiting) { n.waiting = false; n.el.classList.remove("is-waiting"); }
@@ -351,6 +364,9 @@ function apply(n, e) {
   n.el.classList.toggle("is-flipped", !!e.flip);
   n.el.style.setProperty("--mth-offset", e.offsetY ?? 0);
   n.el.classList.toggle("has-depth", !!(depth && e.depth));
+  // the depth canvas only clears its own flag for entries that still have a map: a bust that lost its map (or a
+  // sinking bust taken over by a flat re-show) would otherwise keep its <img> invisible
+  if (!(depth && e.depth)) n.el.classList.remove("depth-live");
 }
 
 /* ---------------- speaking: a rhythm of tiny nods while the line is being said ---------------- */
@@ -449,7 +465,8 @@ function hitTest(x, y) {
     const m = alphaMap.get(n.entry.img); if (!m) continue;
     let u = (x - r.left) / r.width; if (n.entry.flip) u = 1 - u;
     const v = (y - r.top) / r.height;
-    if (m.a[Math.min(m.h - 1, Math.floor(v * m.h)) * m.w + Math.min(m.w - 1, Math.floor(u * m.w))] > 64) return id;
+    const a = m.a[Math.min(m.h - 1, Math.floor(v * m.h)) * m.w + Math.min(m.w - 1, Math.floor(u * m.w))];
+    if (a * edgeFade(u, v, !!n.frame) > 64) return id; // the faded edges let the click through, as they look
   }
   return null;
 }
@@ -655,19 +672,17 @@ function syncHud() {
   hud.querySelector('[data-action="pin"]').classList.toggle("active", api?.getState().pin === menu.id);
   const sa = hud.querySelector('[data-action="speakAs"]');
   sa.hidden = !api?.voice?.speakAs;
-  sa.classList.toggle("active", api?.voice?.speakingAs?.() === hover);
+  sa.classList.toggle("active", api?.voice?.speakingAs?.() === menu.id);
   hud.querySelector('[data-action="flip"]').classList.toggle("active", !!n.entry.flip);
 }
 
-/** Macro bar off while full-size busts are up (in or out of combat; user 2026-11-24) + the stage bar. */
+/** Macro bar off while full-size busts are up (in or out of combat; user 2026-11-24) + the scene-control tools. */
 function syncChrome() {
   if (!root) return;
   const count = [...nodes.values()].filter((n) => !n.exiting).length;
   const shown = !root.classList.contains("is-hidden");
   document.body.classList.toggle("mth-full", shown && count > 0 && !root.classList.contains("is-thumbs"));
-  const state = game.modules.get(MODULE_ID)?.api?.getState();
-  const inCombat = !!game.combat?.started;
-  updateBar({ box: root.getBoundingClientRect(), hiddenLocal: game.settings.get(MODULE_ID, "hideLocal"), inCombat, view: inCombat ? state?.combatView : "normal", count });
+  syncControls();
   syncHud();
 }
 
@@ -736,5 +751,21 @@ export function registerStage() {
     Hooks.on(`${HOOK}.speaker`, onSpeaker);
     Hooks.on(`${HOOK}.voice`, onVoice);
     Hooks.on("createChatMessage", onChatMessage);
+    // the OS "reduce motion" switch flipped mid-session: busts built before keep no breathing / nods (and get them back)
+    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.addEventListener?.("change", onReducedChange);
+    Hooks.on(`${HOOK}.reducedMotion`, onReducedChange);
   });
+}
+
+function onReducedChange() {
+  const r = reduced();
+  for (const n of nodes.values()) {
+    if (r) {
+      n.breathAnim?.cancel(); n.breathAnim = null;
+      if (n.talk) { n.talk.cancel(); n.talk = null; n.talkUntil = 0; n.el.classList.remove("is-talking"); }
+      n.enterAnims?.forEach((a) => a.finish()); n.enterAnims = null;
+      n.flip?.finish();
+    } else if (!n.breathAnim && live(n)) startBreath(n);
+  }
+  render();
 }

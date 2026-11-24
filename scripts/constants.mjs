@@ -6,3 +6,32 @@ export const STATE_VERSION = 1;
 /** Limits that keep one setting write small and a bad caller harmless. */
 export const LIMITS = Object.freeze({ entries: 24, name: 80, path: 400, emotion: 40 });
 export const COMBAT_VIEWS = Object.freeze(["thumbs", "full", "hidden"]);
+/** Reduced motion (proposal §5): the OS / browser preference or this device's module setting. */
+export function reducedMotion() {
+  let own = false;
+  try { own = !!game.settings.get(MODULE_ID, "reducedMotion"); } catch { /* not registered yet */ }
+  return own || !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+}
+
+/**
+ * Soft edges of a bust, the same in all three draw paths (CSS mask on .mth-img in module.css, depth-aigen.mjs and
+ * depth-view.mjs shaders) and in the GM hit test. l = 0..1 inside the image (x right, y down).
+ *  - cutout (real transparency): only the straight side cuts below the shoulders are softened, so the silhouette
+ *    above them (hair, arms) stays crisp;
+ *  - full frame (opaque picture, no cutout): both sides over the whole height and the top edge fade out, so
+ *    neighbouring portraits blend into each other instead of meeting at hard vertical cuts.
+ * Keep the numbers in sync with the .mth-img masks in module.css.
+ */
+export const EDGE = Object.freeze({ side: 0.07, frameSide: 0.15, frameTop: 0.1 });
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export function edgeFade(x, y, frame) {
+  const s = frame ? EDGE.frameSide : EDGE.side;
+  const side = sstep(0, s, x) * sstep(0, s, 1 - x);
+  return frame ? side * sstep(0, EDGE.frameTop, y) : 1 + (side - 1) * sstep(0.3, 0.65, y);
+}
+export const EDGE_GLSL = `
+float edgeFade(vec2 l, float frame){
+  float s = frame > .5 ? ${EDGE.frameSide.toFixed(3)} : ${EDGE.side.toFixed(3)};
+  float side = smoothstep(0., s, l.x) * smoothstep(0., s, 1. - l.x);
+  return frame > .5 ? side * smoothstep(0., ${EDGE.frameTop.toFixed(3)}, l.y) : mix(1., side, smoothstep(.3, .65, l.y));
+}`;

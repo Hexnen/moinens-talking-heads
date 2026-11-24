@@ -13,6 +13,8 @@
 // Focus dim (uBright) is eased per portrait like the CSS filter step; CSS filters never reach this canvas.
 // Motion: a slow idle sway with a random phase per portrait, and a gentle turn toward the pointer when it is near.
 // The loop draws at most ~30 fps and stops while nothing with depth is on stage or the tab is hidden.
+import { EDGE_GLSL } from "./constants.mjs";
+
 const VS = `#version 300 es
 out vec2 vUV;
 void main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); vUV = vec2(p.x*.5+.5, .5-p.y*.5); gl_Position = vec4(p,0.,1.); }`;
@@ -20,7 +22,8 @@ const FS = `#version 300 es
 precision highp float;
 in vec2 vUV; out vec4 o;
 uniform sampler2D uCol, uDep;
-uniform vec2 uLook, uDN; uniform float uFocusD, uBright, uFlip, uLod, uOpacity;
+uniform vec2 uLook, uDN; uniform float uFocusD, uBright, uFlip, uLod, uOpacity, uFrame;
+${EDGE_GLSL}
 float dAt(vec2 p){
   float a = textureLod(uCol, p, uLod + 1.).a;
   float d = clamp((textureLod(uDep, p, uLod + 1.).r - uDN.x) / max(1e-3, uDN.y - uDN.x), 0., 1.);
@@ -33,9 +36,8 @@ void main(){
   for (int i = 0; i < 8; i++) p = uv - uLook * (dAt(p) - uFocusD) * pin;
   if (p.x < 0. || p.y < 0. || p.x > 1. || p.y > 1.) { o = vec4(0); return; }
   vec4 c = textureLod(uCol, p, uLod);
-  // the bust is usually cut by the image's side borders below the shoulders: soften those straight edges
-  float side = smoothstep(0., .07, p.x) * smoothstep(0., .07, 1. - p.x);
-  c *= mix(1., side, smoothstep(.3, .65, p.y));
+  // soft edges: the straight image borders (constants.mjs EDGE: cutout below the shoulders, full frame all round)
+  c *= edgeFade(p, uFrame);
   o = vec4(c.rgb * uBright, c.a) * uOpacity;
 }`;
 
@@ -56,7 +58,7 @@ export class DepthView {
     const p = this.prog = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    this.u = Object.fromEntries(["uCol", "uDep", "uLook", "uDN", "uFocusD", "uBright", "uFlip", "uLod", "uOpacity"].map((k) => [k, gl.getUniformLocation(p, k)]));
+    this.u = Object.fromEntries(["uCol", "uDep", "uLook", "uDN", "uFocusD", "uBright", "uFlip", "uLod", "uOpacity", "uFrame"].map((k) => [k, gl.getUniformLocation(p, k)]));
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.SCISSOR_TEST);
     this.tex = new Map(); // key -> Promise<{tex, w, h, dn?}>
@@ -180,6 +182,7 @@ export class DepthView {
       gl.uniform1f(this.u.uFlip, e.flip ? 1 : 0);
       gl.uniform1f(this.u.uLod, Math.max(0, Math.log2(col.h / h)));
       gl.uniform1f(this.u.uOpacity, opacity);
+      gl.uniform1f(this.u.uFrame, n.frame ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
   }

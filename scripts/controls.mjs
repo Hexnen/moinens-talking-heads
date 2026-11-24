@@ -1,5 +1,6 @@
 // Phase 1 staging controls (proposal §8): Token HUD button, actor directory menu, keybindings (all unassigned by
-// default), and the small stage bar (GM: clear / combat view / voice / drop zone; everyone: hide locally).
+// default), and the "Talking Heads" group in the scene controls (GM: show selected / clear / combat view / voice, drop
+// an actor on the map while it is open; everyone: hide locally, settings).
 // Only the GM stages characters (decision 2026-11-24). Everything goes through the module API (single writer).
 import { MODULE_ID } from "./constants.mjs";
 
@@ -47,8 +48,9 @@ function onActorContext(app, options) {
 }
 
 /** Selected tokens: if any is off stage, stage them all; otherwise take them all down. */
-async function toggleSelected() {
+async function toggleSelected({ hint = false } = {}) {
   const a = api(); const tokens = canvas?.tokens?.controlled ?? [];
+  if (a && !tokens.length && hint) ui.notifications?.info(t("Tools.NoSelection"));
   if (!a || !tokens.length) return;
   try {
     const ids = await Promise.all(tokens.map((tk) => a.find(tk.document)));
@@ -81,88 +83,67 @@ function registerKeybindings() {
     { restricted: false, editable: [], precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL });
 }
 
-/* ---------------- stage bar ---------------- */
-let bar = null;
+/* ---------------- scene controls: the "Talking Heads" group in Foundry's left toolbar ---------------- */
+// Every stage control lives in one native control group (no canvas layer, like ai-gen / plus-ultra): GM tools
+// (show / take down selected, clear, combat view, Discord voice) are visible to the GM only; "hide for me" and the
+// settings are there for everyone. While the group is open, an actor dropped on the map is staged instead of placed.
+const CONTROL = "talkingHeads";
 const VIEW_ICON = { thumbs: "fa-table-cells", full: "fa-expand", hidden: "fa-eye-slash" };
+let shownKey = null; // what the rendered tools show (view, hide, voice); a change re-renders the controls
 
-function button(action, icon, label) {
-  const b = document.createElement("button");
-  b.type = "button"; b.className = "mth-bar-btn"; b.dataset.action = action;
-  b.dataset.tooltip = label; b.setAttribute("aria-label", label);
-  b.innerHTML = `<i class="fa-solid ${icon}" inert></i>`;
-  return b;
+function controlsKey() {
+  const a = api();
+  return JSON.stringify([a?.getState().combatView, !!game.settings.get(MODULE_ID, "hideLocal"), !!a?.voice, a?.voice?.status?.() ?? "off"]);
 }
 
-function mountBar() {
-  if (bar?.isConnected) return bar;
-  bar = document.createElement("div");
-  bar.id = "mth-bar";
-  bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Talking Heads");
+async function cycleView() {
+  const a = api(); if (!a) return;
+  const views = a.COMBAT_VIEWS; const cur = a.getState().combatView;
+  try { await a.combatView(views[(views.indexOf(cur) + 1) % views.length]); } catch (e) { warn(e); }
+}
+
+/** Core settings window on this module's tab. */
+async function openSettings() {
+  const app = game.settings.sheet;
+  await app.render({ force: true });
+  try { app.changeTab(MODULE_ID, "categories"); } catch { /* the tab may not exist (no visible settings) */ }
+}
+
+function onGetSceneControlButtons(controls) {
   const gm = game.user.isGM;
-  if (gm) {
-    bar.append(button("clear", "fa-broom", t("Bar.Clear")), button("view", "fa-table-cells", t("Bar.View")), button("voice", "fa-headset", t("Bar.Voice")));
-  }
-  bar.append(button("hideLocal", "fa-eye", t("Bar.HideLocal")));
-  bar.addEventListener("click", async (ev) => {
-    const b = ev.target.closest("button[data-action]"); if (!b) return;
-    const a = api();
-    try {
-      switch (b.dataset.action) {
-        case "clear": if (a?.getState().order.length) await a.clear(); break;
-        case "view": {
-          const views = a.COMBAT_VIEWS; const cur = a.getState().combatView;
-          await a.combatView(views[(views.indexOf(cur) + 1) % views.length]);
-          break;
-        }
-        case "voice": a?.voice?.openConfig?.(); break;
-        case "hideLocal": await game.settings.set(MODULE_ID, "hideLocal", !game.settings.get(MODULE_ID, "hideLocal")); break;
-      }
-    } catch (e) { warn(e); }
-  });
-  if (gm) {
-    // drop an actor (directory) or a token's actor onto the bar to stage it
-    bar.addEventListener("dragover", (ev) => { ev.preventDefault(); bar.classList.add("is-drop"); });
-    bar.addEventListener("dragleave", () => bar.classList.remove("is-drop"));
-    bar.addEventListener("drop", async (ev) => {
-      ev.preventDefault(); bar.classList.remove("is-drop");
-      let data; try { data = JSON.parse(ev.dataTransfer.getData("text/plain")); } catch { return; }
-      if (data?.type !== "Actor" && data?.type !== "Token") return;
-      try { await api()?.show(data.uuid); } catch (e) { warn(e); }
-    });
-  }
-  (document.getElementById("interface") ?? document.body).append(bar);
-  return bar;
+  const a = api();
+  const view = a?.getState().combatView ?? "thumbs";
+  const status = a?.voice?.status?.() ?? "off";
+  const tools = {};
+  const add = (name, def) => { tools[name] = { name, order: Object.keys(tools).length, ...def }; };
+  add("stage", { title: "MTH.Tools.Stage", icon: "fa-solid fa-user-plus", button: true, visible: gm, onChange: () => toggleSelected({ hint: true }) });
+  add("clear", { title: "MTH.Bar.Clear", icon: "fa-solid fa-broom", button: true, visible: gm, onChange: () => { if (a?.getState().order.length) a.clear().catch(warn); } });
+  add("combatView", { title: `${t("Bar.View")}: ${t(`View.${view}`)}`, icon: `fa-solid ${VIEW_ICON[view] ?? "fa-table-cells"}`, button: true, visible: gm, onChange: cycleView });
+  add("voice", { title: `${t("Bar.Voice")}: ${t(`Voice.Status.${status}`)}`, icon: "fa-solid fa-headset", button: true, visible: gm && !!a?.voice, onChange: () => a?.voice?.openConfig?.() });
+  add("hideLocal", { title: "MTH.Bar.HideLocal", icon: "fa-solid fa-eye-slash", toggle: true, active: !!game.settings.get(MODULE_ID, "hideLocal"),
+    onChange: (event, active) => { if (active !== game.settings.get(MODULE_ID, "hideLocal")) game.settings.set(MODULE_ID, "hideLocal", active); } });
+  add("settings", { title: "MTH.Tools.Settings", icon: "fa-solid fa-gear", button: true, onChange: openSettings });
+  controls[CONTROL] = { name: CONTROL, title: "MTH.Tools.Group", icon: "fa-solid fa-masks-theater", order: Object.keys(controls).length, visible: true, tools, activeTool: "" };
+  shownKey = controlsKey();
 }
 
-/** Called by the stage after every render / measure with the stage box (viewport px) and current flags. */
-export function updateBar({ box, hiddenLocal, inCombat, view, count }) {
-  const b = mountBar();
-  if (box) {
-    // left edge of the stage, standing above the players list (it widens on hover and would cover the bar)
-    const pl = document.getElementById("players")?.getBoundingClientRect();
-    const floor = pl?.height ? Math.min(box.bottom, pl.top) : box.bottom;
-    Object.assign(b.style, { left: `${box.left}px`, bottom: `${Math.max(8, window.innerHeight - floor + 8)}px` });
-  }
-  b.classList.toggle("is-empty", !count);
-  const hl = b.querySelector('[data-action="hideLocal"]');
-  hl.classList.toggle("active", hiddenLocal);
-  hl.querySelector("i").className = `fa-solid ${hiddenLocal ? "fa-eye-slash" : "fa-eye"}`;
-  const v = b.querySelector('[data-action="view"]');
-  if (v) {
-    v.hidden = !inCombat;
-    v.querySelector("i").className = `fa-solid ${VIEW_ICON[view] ?? "fa-table-cells"}`;
-    const lab = `${t("Bar.View")}: ${t(`View.${view}`)}`; v.dataset.tooltip = lab; v.setAttribute("aria-label", lab);
-  }
-  const vo = b.querySelector('[data-action="voice"]');
-  if (vo) {
-    const st = api()?.voice?.status?.() ?? "off";
-    vo.hidden = !api()?.voice;
-    vo.dataset.status = st;
-  }
+/** Called by the stage after every render: re-render the tools when what they show changed (view, hide, voice). */
+export function syncControls() {
+  if (!ui.controls?.rendered || shownKey === null || controlsKey() === shownKey) return;
+  ui.controls.render({ reset: true });
+}
+
+/** GM, Talking Heads group open: an actor dragged from the directory onto the map goes on stage (no token placed). */
+function onDropCanvasData(_canvas, data) {
+  if (!game.user.isGM || ui.controls?.control?.name !== CONTROL || data?.type !== "Actor" || !data.uuid) return;
+  api()?.show(data.uuid).catch(warn);
+  return false;
 }
 
 export function registerControls() {
   registerKeybindings();
   Hooks.on("renderTokenHUD", onTokenHUD);
   Hooks.on("getActorContextOptions", onActorContext);
+  Hooks.on("getSceneControlButtons", onGetSceneControlButtons);
+  Hooks.on("dropCanvasData", onDropCanvasData);
 }

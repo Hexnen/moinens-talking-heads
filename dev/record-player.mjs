@@ -1,6 +1,11 @@
 // Record what a PLAYER sees: headless Chrome joins a lane as a user and screencasts the page for N seconds.
 // Usage: node dev/record-player.mjs --url http://127.0.0.13:30001 --user <userId> --seconds 30 --out <dir> [--size 1600x900]
 // Writes <out>/frames/*.jpg + frames.txt (ffmpeg concat with real durations) and <out>/ready.flag once recording runs.
+// --actions <file.json>: timed steps during the recording, [{t: seconds, eval?: "js", move?: [x, y], click?: [x, y],
+//   button?: "left"|"right", drag?: {from: [x, y], to: [x, y], ms}}] (eval runs in the page; move / click / drag are real
+//   CDP mouse input). move / click / drag may also be a JS expression string evaluated in the page to that value (for
+//   positions that depend on the layout). Steps run in order.
+// --slow <rate>: slow motion for all CSS / Web Animations (see below).
 // Encode: ffmpeg -f concat -safe 0 -i frames.txt -vf fps=30 -c:v libvpx-vp9 -crf 32 -b:v 0 out.webm
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -45,7 +50,7 @@ try {
   await sleep(2500);
   // a clean player screen: close every window (a player without a character gets the user config popup) and toasts
   await evaluate(`(async () => {
-    for (const a of [...foundry.applications.instances.values()]) { try { if (a.rendered && a.options?.window) await a.close(); } catch {} }
+    for (const a of [...foundry.applications.instances.values()]) { try { if (a.rendered && a.hasFrame) await a.close(); /* framed windows only: never the UI (controls, sidebar, hotbar) */ } catch {} }
     for (const a of Object.values(ui.windows ?? {})) { try { await a.close(); } catch {} }
     for (const el of document.querySelectorAll('body *')) {
       if (el.childElementCount < 8 && /end-of-session review/i.test(el.textContent ?? '')) {
@@ -65,6 +70,10 @@ try {
     frames.push({ f, t: metadata.timestamp });
     send("Page.screencastFrameAck", { sessionId }).catch(() => {});
   });
+  // --slow <rate>: every CSS / Web Animation runs at this rate (CDP Animation.setPlaybackRate), so a loaded machine's
+  // sparse screencast frames still show the in-between positions of short moves
+  const slow = Number(arg("slow", "1"));
+  if (slow !== 1) { await send("Animation.enable"); await send("Animation.setPlaybackRate", { playbackRate: slow }); }
   await send("Page.startScreencast", { format: "jpeg", quality: 88, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
   const t0 = Date.now() / 1000;
   writeFileSync(join(OUT, "ready.flag"), String(Date.now()));
@@ -72,7 +81,46 @@ try {
   // --sweep a,b : between second a and b the mouse wanders slowly over the lower half (a drawn dot stands for it,
   // headless screencasts have no cursor) so the depth parallax turn toward the pointer is visible
   const sweep = arg("sweep", "");
-  if (sweep) {
+  const actionsFile = arg("actions", "");
+  const cursorDot = `(() => { if (document.getElementById('rec-cursor')) return true; const d = document.createElement('div'); d.id = 'rec-cursor';
+      Object.assign(d.style, {position:'fixed', width:'18px', height:'18px', margin:'-9px 0 0 -9px', borderRadius:'50%', background:'rgb(255 255 255 / .85)', boxShadow:'0 0 0 2px #000', zIndex: 99999, pointerEvents:'none', left:'-50px', top:'-50px'});
+      document.body.append(d); addEventListener('pointermove', (e) => { d.style.left = e.clientX + 'px'; d.style.top = e.clientY + 'px'; }, true); return true; })()`;
+  if (actionsFile) {
+    const { readFileSync } = await import("node:fs");
+    const steps = JSON.parse(readFileSync(actionsFile, "utf8"));
+    await evaluate(cursorDot);
+    const tStart = Date.now();
+    const mouse = (type, x, y, extra = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...extra }).catch((e) => console.warn("mouse", e.message));
+    for (const st of steps) {
+      await sleep(Math.max(0, st.t * 1000 - (Date.now() - tStart)));
+      if (st.eval) { try { console.log("eval", JSON.stringify(await evaluate(st.eval)).slice(0, 200)); } catch (e) { console.warn("eval failed", e.message); } }
+      const val = async (v) => (typeof v === "string" ? evaluate(v).catch((e) => { console.warn("value", e.message); return null; }) : v);
+      const move = await val(st.move), click = await val(st.click), drag = await val(st.drag);
+      if (move) await mouse("mouseMoved", move[0], move[1]);
+      if (click) {
+        const button = st.button ?? "left";
+        await mouse("mouseMoved", click[0], click[1]); await sleep(60);
+        await mouse("mousePressed", click[0], click[1], { button, buttons: button === "right" ? 2 : 1, clickCount: 1 });
+        await sleep(60);
+        await mouse("mouseReleased", click[0], click[1], { button, buttons: 0, clickCount: 1 });
+      }
+      if (drag) {
+        const { from, to, ms = 1500, button = "left" } = drag;
+        await mouse("mouseMoved", from[0], from[1]); await sleep(80);
+        await mouse("mousePressed", from[0], from[1], { button, buttons: 1, clickCount: 1 });
+        const t1 = Date.now();
+        while (Date.now() - t1 < ms) {
+          const u = (Date.now() - t1) / ms, e = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
+          await mouse("mouseMoved", from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e, { button, buttons: 1 });
+          await sleep(16);
+        }
+        await mouse("mouseMoved", to[0], to[1], { button, buttons: 1 });
+        await sleep(250); // hold a moment before letting go
+        await mouse("mouseReleased", to[0], to[1], { button, buttons: 0, clickCount: 1 });
+      }
+    }
+    await sleep(Math.max(0, SECONDS * 1000 - (Date.now() - tStart)));
+  } else if (sweep) {
     const [a, b] = sweep.split(",").map(Number);
     await evaluate(`(() => { const d = document.createElement('div'); d.id = 'rec-cursor';
       Object.assign(d.style, {position:'fixed', width:'18px', height:'18px', margin:'-9px 0 0 -9px', borderRadius:'50%', background:'rgb(255 255 255 / .85)', boxShadow:'0 0 0 2px #000', zIndex: 99999, pointerEvents:'none', left:'-50px', top:'-50px'});

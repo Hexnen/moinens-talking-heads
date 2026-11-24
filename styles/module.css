@@ -43,9 +43,20 @@
   object-fit: contain;
   object-position: 50% 100%;
   user-select: none;
-  /* same side softening as the depth shader: straight cuts at the image border below the shoulders */
+  /* same soft edges as the depth shaders (constants.mjs EDGE): a cutout gets its straight side cuts softened below
+     the shoulders only, so its silhouette stays crisp */
   mask-image: linear-gradient(to bottom, #000 30%, transparent 65%), linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
   mask-composite: add;
+}
+/* a full-frame picture (no real transparency): both sides over the whole height and the top fade out, so neighbours
+   blend instead of meeting at hard vertical cuts. Stops approximate the shaders' smoothstep (EDGE.frameSide 15%,
+   EDGE.frameTop 10%) */
+#mth-stage .mth-head.is-frame .mth-img {
+  mask-image:
+    linear-gradient(to bottom, rgb(0 0 0 / 0) 0%, rgb(0 0 0 / 0.156) 2.5%, rgb(0 0 0 / 0.5) 5%, rgb(0 0 0 / 0.844) 7.5%, #000 10%),
+    linear-gradient(to right, rgb(0 0 0 / 0) 0%, rgb(0 0 0 / 0.156) 3.75%, rgb(0 0 0 / 0.5) 7.5%, rgb(0 0 0 / 0.844) 11.25%, #000 15%,
+      #000 85%, rgb(0 0 0 / 0.844) 88.75%, rgb(0 0 0 / 0.5) 92.5%, rgb(0 0 0 / 0.156) 96.25%, rgb(0 0 0 / 0) 100%);
+  mask-composite: intersect;
 }
 #mth-stage .mth-head.is-flipped .mth-img { scale: -1 1; }
 /* depth prototype: the WebGL canvas draws this portrait; keep the <img> for layout only */
@@ -110,7 +121,7 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
   pointer-events: auto;
 }
 #mth-stage .mth-hud.is-on { display: flex; }
-#mth-stage .mth-hud button, #mth-bar .mth-bar-btn {
+#mth-stage .mth-hud button {
   width: 28px; height: 28px; min-height: 0;
   margin: 0; padding: 0;
   display: grid; place-items: center;
@@ -121,30 +132,9 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
   line-height: 1;
   cursor: pointer;
 }
-#mth-stage .mth-hud button:hover, #mth-bar .mth-bar-btn:hover { background: rgb(255 255 255 / 0.14); }
-#mth-stage .mth-hud button.active, #mth-bar .mth-bar-btn.active { background: rgb(255 196 0 / 0.25); color: #ffd35a; }
-#mth-stage .mth-hud button[hidden], #mth-bar .mth-bar-btn[hidden] { display: none; }
-
-/* the stage bar: bottom-left corner of the stage, outside the stage so "hide locally" can bring it back */
-#mth-bar {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 6px;
-  background: rgb(10 10 14 / 0.55);
-  pointer-events: auto;
-  opacity: 0.55;
-  transition: opacity 160ms ease;
-}
-#mth-bar:hover, #mth-bar.is-drop { opacity: 1; }
-#mth-bar.is-drop { outline: 2px dashed #ffd35a; }
-#mth-bar.is-empty:not(:hover) { opacity: 0.3; }
-#mth-bar [data-action="voice"][data-status="on"] { color: #6fdc8c; }
-#mth-bar [data-action="voice"][data-status="connecting"] { color: #ffd35a; }
-#mth-bar [data-action="voice"][data-status="error"] { color: #ff6b6b; }
+#mth-stage .mth-hud button:hover { background: rgb(255 255 255 / 0.14); }
+#mth-stage .mth-hud button.active { background: rgb(255 196 0 / 0.25); color: #ffd35a; }
+#mth-stage .mth-hud button[hidden] { display: none; }
 
 /* token HUD button */
 #token-hud .mth-hud-btn.active { color: #ffd35a; }
