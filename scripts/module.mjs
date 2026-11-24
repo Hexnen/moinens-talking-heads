@@ -6,6 +6,7 @@ import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.
 import { registerWriter, stageOp, readStage, stageWriter } from "./writer.mjs";
 import { registerStage } from "./stage.mjs";
 import { registerControls } from "./controls.mjs";
+import { registerVoice } from "./voice.mjs";
 
 const HOOK = "moinensTalkingHeads";
 const focus = { chat: new ChatFocus(), voice: null, timer: null, last: undefined };
@@ -48,7 +49,7 @@ function refreshFocus() {
   const now = Date.now();
   const state = readStage();
   const chat = focus.chat.current(now);
-  const id = resolveFocus({ pin: state.pin, voice: focus.voice, chat: chat && state.entries[chat] ? chat : null });
+  const id = resolveFocus({ pin: state.pin, voice: focus.voice && state.entries[focus.voice] ? focus.voice : null, chat: chat && state.entries[chat] ? chat : null });
   if (id !== focus.last) {
     focus.last = id;
     Hooks.callAll(`${HOOK}.speaker`, id ? state.entries[id] : null);
@@ -141,6 +142,7 @@ Hooks.once("init", () => {
   game.modules.get(MODULE_ID).api = buildApi();
   registerStage();
   registerControls();
+  registerVoice();
 });
 
 Hooks.once("ready", () => {

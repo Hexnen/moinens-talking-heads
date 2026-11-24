@@ -1,0 +1,22 @@
+{
+  "name": "moinens-talking-heads-discord-voice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Discord voice activity bridge for Moinen's Talking Heads (speaking events only, no audio kept).",
+  "type": "module",
+  "main": "bot.mjs",
+  "scripts": {
+    "start": "node bot.mjs",
+    "secret": "node bot.mjs --secret",
+    "test": "node ../../dev/test-voice.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@discordjs/voice": "0.19.2",
+    "@snazzah/davey": "0.1.12",
+    "discord.js": "14.28.1",
+    "ws": "8.22.1"
+  }
+}
