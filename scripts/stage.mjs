@@ -5,12 +5,22 @@
 // - Row layout in JS (layout()): every portrait gets its natural width at the row height; spacing is a small gap when
 //   there is room, an overlap when there is not (up to 38% of the average width), and only then the whole row is
 //   scaled down. So 2 portraits breathe, 8 overlap like a group shot, 14 shrink.
-// - Elements are reused by entry id (enter = rise + fade, exit = the reverse, a re-show mid-exit cancels the exit).
-// - Focus (pin > voice > chat, module.mjs): the speaker scales up a little and comes to the front, the others dim.
+// - Elements are reused by entry id. One bust is a stack of wrappers, each owning ONE kind of motion so they never
+//   fight over a property:
+//     .mth-head   layout box (width/height/margin/order from layout()), opacity (enter/exit), focus scale + dim (CSS)
+//     .mth-move   FLIP (every re-layout: add, remove, reorder, resize) and the GM drag
+//     .mth-rise   entrance (rise from below the bottom edge, small settle) / exit (sink back down)
+//     .mth-speak  "this one is talking": a syllable-like rhythm of tiny nods while a line is being said
+//     .mth-breath breathing: three breaths of different depth and length per cycle, per-character tempo
+//   The depth canvas reads the <img> rect (so it follows every transform) and the head's opacity.
+// - Focus (pin > voice > chat, module.mjs): the speaker steps forward and comes to the front, the others dim.
+// - GM: hover bar over the opaque pixels; click = pin; press + move = drag to reorder (Escape cancels).
 // - Combat: thumbnails ("thumbs"), "full" or "hidden" (stage.combatView).
+// - prefers-reduced-motion: cuts only (no FLIP, rise, breath, speech; the drag still follows the pointer).
 import { MODULE_ID } from "./constants.mjs";
 import { DepthView } from "./depth-view.mjs";
 import { updateBar } from "./controls.mjs";
+import { classifyMessage, matchEntry } from "./speaker.mjs";
 
 const HOOK = "moinensTalkingHeads";
 const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
@@ -18,8 +28,28 @@ const headTop = new Map(); // img src -> fraction of the image height where the 
 const aspect = new Map();  // img src -> natural width / height
 const alphaMap = new Map(); // img src -> {w, h, a: Uint8Array} small alpha copy (GM hover hit test)
 
+// motion tokens
+const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";   // confident arrival (expo out): settles, short distances
+const EASE_GLIDE = "cubic-bezier(0.3, 0.9, 0.3, 1)"; // row re-layout: starts softer than expo (no first-frame jump)
+const EASE_IN = "cubic-bezier(0.55, 0, 0.8, 0.2)";  // leaving: accelerate away
+const FLIP_MS = 560, ENTER_MS = 780, EXIT_MS = 380, STAGGER_MS = 70;
+const DRAG_PX = 6;                                  // press + this much movement = drag; less = click (pin)
+const SPEECH_MS_PER_CHAR = 60, SPEECH_MIN_MS = 900, SPEECH_MAX_MS = 9000;
+
 let root = null, row = null, observer = null, measureQueued = false, depth = null, hud = null, hover = null;
-const nodes = new Map(); // entry id -> {el, img, name, exiting, entry}
+const nodes = new Map(); // entry id -> node (see build)
+let drag = null;          // GM drag in progress (see beginDrag)
+let pendingOrder = null;  // {order, until}: the GM's dropped order until the state write comes back
+let lastLine = null;      // {id, until}: the last spoken chat line (a focus switch after the dwell still animates it)
+let voiceIds = new Set();
+
+/* ---------------- small helpers ---------------- */
+function hashSeed(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function rng(seed) { // mulberry32
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const live = (n) => !n.exiting && !n.waiting;
 
 function rectOf(sel) {
   const el = document.querySelector(sel);
@@ -32,6 +62,7 @@ function rectOf(sel) {
 function measure() {
   measureQueued = false;
   if (!root) return;
+  const first = snapshot();
   const W = window.innerWidth, H = window.innerHeight, m = 8;
   // #ui-left is a wide column container (half the screen in v14): measure its narrow children instead
   const left = Math.max(rectOf("#scene-controls")?.right ?? 0, rectOf("#players")?.right ?? 0) + m;
@@ -46,7 +77,8 @@ function measure() {
     }
   }
   row.style.paddingBottom = `${lift}px`;
-  layout();
+  for (const n of nodes.values()) if (n.exiting) n.el.style.bottom = `${lift}px`;
+  layout({ first });
   syncChrome();
 }
 const queueMeasure = () => { if (!measureQueued) { measureQueued = true; requestAnimationFrame(measure); } };
@@ -68,9 +100,46 @@ export function fitRow(ws, h, avail, { gapFrac = 0.04, maxOverlap = 0.38 } = {})
   return { h: h * k, spacing: minSpacing * k };
 }
 
-function layout() {
+/* ---------------- FLIP: every re-layout glides instead of jumping ---------------- */
+/** Visual rect of every bust's move layer (includes a FLIP still running, so an interrupted glide continues). */
+function snapshot() {
+  const m = new Map();
+  if (!root || reduced()) return m;
+  for (const [id, n] of nodes) if (!n.waiting && n.el.isConnected) m.set(id, n.move.getBoundingClientRect());
+  return m;
+}
+
+/** After the new layout is written: play each bust from where it was (`first`) to where it is now. */
+const slotKey = (n) => `${root.style.left}|${root.style.top}|${root.style.width}|${n.el.offsetLeft}|${n.el.offsetTop}|${n.el.offsetWidth}|${n.el.offsetHeight}`;
+function playFlip(first) {
+  if (!first?.size) return;
+  const moving = [];
+  for (const [id, n] of nodes) { // read every slot first (one layout), then touch animations
+    if (!first.has(id) || n.waiting || n.exiting || n === drag?.n) continue;
+    const key = slotKey(n);
+    if (n.flip && n.flipKey === key) continue; // already gliding to this very slot: keep its momentum
+    n.flipKey = key;
+    moving.push([n, first.get(id)]);
+  }
+  for (const [n] of moving) { n.flip?.cancel(); n.flip = null; }
+  for (const [n, a] of moving) {
+    const b = n.move.getBoundingClientRect();
+    const k = n.move.offsetHeight ? b.height / n.move.offsetHeight : 1; // scale of the ancestors (focus step)
+    if (!b.height || !k) continue;
+    const dx = ((a.left + a.width / 2) - (b.left + b.width / 2)) / k;
+    const dy = (a.bottom - b.bottom) / k;
+    const s = a.height / b.height;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(s - 1) < 0.002) continue;
+    n.flip = n.move.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${s})` }, { transform: "none" }],
+      { duration: FLIP_MS, easing: EASE_GLIDE });
+    n.flip.onfinish = () => { n.flip = null; };
+  }
+  depth?.wake();
+}
+
+function layout({ first = null } = {}) {
   if (!root || !row) return;
-  const ids = [...nodes.keys()].filter((id) => !nodes.get(id).exiting).sort((a, b) => nodes.get(a).order - nodes.get(b).order);
+  const ids = [...nodes.keys()].filter((id) => live(nodes.get(id))).sort((a, b) => nodes.get(a).order - nodes.get(b).order);
   const stageW = root.clientWidth, stageH = root.clientHeight - (parseFloat(row.style.paddingBottom) || 0);
   const thumbs = root.classList.contains("is-thumbs");
   const pct = thumbs ? 16 : game.settings.get(MODULE_ID, "height");
@@ -84,6 +153,7 @@ function layout() {
     n.el.style.width = `${ws[i] * k}px`;
     n.el.style.marginLeft = i ? `${spacing}px` : "0";
   });
+  if (first) playFlip(first);
   depth?.wake();
 }
 
@@ -111,61 +181,166 @@ function mount() {
 }
 
 /** First row with alpha > 32 (fraction of the height) and the aspect of an image. Cached per src. */
-async function probe(src) {
-  if (headTop.has(src)) return;
-  headTop.set(src, 0);
-  try {
-    const im = new Image(); im.crossOrigin = "anonymous"; im.src = src; await im.decode();
-    aspect.set(src, im.naturalWidth / im.naturalHeight);
-    const h = 128, w = Math.max(1, Math.round(128 * im.naturalWidth / im.naturalHeight));
-    const c = new OffscreenCanvas(w, h); const g = c.getContext("2d", { willReadFrequently: true });
-    g.drawImage(im, 0, 0, w, h);
-    const d = g.getImageData(0, 0, w, h).data;
-    const a = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
-    alphaMap.set(src, { w, h, a });
-    let y = 0;
-    outer: for (; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 32) break outer;
-    headTop.set(src, y / h);
-  } catch { /* keep 0 */ }
+const probing = new Map();
+function probe(src) {
+  if (!probing.has(src)) probing.set(src, (async () => {
+    headTop.set(src, 0);
+    try {
+      const im = new Image(); im.crossOrigin = "anonymous"; im.src = src; await im.decode();
+      aspect.set(src, im.naturalWidth / im.naturalHeight);
+      const h = 128, w = Math.max(1, Math.round(128 * im.naturalWidth / im.naturalHeight));
+      const c = new OffscreenCanvas(w, h); const g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(im, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data;
+      const a = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
+      alphaMap.set(src, { w, h, a });
+      let y = 0;
+      outer: for (; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 32) break outer;
+      headTop.set(src, y / h);
+    } catch { /* keep 0 */ }
+  })());
+  return probing.get(src);
 }
 
+/* ---------------- one bust ---------------- */
 function build(entry) {
-  const el = document.createElement("div");
-  el.className = "mth-head";
+  const mk = (cls, tag = "div") => { const e = document.createElement(tag); e.className = cls; return e; };
+  const el = mk("mth-head"), move = mk("mth-move"), rise = mk("mth-rise"), speak = mk("mth-speak"), breath = mk("mth-breath");
   el.dataset.entry = entry.id;
-  const breath = document.createElement("div");
-  breath.className = "mth-breath";
-  const img = document.createElement("img");
-  img.className = "mth-img"; img.alt = ""; img.draggable = false;
-  const name = document.createElement("div");
-  name.className = "mth-name";
-  breath.append(img);
-  el.append(breath, name);
-  if (!reduced()) {
-    breath.animate([{ scale: "1 1" }, { scale: "1.012 1.02" }, { scale: "1 1" }],
-      { duration: 8500 + Math.random() * 1500, iterations: Infinity, easing: "ease-in-out", delay: -Math.random() * 9000 });
+  const img = mk("mth-img", "img"); img.alt = ""; img.draggable = false;
+  const name = mk("mth-name");
+  breath.append(img); speak.append(breath); rise.append(speak, name); move.append(rise); el.append(move);
+  const seed = hashSeed(entry.id);
+  const n = { el, move, rise, speak, breath, img, name, exiting: null, waiting: false, entry, order: 0,
+    phase: (seed % 10000) / 10, seed, flip: null, enterAnims: null, talk: null, talkUntil: 0 };
+  if (!reduced()) startBreath(n);
+  return n;
+}
+
+/**
+ * Breathing: one iteration = three breaths of different depth and length (seeded per character, so the tempo is
+ * the character's own and the same on every client). Inhale ~40% of a breath, exhale ~45%, a short rest. Chest-led:
+ * the bust grows from its bottom edge (scale origin 50% 100%), mostly upward, a hair wider; at most ~0.8% of the height.
+ */
+function startBreath(n) {
+  const r = rng(n.seed ^ 0x9e3779b9);
+  const tempo = 0.85 + r() * 0.35; // calm .. slightly quick
+  const breaths = [0, 1, 2].map(() => ({ len: (3600 + r() * 1400) * tempo, amp: 0.55 + r() * 0.45 }));
+  const total = breaths.reduce((a, b) => a + b.len, 0);
+  const frames = []; let t = 0;
+  for (const b of breaths) {
+    const inhale = 0.36 + r() * 0.08, exhale = 0.82 + r() * 0.08;
+    frames.push({ offset: t / total, scale: "1 1", easing: "cubic-bezier(0.45, 0, 0.55, 1)" });
+    frames.push({ offset: (t + b.len * inhale) / total, scale: `${1 + 0.003 * b.amp} ${1 + 0.008 * b.amp}`, easing: "cubic-bezier(0.35, 0, 0.6, 1)" });
+    frames.push({ offset: (t + b.len * exhale) / total, scale: "1 1" });
+    t += b.len;
   }
-  return { el, img, name, breath, exiting: null, entry, order: 0, phase: Math.random() * 1000 };
+  frames.push({ offset: 1, scale: "1 1" });
+  n.breathAnim = n.breath.animate(frames, { duration: total, iterations: Infinity, delay: -r() * total });
 }
 
-function enter(n) {
+/** Entrance: rise from below the bottom edge with a small settle, fading in on the way up. */
+function enter(n, delay = 0) {
   if (reduced()) return;
-  n.el.animate([{ opacity: 0, translate: "0 28px" }, { opacity: 1, translate: "0 0" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
+  const H = n.el.offsetHeight || 300;
+  const from = Math.round(H * 0.42);
+  n.enterAnims = [
+    n.rise.animate([
+      { translate: `0 ${from}px`, easing: "cubic-bezier(0.25, 0.75, 0.35, 1)" },
+      { translate: `0 ${-Math.round(H * 0.012)}px`, offset: 0.7, easing: "cubic-bezier(0.45, 0, 0.55, 1)" },
+      { translate: "0 0" }
+    ], { duration: ENTER_MS, delay, fill: "backwards" }),
+    n.el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.36 }, { opacity: 1 }], { duration: ENTER_MS, delay, fill: "backwards", easing: "linear" })
+  ];
+  depth?.wake();
 }
 
-function exit(id, n) {
-  if (n.exiting) return;
-  const done = () => { n.el.remove(); nodes.delete(id); if (hover === id) setHover(null); layout(); syncChrome(); };
-  if (reduced()) return done();
-  n.exiting = n.el.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 28px" }], { duration: 240, easing: "ease-in", fill: "forwards" });
-  n.exiting.onfinish = done;
+/**
+ * Exit: every leaving bust steps out of the row at once, pinned where it stands (neighbours close the gap via FLIP),
+ * and sinks back below the edge. Done as a batch: all positions are read BEFORE any is pinned, otherwise a clear()
+ * would pin each next bust at the slot the previous exit had already shifted it to.
+ * @param {Array<[string, object, number]>} list  [id, node, delay ms]
+ */
+function exitMany(list) {
+  list = list.filter(([, n]) => !n.exiting);
+  if (!list.length) return;
+  if (list.some(([id]) => drag?.id === id)) cancelDrag();
+  const done = (n) => {
+    n.el.remove(); n.breathAnim?.cancel(); clearTimeout(n.talkTimer);
+    const id = n.el.dataset.entry; if (nodes.get(id) === n) nodes.delete(id);
+    if (hover === id) setHover(null);
+    syncChrome();
+  };
+  const first = snapshot();
+  const pins = list.map(([, n]) => (n.waiting ? null : n.el.offsetLeft)); // read all, then write
+  const bottom = row.style.paddingBottom || "0px";
+  list.forEach(([, n], i) => {
+    n.exiting = { anims: [] };
+    if (pins[i] === null) return;
+    n.el.classList.add("is-leaving");
+    Object.assign(n.el.style, { left: `${pins[i]}px`, bottom, marginLeft: "0" });
+  });
+  layout({ first });
+  for (const [[, n, delay], i] of list.map((x, i) => [x, i])) {
+    if (pins[i] === null || reduced()) { done(n); continue; }
+    n.enterAnims?.forEach((a) => a.cancel()); n.enterAnims = null;
+    const H = n.el.offsetHeight || 300;
+    const fromY = parseFloat(getComputedStyle(n.rise).translate.split(" ")[1]) || 0;
+    const fromO = Number(getComputedStyle(n.el).opacity);
+    const opts = { duration: EXIT_MS, delay, fill: "forwards" };
+    n.exiting.anims = [
+      n.rise.animate([{ translate: `0 ${fromY}px` }, { translate: `0 ${Math.round(H * 0.38)}px` }], { ...opts, easing: EASE_IN }),
+      n.el.animate([{ opacity: fromO }, { opacity: fromO, offset: 0.25 }, { opacity: 0 }], { ...opts, easing: "ease-in" })
+    ];
+    n.exiting.anims[0].onfinish = () => { if (n.exiting) done(n); };
+  }
+}
+
+/** A re-show of someone still sinking gets a NEW entry id from the state: take over the sinking bust (same actor and
+ *  token) instead of raising a second copy next to it. */
+function adopt(id, e, first) {
+  for (const [old, n] of nodes) {
+    if (!n.exiting || n.entry.actorUuid !== e.actorUuid || (n.entry.tokenUuid ?? "") !== (e.tokenUuid ?? "")) continue;
+    nodes.delete(old); nodes.set(id, n);
+    n.el.dataset.entry = id;
+    if (first?.has(old)) first.set(id, first.get(old));
+    if (hover === old) hover = id;
+    return n;
+  }
+  return undefined;
+}
+
+/** A re-show while sinking: reverse from wherever it is now back into its slot. */
+function revive(n) {
+  const curY = parseFloat(getComputedStyle(n.rise).translate.split(" ")[1]) || 0;
+  const curO = Number(getComputedStyle(n.el).opacity);
+  n.exiting.anims.forEach((a) => a.cancel());
+  n.exiting = null;
+  n.el.classList.remove("is-leaving");
+  Object.assign(n.el.style, { left: "", bottom: "" });
+  if (reduced()) return;
+  n.enterAnims = [
+    n.rise.animate([{ translate: `0 ${curY}px` }, { translate: "0 0" }], { duration: 520, easing: EASE_OUT }),
+    n.el.animate([{ opacity: curO }, { opacity: 1 }], { duration: 300, easing: "ease-out" })
+  ];
 }
 
 function apply(n, e) {
   n.entry = e;
   if (n.img.getAttribute("src") !== e.img) {
     n.img.src = e.img;
-    probe(e.img).then(() => { n.el.style.setProperty("--mth-head-top", headTop.get(e.img) ?? 0); layout(); });
+    const ready = [probe(e.img)];
+    if (depth && e.depth && n.waiting) ready.push(Promise.race([depth.preload(e), new Promise((r) => setTimeout(r, 2500))]));
+    Promise.all(ready).then(() => {
+      if (n.entry.img !== e.img || !n.el.isConnected) return;
+      n.el.style.setProperty("--mth-head-top", headTop.get(e.img) ?? 0);
+      const first = snapshot();
+      const wasWaiting = n.waiting;
+      if (wasWaiting) { n.waiting = false; n.el.classList.remove("is-waiting"); }
+      layout({ first });
+      if (wasWaiting && !n.exiting) enter(n);
+      syncChrome();
+    });
   }
   n.name.textContent = e.name;
   n.el.classList.toggle("is-flipped", !!e.flip);
@@ -173,10 +348,96 @@ function apply(n, e) {
   n.el.classList.toggle("has-depth", !!(depth && e.depth));
 }
 
+/* ---------------- speaking: a rhythm of tiny nods while the line is being said ---------------- */
+/**
+ * Keyframes for `ms` of speech: phrases of 3..7 "syllable" beats (170..360 ms, random strength), each a quick lift +
+ * a hair of tilt from the bottom edge, with short pauses between phrases. Starts from `from` (the current transform).
+ */
+function speechFrames(ms, r, from = "none") {
+  const frames = [{ offset: 0, transform: from }];
+  let t = 120 + r() * 80, side = r() < 0.5 ? -1 : 1;
+  const push = (at, transform, easing) => { if (at < ms) frames.push({ offset: at / ms, transform, easing }); };
+  frames[0].easing = "ease-out";
+  push(t, "none", "ease-out");
+  while (t < ms - 260) {
+    let beats = 3 + Math.floor(r() * 5);
+    while (beats-- > 0 && t < ms - 260) {
+      const len = 170 + r() * 190, a = 0.4 + r() * 0.6;
+      side = r() < 0.7 ? -side : side;
+      push(t + len * 0.3, `translateY(${(-0.9 * a).toFixed(3)}%) rotate(${(side * 0.55 * a).toFixed(3)}deg) scale(${(1 + 0.007 * a).toFixed(4)})`, "cubic-bezier(0.3, 0, 0.4, 1)");
+      push(t + len, "none", "cubic-bezier(0.2, 0, 0.3, 1)");
+      t += len;
+    }
+    t += 220 + r() * 340; // breath between phrases
+  }
+  frames.push({ offset: 1, transform: "none" });
+  return frames;
+}
+
+/** Talk for `ms` (Infinity = until stopTalk; voice). */
+function talk(n, ms) {
+  if (!n || reduced() || !live(n)) return;
+  const from = n.talk ? getComputedStyle(n.speak).transform : "none";
+  n.talk?.cancel();
+  const r = rng((n.seed + Math.floor(performance.now())) >>> 0);
+  const loop = !Number.isFinite(ms);
+  const len = loop ? 5600 : Math.max(SPEECH_MIN_MS, ms);
+  n.talk = n.speak.animate(speechFrames(len, r, from === "none" || !from ? "none" : from), { duration: len, iterations: loop ? Infinity : 1 });
+  n.talkUntil = loop ? Infinity : performance.now() + len;
+  n.talk.onfinish = () => { n.talk = null; n.talkUntil = 0; };
+  n.el.classList.add("is-talking");
+  clearTimeout(n.talkTimer);
+  if (!loop) n.talkTimer = setTimeout(() => n.el.classList.remove("is-talking"), len);
+}
+
+/** Stop talking softly (from wherever the nod is now back to rest). */
+function stopTalk(n) {
+  if (!n?.talk) return;
+  const cur = getComputedStyle(n.speak).transform;
+  n.talk.cancel(); n.talk = null; n.talkUntil = 0;
+  clearTimeout(n.talkTimer);
+  n.el.classList.remove("is-talking");
+  if (cur && cur !== "none" && !reduced()) n.speak.animate([{ transform: cur }, { transform: "none" }], { duration: 180, easing: "ease-out" });
+}
+
+const speechMs = (content) => {
+  const text = String(content ?? "").replace(/<[^>]*>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim();
+  return Math.min(SPEECH_MAX_MS, Math.max(SPEECH_MIN_MS, text.length * SPEECH_MS_PER_CHAR));
+};
+
+/** A chat line: when its speaker is the focus (now, or after the focus dwell), that bust says it. Whisper-safe. */
+function onChatMessage(message) {
+  const c = classifyMessage({ style: message.style, whisper: message.whisper, blind: message.blind, rolls: message.rolls,
+    speaker: message.speaker, content: message.content, authorIsGM: !!message.author?.isGM });
+  if (c?.kind !== "speech") return;
+  const api = game.modules.get(MODULE_ID)?.api; if (!api) return;
+  const id = matchEntry(api.getState(), c.speaker); if (!id) return;
+  const ms = speechMs(message.content);
+  lastLine = { id, until: performance.now() + ms };
+  if (api.focus()?.id === id && !voiceIds.has(id)) talk(nodes.get(id), ms);
+}
+
+/** Focus moved: if it moved to the one whose line is still "being said", start the speech now for the rest of it. */
+function onSpeaker(entry) {
+  if (!entry || lastLine?.id !== entry.id || voiceIds.has(entry.id)) return;
+  const left = lastLine.until - performance.now();
+  const n = nodes.get(entry.id);
+  if (left > 500 && n && !n.talk) talk(n, left);
+}
+
+/** Voice (Discord bot, phase 2b): the entry ids speaking now. Talks while listed, stops softly when not. */
+function onVoice(ids) {
+  voiceIds = new Set(Array.isArray(ids) ? ids : ids ? [ids] : []);
+  for (const [id, n] of nodes) {
+    if (voiceIds.has(id)) { if (n.talkUntil !== Infinity) talk(n, Infinity); }
+    else if (n.talkUntil === Infinity) stopTalk(n);
+  }
+}
+
 /* ---------------- GM hover: alpha hit test + the bar over a bust ---------------- */
 /** The entry id whose OPAQUE pixel is under (x, y), topmost first; transparent parts let the map get the click. */
 function hitTest(x, y) {
-  const list = [...nodes.entries()].filter(([, n]) => !n.exiting).sort(([, a], [, b]) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex));
+  const list = [...nodes.entries()].filter(([, n]) => live(n)).sort(([, a], [, b]) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex));
   for (const [id, n] of list) {
     const r = n.img.getBoundingClientRect();
     if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
@@ -217,20 +478,143 @@ function mountHud() {
     } catch (err) { console.warn(`${MODULE_ID} | head bar`, err); }
     syncHud();
   });
-  // a click on the opaque bust itself toggles the GM pin
+  // a click on the opaque bust itself toggles the GM pin (not the click that ends a drag)
   row.addEventListener("click", async (ev) => {
     const el = ev.target.closest(".mth-head"); if (!el) return;
+    if (drag || performance.now() < suppressClickUntil) return;
     const api = game.modules.get(MODULE_ID)?.api; const id = el.dataset.entry;
     try { await api.pin(api.getState().pin === id ? null : id); } catch (err) { console.warn(`${MODULE_ID} | pin`, err); }
   });
+  row.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || drag) return;
+    const el = ev.target.closest(".mth-head"); const n = el && nodes.get(el.dataset.entry);
+    if (!n || !live(n)) return;
+    press = { id: el.dataset.entry, x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId };
+  });
   window.addEventListener("pointermove", (ev) => {
+    if (drag) { if (ev.pointerId === drag.pointerId) { drag.px = ev.clientX; drag.py = ev.clientY; } return; }
+    if (press && ev.pointerId === press.pointerId && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > DRAG_PX) beginDrag(ev);
     if (!root || root.classList.contains("is-hidden")) return setHover(null);
-    if (hud.contains(ev.target)) return;
+    if (ev.target instanceof Node && hud.contains(ev.target)) return;
     setHover(hitTest(ev.clientX, ev.clientY));
   }, { passive: true });
+  const up = (ev) => {
+    if (drag && ev.pointerId === drag.pointerId) { if (ev.type === "pointercancel") cancelDrag(); else dropDrag(); }
+    if (press?.pointerId === ev.pointerId) press = null;
+  };
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+  window.addEventListener("keydown", (ev) => {
+    if (!drag || ev.key !== "Escape") return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    cancelDrag();
+  }, { capture: true });
+  window.addEventListener("blur", () => { if (drag) cancelDrag(); });
+}
+
+/* ---------------- GM drag reorder ---------------- */
+let press = null, suppressClickUntil = 0;
+
+/** Head layout centre x in viewport px (the head box itself is never FLIP-ed: only its .mth-move is). */
+const slotX = (n) => { const r = n.el.getBoundingClientRect(); return r.left + r.width / 2; };
+
+function beginDrag(ev) {
+  const n = nodes.get(press.id); const p = press; press = null;
+  if (!n || !live(n)) return;
+  // continue from where the bust is drawn now (a FLIP may still be running)
+  const vis = n.move.getBoundingClientRect();
+  n.flip?.cancel(); n.flip = null;
+  const ids = [...nodes.keys()].filter((id) => live(nodes.get(id))).sort((a, b) => nodes.get(a).order - nodes.get(b).order);
+  drag = { id: p.id, n, pointerId: p.pointerId, grab: p.x - (vis.left + vis.width / 2), px: ev.clientX, py: ev.clientY,
+    start: ids, order: ids.slice(), lift: 0, tilt: 0, lastX: vis.left + vis.width / 2, last: performance.now(), raf: 0 };
+  try { n.el.setPointerCapture(p.pointerId); } catch { /* the pointer may already be gone */ }
+  n.dragging = true;
+  n.el.classList.add("is-dragging");
+  root.classList.add("is-dragging");
+  n.el.style.zIndex = "200";
+  hud?.classList.remove("is-on");
+  dragTick();
+}
+
+function dragTick() {
+  if (!drag) return;
+  const { n } = drag;
+  const now = performance.now(), dt = Math.min(0.05, (now - drag.last) / 1000) || 0.016; drag.last = now;
+  const cx = drag.px - drag.grab; // where the bust's centre should be
+  // slot: how many of the others stand left of the dragged centre
+  const others = drag.order.filter((id) => id !== drag.id);
+  const idx = others.filter((id) => slotX(nodes.get(id)) < cx).length;
+  if (drag.order.indexOf(drag.id) !== idx) {
+    const first = snapshot();
+    others.splice(idx, 0, drag.id); drag.order = others;
+    drag.order.forEach((id, i) => { const m = nodes.get(id); m.order = i; m.el.style.order = String(i); });
+    layout({ first });
+  }
+  // follow the pointer horizontally; lift a little, lean into the motion
+  const k = n.move.offsetHeight ? n.el.getBoundingClientRect().height / n.el.offsetHeight : 1;
+  const motion = !reduced();
+  drag.lift += ((motion ? 1 : 0) - drag.lift) * (1 - Math.exp(-dt / 0.07));
+  const v = (cx - drag.lastX) / dt; drag.lastX = cx;
+  const tiltTarget = motion ? Math.max(-3, Math.min(3, v * 0.0045)) : 0;
+  drag.tilt += (tiltTarget - drag.tilt) * (1 - Math.exp(-dt / 0.09));
+  const dx = (cx - slotX(n)) / (k || 1);
+  const H = n.el.offsetHeight || 300;
+  n.move.style.transform = `translate(${dx.toFixed(1)}px, ${(-0.035 * H * drag.lift).toFixed(1)}px) rotate(${drag.tilt.toFixed(2)}deg) scale(${(1 + 0.03 * drag.lift).toFixed(4)})`;
+  depth?.wake();
+  drag.raf = requestAnimationFrame(dragTick);
+}
+
+function endDrag() {
+  const d = drag; drag = null;
+  cancelAnimationFrame(d.raf);
+  const { n } = d;
+  try { n.el.releasePointerCapture(d.pointerId); } catch { /* ok */ }
+  n.dragging = false;
+  n.el.classList.remove("is-dragging");
+  root.classList.remove("is-dragging");
+  suppressClickUntil = performance.now() + 250;
+  return d;
+}
+
+/** Settle the dragged bust from its lifted, leaning pose into its (new) slot. */
+function settleDragged(n, from) {
+  n.move.style.transform = "";
+  if (reduced() || !from) return;
+  n.flip = n.move.animate([{ transform: from }, { transform: "none" }], { duration: 480, easing: EASE_GLIDE });
+  n.flipKey = slotKey(n);
+  n.flip.onfinish = () => { n.flip = null; };
+}
+
+function dropDrag() {
+  const d = endDrag();
+  const from = d.n.move.style.transform;
+  settleDragged(d.n, from);
+  restack();
+  if (d.order.join() === d.start.join()) return;
+  pendingOrder = { order: d.order, until: performance.now() + 3000 };
+  game.modules.get(MODULE_ID)?.api?.reorder(d.order).catch((err) => { console.warn(`${MODULE_ID} | reorder`, err); pendingOrder = null; render(); });
+}
+
+function cancelDrag() {
+  const d = endDrag();
+  // back to the original order: the others glide back, the dragged one glides from the pointer to its old slot
+  const vis = d.n.move.getBoundingClientRect();
+  const first = snapshot(); first.set(d.id, vis);
+  d.n.move.style.transform = "";
+  d.start.forEach((id, i) => { const m = nodes.get(id); if (m) { m.order = i; m.el.style.order = String(i); } });
+  layout({ first });
+  restack();
+}
+
+/** z-order: stage order, the focus in front, a dragged bust above all. */
+function restack() {
+  for (const n of nodes.values()) {
+    n.el.style.zIndex = n.dragging ? "200" : n.focus ? "100" : String(10 + n.order);
+  }
 }
 
 function setHover(id) {
+  if (drag) return; // frozen while dragging
   if (id === hover) return;
   if (hover) nodes.get(hover)?.el.classList.remove("is-hover");
   hover = id;
@@ -240,7 +624,7 @@ function setHover(id) {
 
 function syncHud() {
   if (!hud) return;
-  const n = hover && nodes.get(hover);
+  const n = !drag && hover && nodes.get(hover);
   hud.classList.toggle("is-on", !!n);
   if (!n) return;
   const api = game.modules.get(MODULE_ID)?.api;
@@ -268,28 +652,47 @@ function syncChrome() {
   syncHud();
 }
 
+/** The order to show: the state's, unless the GM just dropped a new one that has not come back yet. */
+function shownOrder(state) {
+  if (drag && drag.order.length === state.order.length && drag.order.every((id) => state.entries[id])) return drag.order;
+  if (pendingOrder) {
+    const same = pendingOrder.order.length === state.order.length && pendingOrder.order.every((id) => state.entries[id]);
+    if (!same || performance.now() > pendingOrder.until || pendingOrder.order.join() === state.order.join()) pendingOrder = null;
+    else return pendingOrder.order;
+  }
+  return state.order;
+}
+
 export function render() {
   const api = game.modules.get(MODULE_ID)?.api;
   if (!api) return;
   mount();
+  const first = snapshot();
   const state = api.getState();
   const hiddenLocal = game.settings.get(MODULE_ID, "hideLocal");
   const inCombat = !!game.combat?.started;
   const view = inCombat ? state.combatView : "normal";
+  const wasHidden = root.classList.contains("is-hidden");
   root.classList.toggle("is-hidden", hiddenLocal || view === "hidden");
   root.classList.toggle("is-thumbs", view === "thumbs");
   root.classList.toggle("reduced-motion", reduced());
 
-  for (const [id, n] of nodes) if (!state.entries[id]) exit(id, n);
-  state.order.forEach((id, i) => {
+  let leaving = 0;
+  exitMany([...nodes].filter(([id, n]) => !state.entries[id] && !n.exiting).map(([id, n]) => [id, n, Math.min(240, STAGGER_MS * 0.6 * leaving++)]));
+  let arriving = 0;
+  shownOrder(state).forEach((id, i) => {
     const e = state.entries[id];
-    let n = nodes.get(id);
-    if (n?.exiting) { n.exiting.cancel(); n.exiting = null; }
-    if (!n) { n = build(e); nodes.set(id, n); row.append(n.el); apply(n, e); enter(n); }
-    else apply(n, e);
+    let n = nodes.get(id) ?? adopt(id, e, first);
+    if (n?.exiting) revive(n);
+    if (!n) {
+      n = build(e); nodes.set(id, n);
+      n.waiting = !aspect.has(e.img) || !!(depth && e.depth && !depth.ready.has(`d:${e.depth}|${e.img}`));
+      n.el.classList.toggle("is-waiting", n.waiting);
+      row.append(n.el); apply(n, e);
+      if (!n.waiting) n.enterDelay = Math.min(420, STAGGER_MS * arriving++);
+    } else apply(n, e);
     n.order = i;
     n.el.style.order = String(i);
-    n.el.style.zIndex = String(10 + i);
   });
 
   const focus = api.focus();
@@ -297,11 +700,13 @@ export function render() {
   for (const [id, n] of nodes) {
     n.focus = focus?.id === id;
     n.el.classList.toggle("is-focus", n.focus);
-    if (n.focus) n.el.style.zIndex = "100";
+    if (!n.focus && n.talk && n.talkUntil !== Infinity) stopTalk(n); // a chat line stops when the focus leaves
   }
+  restack();
   depth?.setFocus(!!focus);
+  layout({ first: wasHidden ? null : first });
+  for (const n of nodes.values()) if (n.enterDelay !== undefined) { enter(n, n.enterDelay); delete n.enterDelay; }
   queueMeasure(); // thumbs lift may change with the view
-  layout();
   syncChrome();
 }
 
@@ -309,5 +714,8 @@ export function registerStage() {
   Hooks.once("ready", () => {
     render();
     for (const h of [`${HOOK}.stageChanged`, `${HOOK}.speaker`, `${HOOK}.hideLocal`, "combatStart", "deleteCombat", "updateCombat", `${HOOK}.voiceStatus`]) Hooks.on(h, () => render());
+    Hooks.on(`${HOOK}.speaker`, onSpeaker);
+    Hooks.on(`${HOOK}.voice`, onVoice);
+    Hooks.on("createChatMessage", onChatMessage);
   });
 }

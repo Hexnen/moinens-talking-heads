@@ -15,16 +15,21 @@
   align-items: flex-end;
 }
 
-/* one portrait: width / height / spacing come from layout() (fitRow) */
+/* one portrait: width / height / spacing come from layout() (fitRow); motion lives on the wrappers (stage.mjs header) */
 #mth-stage .mth-head {
   position: relative;
   flex: none;
   translate: 0 calc(var(--mth-offset, 0) * 100%);
   transform-origin: 50% 100%;
-  transition: scale 320ms ease, filter 320ms ease, margin-left 320ms ease, width 320ms ease, height 320ms ease;
+  /* focus step: forward is a confident arrival, the same curve back; no layout properties are transitioned (FLIP) */
+  transition: scale 600ms cubic-bezier(0.3, 0.9, 0.3, 1), filter 600ms cubic-bezier(0.3, 0.9, 0.3, 1);
   filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.55));
+  user-select: none;
 }
-#mth-stage .mth-breath {
+#mth-stage .mth-head.is-waiting { display: none; }  /* image size not known yet: joins the row once probed */
+#mth-stage .mth-head.is-leaving { position: absolute; }  /* sinking out: out of the flow so the row closes at once */
+#mth-stage .mth-move, #mth-stage .mth-rise, #mth-stage .mth-speak, #mth-stage .mth-breath {
+  position: relative;
   height: 100%;
   width: 100%;
   transform-origin: 50% 100%;
@@ -56,8 +61,8 @@
 }
 
 /* focus: the speaker steps forward, the rest step back */
-#mth-stage.has-focus .mth-head { scale: 0.97; filter: brightness(0.6) saturate(0.85) drop-shadow(0 6px 14px rgb(0 0 0 / 0.55)); }
-#mth-stage.has-focus .mth-head.is-focus { scale: 1.04; filter: drop-shadow(0 8px 18px rgb(0 0 0 / 0.6)); }
+#mth-stage.has-focus .mth-head { scale: 0.965; filter: brightness(0.6) saturate(0.85) drop-shadow(0 6px 14px rgb(0 0 0 / 0.55)); }
+#mth-stage.has-focus .mth-head.is-focus { scale: 1.035; filter: drop-shadow(0 8px 18px rgb(0 0 0 / 0.6)); }
 
 /* name tag just above the drawing's first opaque row */
 #mth-stage .mth-name {
@@ -73,21 +78,25 @@
   letter-spacing: 0.03em;
   white-space: nowrap;
   opacity: 0;
-  transition: opacity 240ms ease;
+  transition: opacity 200ms ease, translate 200ms ease;
 }
-#mth-stage .mth-head.is-focus .mth-name { opacity: 1; }
+#mth-stage .mth-head.is-focus .mth-name,
+#mth-stage .mth-head.is-dragging .mth-name { opacity: 1; translate: -50% -130%; transition-duration: 320ms; transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
 
 /* combat: thumbnails (size from layout) */
 #mth-stage.is-thumbs .mth-name { display: none; }
 
-#mth-stage.reduced-motion .mth-head { transition: none; }
+#mth-stage.reduced-motion .mth-head, #mth-stage.reduced-motion .mth-name { transition: none; }
 
 /* full-size busts take the bottom of the screen: the macro bar steps away (user 2026-11-24, in and out of combat) */
 #hotbar { transition: opacity 200ms ease, visibility 0s; }
 body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 0s 200ms; }
 
 /* GM: the bust under the pointer (opaque pixel, alpha hit test) takes clicks; everything else passes to the map */
-#mth-stage .mth-head.is-hover { pointer-events: auto; cursor: pointer; }
+#mth-stage .mth-head.is-hover { pointer-events: auto; cursor: pointer; touch-action: none; }
+/* GM drag: the lifted bust stays lit and above everything; the hover bar steps away */
+#mth-stage .mth-head.is-dragging { pointer-events: auto; cursor: grabbing; scale: 1; filter: drop-shadow(0 14px 22px rgb(0 0 0 / 0.6)); }
+#mth-stage.is-dragging .mth-hud { display: none; }
 #mth-stage .mth-hud {
   position: absolute;
   z-index: 300;

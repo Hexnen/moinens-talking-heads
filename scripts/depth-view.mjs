@@ -10,6 +10,7 @@
 //  - the map is normalised on the figure only (cutout alpha > 0.5, 2nd..98th percentile); where the cutout is
 //    transparent the depth is pulled to the focus plane, so hair strands do not slide with the removed background;
 //  - the bottom edge (the bust is cut there) is pinned: displacement fades to 0 over the lowest 22%.
+// Focus dim (uBright) is eased per portrait like the CSS filter step; CSS filters never reach this canvas.
 // Motion: a slow idle sway with a random phase per portrait, and a gentle turn toward the pointer when it is near.
 // The loop draws at most ~30 fps and stops while nothing with depth is on stage or the tab is hidden.
 const VS = `#version 300 es
@@ -72,6 +73,14 @@ export class DepthView {
 
   wake() { if (!this.raf) this.raf = requestAnimationFrame((t) => this.frame(t)); }
 
+  /** Resolves once this entry's colour + depth textures are on the GPU (or failed): an entrance waits for it so the
+   *  bust does not swap from the flat <img> to the depth drawing halfway up. */
+  preload(e) {
+    if (!e?.depth) return Promise.resolve();
+    this.texture(`c:${e.img}`, e.img); this.texture(`d:${e.depth}|${e.img}`, e.depth, e.img);
+    return Promise.all([this.tex.get(`c:${e.img}`), this.tex.get(`d:${e.depth}|${e.img}`)]).then(() => {});
+  }
+
   texture(key, src, depthOf = null) {
     if (this.tex.has(key)) return this.ready.get(key) ?? null;
     const gl = this.gl;
@@ -128,7 +137,9 @@ export class DepthView {
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     this.clear();
     gl.useProgram(this.prog);
-    nodes.sort(([, a], [, b]) => (a.focus - b.focus) || (a.order - b.order));
+    // same stacking as the DOM: stage order, the focus in front, a dragged bust above all
+    nodes.sort(([, a], [, b]) => (!!a.dragging - !!b.dragging) || (a.focus - b.focus) || (a.order - b.order));
+    const kB = 1 - Math.exp(-dt / 0.18); // the dim follows the CSS focus step (~600 ms glide)
     for (const [id, n] of nodes) {
       const e = n.entry;
       const col = this.texture(`c:${e.img}`, e.img);
@@ -163,7 +174,9 @@ export class DepthView {
       gl.uniform2f(this.u.uLook, (e.flip ? -1 : 1) * L.x * amp, L.y * amp * 0.6);
       gl.uniform2f(this.u.uDN, dep.dn[0], dep.dn[1]);
       gl.uniform1f(this.u.uFocusD, 0.5);
-      gl.uniform1f(this.u.uBright, this.focus && !n.focus ? 0.6 : 1);
+      const bT = this.focus && !n.focus && !n.dragging ? 0.6 : 1;
+      n.bright = n.bright === undefined ? bT : n.bright + (bT - n.bright) * kB;
+      gl.uniform1f(this.u.uBright, n.bright);
       gl.uniform1f(this.u.uFlip, e.flip ? 1 : 0);
       gl.uniform1f(this.u.uLod, Math.max(0, Math.log2(col.h / h)));
       gl.uniform1f(this.u.uOpacity, opacity);
