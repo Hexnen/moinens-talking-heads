@@ -14,9 +14,13 @@
 // Motion: a slow idle sway with a random phase per portrait, and a gentle turn toward the pointer when it is near.
 // The loop draws at most ~30 fps and stops while nothing with depth is on stage or the tab is hidden.
 // Expressions (phase 1a): draws the SHOWN look (n.look), and during a depth crossfade the new look over it with the
-// same look / box (weights: expr/swap.mjs), like depth-aigen.mjs.
+// same look / box; in a mixed crossfade only the side with depth (expr/swap.mjs glLayers), like depth-aigen.mjs.
+// Memory (phase 1b): one LRU in bytes over the colour ("c:<img>") and depth ("d:<depth>|<img>": its range is measured on
+// that cutout) textures, the same budget and protection as depth-aigen.mjs. Files come through expr/preload.mjs urlFor.
 import { EDGE_GLSL } from "./constants.mjs";
-import { xfWeights } from "./expr/swap.mjs";
+import { glLayers, looksInUse } from "./expr/swap.mjs";
+import { SizedLru, MB, GPU_BUDGET, rgba8MipBytes } from "./expr/lru.mjs";
+import { urlFor } from "./expr/preload.mjs";
 
 const VS = `#version 300 es
 out vec2 vUV;
@@ -64,8 +68,8 @@ export class DepthView {
     this.u = Object.fromEntries(["uCol", "uDep", "uLook", "uDN", "uFocusD", "uBright", "uFlip", "uLod", "uOpacity", "uFrame"].map((k) => [k, gl.getUniformLocation(p, k)]));
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.SCISSOR_TEST);
-    this.tex = new Map(); // key -> Promise<{tex, w, h, dn?}>
-    this.ready = new Map(); // key -> resolved record
+    // key -> {status: loading|ready|error|evicted, promise, tex, w, h, dn?}
+    this.tex = new SizedLru({ budget: GPU_BUDGET, onEvict: (_k, r) => { if (r.tex && !gl.isContextLost()) gl.deleteTexture(r.tex); r.status = "evicted"; } });
     this.looks = new Map(); // entry id -> {x, y}
     this.focus = false; this.last = 0; this.raf = 0;
     this.pointer = null;
@@ -83,17 +87,22 @@ export class DepthView {
   preload(e) {
     if (!e?.depth) return Promise.resolve();
     this.texture(`c:${e.img}`, e.img); this.texture(`d:${e.depth}|${e.img}`, e.depth, e.img);
-    return Promise.all([this.tex.get(`c:${e.img}`), this.tex.get(`d:${e.depth}|${e.img}`)]).then(() => {});
+    return Promise.all([this.tex.peek(`c:${e.img}`)?.promise, this.tex.peek(`d:${e.depth}|${e.img}`)?.promise]).then(() => {});
   }
 
   /** Are this look's colour + depth textures on the GPU? */
-  has(e) { return !!e?.depth && this.ready.has(`c:${e.img}`) && this.ready.has(`d:${e.depth}|${e.img}`); }
+  has(e) { return !!e?.depth && this.tex.peek(`c:${e.img}`)?.status === "ready" && this.tex.peek(`d:${e.depth}|${e.img}`)?.status === "ready"; }
 
+  /** The ready texture record (marked as just used), else null (and loading starts unless it is loading / failed). */
   texture(key, src, depthOf = null) {
-    if (this.tex.has(key)) return this.ready.get(key) ?? null;
+    const have = this.tex.get(key);
+    if (have) return have.status === "ready" ? have : null;
     const gl = this.gl;
-    this.tex.set(key, (async () => {
-      const im = await loadImage(src);
+    const rec = { status: "loading", promise: null, tex: null, w: 0, h: 0 };
+    this.tex.set(key, rec, 0);
+    rec.promise = (async () => {
+      const im = await loadImage(urlFor(src));
+      if (this.tex.peek(key) !== rec || gl.isContextLost()) return; // evicted / context lost meanwhile
       const t = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !depthOf);
@@ -103,13 +112,29 @@ export class DepthView {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.CLAMP_TO_EDGE);
-      const rec = { tex: t, w: im.naturalWidth, h: im.naturalHeight };
+      Object.assign(rec, { tex: t, w: im.naturalWidth, h: im.naturalHeight });
+      this.tex.resize(key, rgba8MipBytes(rec.w, rec.h));
       if (depthOf) rec.dn = await this.normalise(im, depthOf);
-      this.ready.set(key, rec);
+      if (rec.status !== "loading") return; // evicted while normalising (its texture is freed)
+      rec.status = "ready";
+      this.trim();
       this.wake();
-      return rec;
-    })().catch((e) => { console.warn("moinens-talking-heads | depth texture", src, e); }));
+    })().catch((e) => { if (rec.status === "loading") rec.status = "error"; console.warn("moinens-talking-heads | depth texture", src, e); });
     return null;
+  }
+
+  /** Evict the coldest textures beyond the budget; what the busts show / fade to / load is kept. */
+  trim() {
+    const keep = new Set();
+    for (const [, n] of this.getNodes()) for (const l of looksInUse(n)) if (l.depth) { keep.add(`c:${l.img}`); keep.add(`d:${l.depth}|${l.img}`); }
+    return this.tex.trim((k) => keep.has(k));
+  }
+
+  /** Dev / measurement: counted GPU bytes of the cached textures. */
+  memory() {
+    const keys = this.tex.keys();
+    return { MB: +(this.tex.bytes / MB).toFixed(1), budgetMB: this.tex.budget / MB, textures: keys.length,
+      images: keys.filter((k) => k.startsWith("c:")).length, maps: keys.filter((k) => k.startsWith("d:")).length };
   }
 
   /** Depth range over the FIGURE (cutout alpha > .5): 2nd..98th percentile, on a 256 px copy. */
@@ -117,7 +142,7 @@ export class DepthView {
     const S = 256, h = S, w = Math.max(1, Math.round(S * depthIm.naturalWidth / depthIm.naturalHeight));
     const g = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
     g.drawImage(depthIm, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data;
-    g.clearRect(0, 0, w, h); g.drawImage(await loadImage(cutSrc), 0, 0, w, h); const a = g.getImageData(0, 0, w, h).data;
+    g.clearRect(0, 0, w, h); g.drawImage(await loadImage(urlFor(cutSrc)), 0, 0, w, h); const a = g.getImageData(0, 0, w, h).data;
     const v = [];
     for (let i = 0; i < w * h; i++) if (a[i * 4 + 3] > 128) v.push(d[i * 4] / 255);
     if (v.length < 50) return [0, 1];
@@ -128,7 +153,7 @@ export class DepthView {
   frame(t) {
     this.raf = 0;
     if (document.hidden) return;
-    const nodes = [...this.getNodes().entries()].filter(([, n]) => (n.look ?? n.entry)?.depth && n.el.isConnected);
+    const nodes = [...this.getNodes().entries()].filter(([, n]) => n.el.isConnected && glLayers(n).length);
     if (!nodes.length) { this.clear(); return; }
     this.raf = requestAnimationFrame((tt) => this.frame(tt));
     // every display frame (no 30 fps cap: it made the breathing look stop-motion next to the CSS motion)
@@ -150,18 +175,14 @@ export class DepthView {
     const kB = 1 - Math.exp(-dt / 0.18); // the dim follows the CSS focus step (~600 ms glide)
     for (const [id, n] of nodes) {
       const e = n.entry;
-      if (n.xf?.mode === "dom") { n.el.classList.remove("depth-live"); continue; } // a flat crossfade owns this bust
-      const look = n.look ?? e;
-      const col = this.texture(`c:${look.img}`, look.img);
-      const dep = this.texture(`d:${look.depth}|${look.img}`, look.depth, look.img);
-      const live = !!(col && dep);
-      n.el.classList.toggle("depth-live", live);
-      if (!live) continue;
-      const layers = [[col, dep, 1]];
-      if (n.xf?.mode === "gl") {
-        const to = n.xf.to, c2 = this.ready.get(`c:${to.img}`), d2 = this.ready.get(`d:${to.depth}|${to.img}`);
-        if (c2 && d2) { const wt = xfWeights(n.xf.progress()); layers[0][2] = wt.prev; layers.push([c2, d2, wt.next]); }
-      }
+      // bottom first: the shown look; in a depth crossfade the new one over it; in a mixed one only the side with depth.
+      // During any crossfade stage.mjs owns depth-live.
+      const layers = glLayers(n).map(([lk, wt]) => {
+        const col = this.texture(`c:${lk.img}`, lk.img), dep = this.texture(`d:${lk.depth}|${lk.img}`, lk.depth, lk.img);
+        return [col && dep ? col : null, dep, wt];
+      });
+      if (!n.xf) n.el.classList.toggle("depth-live", !!layers[0][0]);
+      if (!layers.some(([c1]) => c1)) continue;
       const r = n.img.getBoundingClientRect();
       const x = (r.left - sr.left) * k, y = (r.top - sr.top) * k, w = r.width * k, h = r.height * k;
       if (w < 2 || h < 2 || x > W || y > H || x + w < 0 || y + h < 0) continue;
@@ -186,7 +207,7 @@ export class DepthView {
       const bT = this.focus && !n.focus && !n.dragging ? 0.6 : 1;
       n.bright = n.bright === undefined ? bT : n.bright + (bT - n.bright) * kB;
       for (const [c1, d1, weight] of layers) {
-        if (weight <= 0.001) continue;
+        if (!c1 || weight <= 0.001) continue;
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c1.tex);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, d1.tex);
         gl.uniform1i(this.u.uCol, 0); gl.uniform1i(this.u.uDep, 1);

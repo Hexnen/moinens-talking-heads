@@ -18,9 +18,16 @@
 // premultiplies and blends it over the busts already drawn.
 // Expressions (phase 1a): a bust draws its SHOWN look (n.look, stage.mjs), not the entry, so a new expression that is
 // still loading never takes the old one off screen. During a depth crossfade (n.xf.mode "gl") passes 1 + 2 run twice
-// in the same box with the same motion state: the old look, then the new one over it (weights: expr/swap.mjs).
+// in the same box with the same motion state: the old look, then the new one over it; in a mixed one ("mix") only the
+// side that has depth (layers and weights: expr/swap.mjs glLayers).
+// Memory (phase 1b): pictures and maps are SEPARATE GPU textures, cached by their own path (a map shared by two
+// pictures is uploaded once), in one LRU counted in bytes (expr/lru.mjs, budget GPU_BUDGET). What a bust shows, fades
+// to or loads is never evicted (expr/swap.mjs looksInUse). Files come through expr/preload.mjs urlFor (preloaded bytes).
+// A lost WebGL context is rebuilt when the browser restores it; every texture then loads again on demand.
 import { EDGE_GLSL, reducedMotion as isReduced } from "./constants.mjs";
-import { xfWeights } from "./expr/swap.mjs";
+import { glLayers, looksInUse } from "./expr/swap.mjs";
+import { SizedLru, MB, GPU_BUDGET, rgba8MipBytes, rgba16fBytes } from "./expr/lru.mjs";
+import { urlFor } from "./expr/preload.mjs";
 
 const AIGEN = "moinens-ai-gen";
 const BASE = `/modules/${AIGEN}/scripts/parallax/`;
@@ -64,7 +71,31 @@ export class AigenDepthView {
     this.stage = stage; this.getNodes = getNodes; this.lib = lib;
     const c = this.canvas = document.createElement("canvas");
     c.className = "mth-depth";
-    const r = this.r = lib.GL.ParallaxRenderer.create(c, { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
+    // one LRU over both kinds: "i:<img path>" -> RGBA8 + mips, "d:<depth path>" -> RGBA16F (ai-gen conditioned map)
+    this.tex = new SizedLru({ budget: GPU_BUDGET, onEvict: (k, t) => this.#free(k, t) });
+    this.#initGl();
+    this.view = this.#view();
+    this.motions = new Map();  // entry id -> ai-gen motion state
+    this.focus = false; this.last = 0; this.raf = 0; this.clock = 0; this.seq = 0;
+    this.pointer = null;
+    window.addEventListener("pointermove", (e) => { this.pointer = { x: e.clientX, y: e.clientY, t: performance.now() }; this.wake(); }, { passive: true });
+    document.addEventListener("visibilitychange", () => this.wake());
+    c.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault(); this.r.lost = true;
+      this.tex.clear({ free: false }); // the textures died with the context
+      for (const [, n] of this.getNodes()) n.el.classList.remove("depth-live"); // the flat <img> until the context is back
+    });
+    c.addEventListener("webglcontextrestored", () => {
+      try { this.#initGl(); console.info("moinens-talking-heads | depth canvas: WebGL context restored"); }
+      catch (err) { console.warn("moinens-talking-heads | depth canvas: no restore", err); return; }
+      this.wake();
+    });
+    stage.append(c);
+  }
+
+  /** ai-gen's renderer, our composite program and the framebuffer on the canvas's (new or restored) context. */
+  #initGl() {
+    const r = this.r = this.lib.GL.ParallaxRenderer.create(this.canvas, { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
     if (!r) throw new Error("no webgl2");
     const gl = this.gl = r.gl;
     const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
@@ -74,16 +105,15 @@ export class AigenDepthView {
     this.u = Object.fromEntries(["uSrc", "uBox", "uExact", "uSize", "uBright", "uOpacity", "uFrame"].map((k) => [k, gl.getUniformLocation(p, k)]));
     this.vao = gl.createVertexArray();
     this.fbo = gl.createFramebuffer(); this.fboTex = null; this.fboSize = [0, 0];
-    this.view = this.#view();
-    this.assets = new Map();   // `${img}|${depth}` -> {status, imgKey, depKey, w, h, promise}
-    this.ready = new Set();    // `d:${depth}|${img}` once on the GPU (stage.mjs holds an entrance until then)
-    this.motions = new Map();  // entry id -> ai-gen motion state
-    this.focus = false; this.last = 0; this.raf = 0; this.clock = 0; this.seq = 0;
-    this.pointer = null;
-    window.addEventListener("pointermove", (e) => { this.pointer = { x: e.clientX, y: e.clientY, t: performance.now() }; this.wake(); }, { passive: true });
-    document.addEventListener("visibilitychange", () => this.wake());
-    c.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.r.lost = true; });
-    stage.append(c);
+    this.tex.clear({ free: false });
+  }
+
+  /** LRU eviction: free the GPU texture (nothing to free when it never landed or the context is gone). */
+  #free(key, t) {
+    const ok = t.status === "ready" && !this.r.lost;
+    t.status = "evicted";
+    if (!ok) return;
+    if (key.startsWith("i:")) this.r.dropImage(t.key); else this.r.dropDepth(t.key);
   }
 
   /** ai-gen's default view (strength, focus plane, gamma / contrast, hole fill, light + rim) for sheet portraits. */
@@ -107,44 +137,73 @@ export class AigenDepthView {
   setFocus(f) { this.focus = f; this.wake(); }
   wake() { if (!this.raf) this.raf = requestAnimationFrame((t) => this.frame(t)); }
 
-  /** Resolves once this entry's picture + map are on the GPU (or failed): the entrance waits for it. */
+  /** Resolves once this look's picture + map are on the GPU (or failed): an entrance / a swap waits for it. */
   preload(e) {
     if (!e?.depth) return Promise.resolve();
     this.asset(e);
-    return this.assets.get(`${e.img}|${e.depth}`)?.promise ?? Promise.resolve();
+    return Promise.all([this.tex.peek(`i:${e.img}`)?.promise, this.tex.peek(`d:${e.depth}`)?.promise]).then(() => {});
   }
 
   /** Is this look's picture + map on the GPU? */
-  has(e) { return !!e?.depth && this.assets.get(`${e.img}|${e.depth}`)?.status === "ready"; }
+  has(e) { return !!e?.depth && this.tex.peek(`i:${e.img}`)?.status === "ready" && this.tex.peek(`d:${e.depth}`)?.status === "ready"; }
 
+  /** {imgKey, depKey, w, h} when both textures of the look are on the GPU (marked as just used); else null, and
+   *  whatever is missing starts loading. */
   asset(e) {
-    const key = `${e.img}|${e.depth}`;
-    let a = this.assets.get(key);
-    if (a) return a.status === "ready" ? a : null;
-    const id = ++this.seq;
-    a = { status: "loading", imgKey: `mi${id}`, depKey: `md${id}` };
-    this.assets.set(key, a);
-    const { L, PC } = this.lib;
-    a.promise = (async () => {
-      const side = PC.portraitTextureSide(0, 0, this.r.maxTextureSize);
-      const [p, d] = await Promise.all([
-        L.loadPortrait(e.img, { maxSide: side, colorManaged: true }),
-        L.loadDepthConditioned({ path: e.depth, sidecar: false }, { maxSide: 1024, condition: { dilatePx: this.view.dilate, normalBlurPx: 0, normals: "guided" }, half: true })
-      ]);
-      this.r.setImage(p.bitmap, a.imgKey);
-      this.r.setDepth(a.depKey, { half: d.cond.half, rgba: d.cond.rgba, w: d.cond.w, h: d.cond.h });
-      p.bitmap?.close?.();
-      Object.assign(a, { status: "ready", w: p.w, h: p.h });
-      this.ready.add(`d:${e.depth}|${e.img}`);
+    const i = this.#texture(`i:${e.img}`, e.img), d = this.#texture(`d:${e.depth}`, e.depth);
+    return i && d ? { imgKey: i.key, depKey: d.key, w: i.w, h: i.h } : null;
+  }
+
+  #texture(key, path) {
+    const have = this.tex.get(key);
+    if (have) return have.status === "ready" ? have : null; // loading, or failed (no retry loop every frame)
+    const t = { status: "loading", key: `m${key[0]}${++this.seq}`, w: 0, h: 0, promise: null };
+    this.tex.set(key, t, 0);
+    const { L, PC } = this.lib, r = this.r;
+    const stale = () => this.tex.peek(key) !== t || r !== this.r || r.lost; // evicted / context lost meanwhile
+    t.promise = (async () => {
+      if (key.startsWith("i:")) {
+        const p = await L.loadPortrait(urlFor(path), { maxSide: PC.portraitTextureSide(0, 0, r.maxTextureSize), colorManaged: true });
+        if (stale()) { p.bitmap?.close?.(); return; }
+        r.setImage(p.bitmap, t.key);
+        t.w = p.w; t.h = p.h; p.bitmap?.close?.();
+        this.tex.resize(key, rgba8MipBytes(t.w, t.h));
+      } else {
+        const d = await L.loadDepthConditioned({ path: urlFor(path), sidecar: false }, { maxSide: 1024, condition: { dilatePx: this.view.dilate, normalBlurPx: 0, normals: "guided" }, half: true });
+        if (stale()) return;
+        r.setDepth(t.key, { half: d.cond.half, rgba: d.cond.rgba, w: d.cond.w, h: d.cond.h });
+        t.w = d.cond.w; t.h = d.cond.h;
+        this.tex.resize(key, rgba16fBytes(t.w, t.h));
+      }
+      t.status = "ready";
+      this.trim();
       this.wake();
-    })().catch((err) => { a.status = "error"; console.warn("moinens-talking-heads | ai-gen parallax asset", e.img, err); });
+    })().catch((err) => { if (t.status === "loading") t.status = "error"; console.warn("moinens-talking-heads | ai-gen parallax asset", path, err); });
     return null;
+  }
+
+  /** Texture keys the busts need now: never evicted. */
+  #inUse() {
+    const s = new Set();
+    for (const [, n] of this.getNodes()) for (const l of looksInUse(n)) if (l.depth) { s.add(`i:${l.img}`); s.add(`d:${l.depth}`); }
+    return s;
+  }
+
+  /** Evict the coldest textures beyond the budget (after a load lands and after a swap commits). */
+  trim() { const keep = this.#inUse(); return this.tex.trim((k) => keep.has(k)); }
+
+  /** Dev / measurement: counted GPU bytes of the cached textures, and what the renderer really holds. */
+  memory() {
+    const keys = this.tex.keys();
+    return { MB: +(this.tex.bytes / MB).toFixed(1), budgetMB: this.tex.budget / MB, textures: keys.length,
+      images: keys.filter((k) => k.startsWith("i:")).length, maps: keys.filter((k) => k.startsWith("d:")).length,
+      gpuImages: this.r.images.size, gpuMaps: this.r.depths.size };
   }
 
   frame(t) {
     this.raf = 0;
     if (document.hidden || this.r.lost) return;
-    const nodes = [...this.getNodes().entries()].filter(([, n]) => (n.look ?? n.entry)?.depth && n.el.isConnected);
+    const nodes = [...this.getNodes().entries()].filter(([, n]) => n.el.isConnected && glLayers(n).length);
     if (!nodes.length) { this.#clear(); return; }
     this.raf = requestAnimationFrame((tt) => this.frame(tt));
     // every display frame: a cap below the refresh rate (60 on a 144-165 Hz screen) gives an uneven 2-3 frame cadence
@@ -185,14 +244,11 @@ export class AigenDepthView {
     const kB = 1 - Math.exp(-dt / 0.18); // the dim follows the CSS focus step (~600 ms glide)
     for (const [id, n] of nodes) {
       const e = n.entry;
-      if (n.xf?.mode === "dom") { n.el.classList.remove("depth-live"); continue; } // a flat crossfade owns this bust
-      const a = this.asset(n.look ?? e);
-      n.el.classList.toggle("depth-live", !!a);
-      if (!a) continue;
-      // the layers to draw: the shown look, and during a depth crossfade the new one over it
-      const layers = [[a, 1]];
-      const b = n.xf?.mode === "gl" ? this.asset(n.xf.to) : null;
-      if (b) { const w = xfWeights(n.xf.progress()); layers[0][1] = w.prev; layers.push([b, w.next]); }
+      // the layers to draw, bottom first: the shown look; in a depth crossfade the new one over it; in a mixed one only
+      // the side that has depth. During any crossfade stage.mjs owns depth-live.
+      const layers = glLayers(n).map(([look, w]) => [this.asset(look), w]);
+      if (!n.xf) n.el.classList.toggle("depth-live", !!layers[0][0]);
+      if (!layers.some(([L]) => L)) continue;
       const r = n.img.getBoundingClientRect();
       // exact (sub-pixel) box now, and the whole-pixel layout box pass 1 renders at (its size does not breathe)
       const x = (r.left - sr.left) * k, y = (r.top - sr.top) * k, w = r.width * k, h = r.height * k;
@@ -217,7 +273,7 @@ export class AigenDepthView {
       n.bright = n.bright === undefined ? bT : n.bright + (bT - n.bright) * kB;
       const opacity = Number(getComputedStyle(n.el).opacity) || 0;
       for (const [L, weight] of layers) {
-        if (weight <= 0.001) continue;
+        if (!L || weight <= 0.001) continue;
         const tw = L.w, th = L.h;
         // pass 1: ai-gen's renderer into the offscreen framebuffer, at the bust's stage position
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);

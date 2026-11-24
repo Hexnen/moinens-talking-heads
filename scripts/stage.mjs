@@ -19,10 +19,15 @@
 // - Combat: thumbnails ("thumbs"), "full" or "hidden" (stage.combatView).
 // - Expressions (phase 1a): a new img / depth on a bust that stands = an expression swap. The old picture stays until
 //   the new one is decoded (and on the GPU for depth), then both crossfade in the same box (scripts/expr/swap.mjs):
-//   in WebGL when both have depth (the <img> is hidden there and swapped silently), else as two <img> layers.
+//   in WebGL when both have depth (the <img> is hidden there and swapped silently), as two <img> layers when neither
+//   has, and mixed (phase 1b: the GL canvas draws the side with depth, an <img> the flat side) when only one has.
+//   A page that is not painted (background tab) finishes a fade at once: its timeline stops (onVisibility, watchXf).
+// - Preloading (phase 1b, expr/preload.mjs): the bytes of every expression of the busts on stage are fetched in the
+//   background on every client; every loader of a look reads them through urlFor (Foundry sends no-store).
 // - reduced motion (prefers-reduced-motion or the client setting): cuts only (no FLIP, rise, breath, speech; the drag still follows the pointer).
 import { MODULE_ID, edgeFade, reducedMotion } from "./constants.mjs";
-import { XF_MS, xfWeights, lookOf, sameLook, planSwap } from "./expr/swap.mjs";
+import { XF_MS, xfWeights, xfMode, xfHold, lookOf, sameLook, planSwap, looksInUse } from "./expr/swap.mjs";
+import { urlFor, preload, setInUse } from "./expr/preload.mjs";
 import { canChangeExpression } from "./expr/expressions.mjs";
 import { DepthView } from "./depth-view.mjs";
 import { AigenDepthView } from "./depth-aigen.mjs";
@@ -198,7 +203,7 @@ function probe(src) {
   if (!probing.has(src)) probing.set(src, (async () => {
     headTop.set(src, 0);
     try {
-      const im = new Image(); im.crossOrigin = "anonymous"; im.src = src; await im.decode();
+      const im = new Image(); im.crossOrigin = "anonymous"; im.src = urlFor(src); await im.decode();
       aspect.set(src, im.naturalWidth / im.naturalHeight);
       const h = 128, w = Math.max(1, Math.round(128 * im.naturalWidth / im.naturalHeight));
       const c = new OffscreenCanvas(w, h); const g = c.getContext("2d", { willReadFrequently: true });
@@ -349,8 +354,9 @@ function revive(n) {
 function apply(n, e) {
   n.entry = e;
   if (n.look && !n.waiting) swapLook(n, lookOf(e)); // on screen: an expression swap (crossfade)
-  else if (n.img.getAttribute("src") !== e.img) {
-    n.img.src = e.img;
+  else if (n.img.dataset.src !== e.img) {
+    n.img.dataset.src = e.img; // the path (src may be a preloaded blob URL)
+    n.img.src = urlFor(e.img);
     const ready = [probe(e.img)];
     if (depth && e.depth && n.waiting) ready.push(Promise.race([depth.preload(e), new Promise((r) => setTimeout(r, 2500))]));
     Promise.all(ready).then(() => {
@@ -384,10 +390,17 @@ function syncDepthClass(n) {
 
 /* ---------------- expression swap (phase 1a) ---------------- */
 /** Opacity keyframes of one crossfade layer, sampled from the shared weights (same curve as the depth shaders). */
-function xfFrames(which) {
+function xfFrames(which, hold) {
   const f = [];
-  for (let i = 0; i <= 12; i++) f.push({ offset: i / 12, opacity: xfWeights(i / 12)[which] });
+  for (let i = 0; i <= 20; i++) f.push({ offset: i / 20, opacity: xfWeights(i / 20, hold)[which] });
   return f;
+}
+
+/** A tab in the background: its animation clock stands still until it is shown again, so a crossfade would hang
+ *  half-way (and the GL canvas does not draw there). Finish every running one at once: nobody is watching. */
+function onVisibility() {
+  if (!document.hidden) return;
+  for (const n of nodes.values()) if (n.xf) endXf(n, true);
 }
 
 /** Ask a standing bust to show `want` ({img, depth}): load, then crossfade (or cut with reduced motion). */
@@ -404,7 +417,8 @@ async function swapLook(n, want) {
   const t0 = performance.now();
   const im = document.createElement("img");
   im.className = "mth-img mth-img-next"; im.alt = ""; im.draggable = false;
-  im.src = want.img;
+  im.dataset.src = want.img;
+  im.src = urlFor(want.img);
   const gl = !!(depth && want.depth);
   // the old picture stays (no time limit) until the new one is decoded and, for depth, on the GPU
   await Promise.all([probe(want.img), im.decode().catch(() => {}), gl ? depth.preload(want) : null]);
@@ -412,33 +426,63 @@ async function swapLook(n, want) {
   n.pending = null;
   const a0 = aspect.get(n.look.img), a1 = aspect.get(want.img);
   if (a0 && a1 && Math.abs(a1 / a0 - 1) > 0.005) console.warn(`${MODULE_ID} | expression ${want.img} has another aspect than ${n.look.img}: the bust is re-framed`);
-  const glMode = gl && !!n.look.depth && !!depth.has?.(n.look) && !!depth.has?.(want);
   notifyLook(n, want, "ready", t0);
-  if (reduced()) { commitLook(n, want, im, t0); return; }
-  const xf = n.xf = { mode: glMode ? "gl" : "dom", to: want, im, tok, start: t0 };
-  if (glMode) {
-    // depth: only the GL canvas fades (both layers with the same motion); the hidden <img> is swapped at the end.
-    // The clock is a target-less Web Animation, so the GL fade keeps the page's animation rate (DevTools / recorder
-    // slow motion) exactly like the DOM fade does.
+  if (reduced() || document.hidden) { commitLook(n, want, im, t0); return; } // a cut (see onVisibility)
+  const mode = xfMode(n.look, want, (l) => !!depth?.has?.(l));
+  const hold = xfHold(mode, n.look);
+  const xf = n.xf = { mode, hold, to: want, im, tok, start: t0, anims: [] };
+  if (mode !== "dom") {
+    // GL draws both layers ("gl") or the side with depth ("mix"), with the bust's motion. The clock is a target-less
+    // Web Animation, so the GL fade keeps the page's animation rate (DevTools / recorder slow motion) like the DOM.
     xf.clock = new Animation(new KeyframeEffect(null, null, { duration: XF_MS }), document.timeline);
     xf.progress = () => (Number(xf.clock.currentTime) || 0) / XF_MS;
     xf.clock.onfinish = () => { if (n.xf === xf) endXf(n, true); };
     xf.clock.play();
-  } else {
+  }
+  if (mode === "dom") {
     n.el.classList.remove("depth-live"); // a flat crossfade: the depth canvas leaves this bust alone meanwhile
     n.img.after(im);
-    xf.anims = [im.animate(xfFrames("next"), { duration: XF_MS, fill: "both" }), n.img.animate(xfFrames("prev"), { duration: XF_MS, fill: "both" })];
+    xf.anims = [im.animate(xfFrames("next", hold), { duration: XF_MS, fill: "both" }), n.img.animate(xfFrames("prev", hold), { duration: XF_MS, fill: "both" })];
     xf.anims[0].onfinish = () => { if (n.xf === xf) endXf(n, true); };
+  } else if (mode === "mix" && n.look.depth) {
+    // depth -> flat: the old look stays in GL (on top, the canvas lies over the row) and fades away from over the new
+    // flat <img>, which is full under it early (hold .3); the old <img> stays hidden by depth-live. WAAPI's opacity
+    // overrides the depth-live rule for the new layer.
+    n.el.classList.add("depth-live");
+    n.img.after(im);
+    xf.anims = [im.animate(xfFrames("next", hold), { duration: XF_MS, fill: "both" })];
+  } else if (mode === "mix") {
+    // flat -> depth: the new look fades in in GL over the old flat <img>, which holds, then fades (hold .7); the new
+    // <img> only replaces the old one at the end (hidden by depth-live from then on)
+    n.el.classList.remove("depth-live");
+    xf.anims = [n.img.animate(xfFrames("prev", hold), { duration: XF_MS, fill: "both" })];
   }
+  watchXf(n, xf);
   depth?.wake();
+}
+
+/** A page that is not painted (a background tab, an occluded embedded view) stops the document timeline, and with it
+ *  the fade, without always saying so (seen in the desktop app's browser pane: visibilityState stays "visible" while
+ *  the timeline stands still). Timers still run there (throttled): if the timeline has not moved since the last check,
+ *  finish the fade (nobody sees it). A slowed timeline (DevTools / recorder slow motion) moves, so it keeps fading. */
+function watchXf(n, xf) {
+  let last = document.timeline.currentTime;
+  const check = () => {
+    if (n.xf !== xf) return;
+    const now = document.timeline.currentTime;
+    if (now === last) { endXf(n, true); return; }
+    last = now;
+    xf.watch = setTimeout(check, XF_MS + 200);
+  };
+  xf.watch = setTimeout(check, XF_MS + 200);
 }
 
 /** End the running crossfade: forward = the new look is now the bust's picture; else drop the new layer. */
 function endXf(n, forward) {
   const x = n.xf; if (!x) return;
-  n.xf = null; x.clock?.cancel();
+  n.xf = null; x.clock?.cancel(); clearTimeout(x.watch);
   if (forward) commitLook(n, x.to, x.im, x.start);
-  else { x.im.remove(); }
+  else { x.im.remove(); if (depth?.has?.(n.look)) n.el.classList.add("depth-live"); } // back to the shown look, as drawn
   x.anims?.forEach((a) => a.cancel());
   depth?.wake();
 }
@@ -455,7 +499,11 @@ function commitLook(n, want, im, t0) {
   n.frame = fullFrames.has(want.img);
   n.el.classList.toggle("is-frame", n.frame);
   syncDepthClass(n);
+  // a look whose textures are on the GPU is drawn by the canvas from this frame on: hide its <img> now, not one GL
+  // frame later (else a flat -> depth swap shows the flat new picture for a frame under the parallax one)
+  if (depth?.has?.(want)) n.el.classList.add("depth-live");
   if (relayout) layout({ first: snapshot() });
+  depth?.trim?.(); // the old look is no longer in use: beyond the budget its textures may go now
   notifyLook(n, want, "done", t0);
 }
 
@@ -789,10 +837,7 @@ function syncHud() {
   hud.classList.toggle("is-on", !!n);
   if (!n) return;
   const api = game.modules.get(MODULE_ID)?.api;
-  const sr = root.getBoundingClientRect();
   hud.dataset.entry = menu.id;
-  hud.style.left = `${menu.x - sr.left}px`;
-  hud.style.top = `${Math.max(0, menu.y - sr.top - 8)}px`; // just above the right-click point
   hud.querySelector('[data-action="pin"]')?.classList.toggle("active", api?.getState().pin === menu.id);
   const sa = hud.querySelector('[data-action="speakAs"]');
   if (sa) { sa.hidden = !api?.voice?.speakAs; sa.classList.toggle("active", api?.voice?.speakingAs?.() === menu.id); }
@@ -801,6 +846,63 @@ function syncHud() {
   eb.hidden = !canChangeExpression(n.entry); // the GM always; nothing to switch without a base actor
   eb.classList.toggle("active", !!menu.expr);
   syncExprStrip(n, !!menu.expr && !eb.hidden);
+  placeHud();
+}
+
+/* The bar (and its expression list) never covers the bust it acts on (user 2026-11-24: the GM must SEE each swap while
+ * picking several in a row): it stands BESIDE the bust's opaque pixels, on the side of the click, else the other side,
+ * else above it (combat thumbnails: room above the small row), as a narrow column on a side. It follows the bust while
+ * open (focus step, FLIP glides, a re-layout after a swap). Over a NEIGHBOUR is fine: those are not being changed. */
+const opaqueBoxes = new Map(); // img src -> {x0, x1, y0, y1} fractions of the image box with alpha > 64
+function opaqueBox(src) {
+  if (opaqueBoxes.has(src)) return opaqueBoxes.get(src);
+  const m = alphaMap.get(src); if (!m) return { x0: 0, x1: 1, y0: 0, y1: 1 };
+  let x0 = m.w, x1 = -1, y0 = m.h, y1 = -1;
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) if (m.a[y * m.w + x] > 64) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const b = x1 < 0 ? { x0: 0, x1: 1, y0: 0, y1: 1 } : { x0: x0 / m.w, x1: (x1 + 1) / m.w, y0: y0 / m.h, y1: (y1 + 1) / m.h };
+  opaqueBoxes.set(src, b);
+  return b;
+}
+
+/** Where the bust's opaque pixels are on screen (viewport px), edge softening included. */
+function bustRect(n) {
+  const r = n.img.getBoundingClientRect(), b = opaqueBox(n.look?.img ?? n.entry.img);
+  const [u0, u1] = n.entry.flip ? [1 - b.x1, 1 - b.x0] : [b.x0, b.x1];
+  return { left: r.left + u0 * r.width, right: r.left + u1 * r.width, top: r.top + b.y0 * r.height, bottom: r.top + b.y1 * r.height };
+}
+
+const HUD_GAP = 10;
+/** Pure placement: bust rect `b`, hud size {w, h} for a side column and {wt, ht} for the row above, bounds `s`
+ *  (all viewport px), click point (cx, cy). Returns {x, y, side: "right" | "left" | "above"} (top-left corner). */
+export function hudPlace(b, { w, h, wt, ht }, s, cx, cy) {
+  const y = Math.min(Math.max(s.top + 4, cy - 24), s.bottom - h - 4);
+  const right = { x: b.right + HUD_GAP, y, side: "right", ok: b.right + HUD_GAP + w <= s.right - 4 };
+  const left = { x: b.left - HUD_GAP - w, y, side: "left", ok: b.left - HUD_GAP - w >= s.left + 4 };
+  const near = cx >= (b.left + b.right) / 2 ? [right, left] : [left, right];
+  const pick = near.find((p) => p.ok);
+  if (pick) return pick;
+  const ax = Math.min(Math.max(s.left + 4, (b.left + b.right) / 2 - wt / 2), s.right - wt - 4);
+  return { x: ax, y: Math.max(s.top + 4, b.top - HUD_GAP - ht), side: "above" };
+}
+
+let hudFollow = 0;
+function placeHud() {
+  const n = !drag && menu && nodes.get(menu.id);
+  if (!n || !hud.classList.contains("is-on")) { clearTimeout(hudFollow); hudFollow = 0; return; }
+  const sr = root.getBoundingClientRect();
+  // measure both layouts (a column beside, a row above), then keep the one that fits
+  hud.style.translate = "none";
+  hud.classList.add("is-side"); const w = hud.offsetWidth, h = hud.offsetHeight;
+  hud.classList.remove("is-side"); const wt = hud.offsetWidth, ht = hud.offsetHeight;
+  // above the bottom UI the thumbnails are lifted over (macro bar, tactics dock): the row's bottom padding
+  const s = { left: Math.max(0, sr.left), right: Math.min(window.innerWidth, sr.right), top: 0,
+    bottom: Math.min(window.innerHeight, sr.bottom - (parseFloat(row.style.paddingBottom) || 0)) };
+  const p = hudPlace(bustRect(n), { w, h, wt, ht }, s, menu.x, menu.y);
+  hud.classList.toggle("is-side", p.side !== "above");
+  hud.dataset.side = p.side;
+  hud.style.left = `${Math.round(p.x - sr.left)}px`;
+  hud.style.top = `${Math.round(p.y - sr.top)}px`;
+  clearTimeout(hudFollow); hudFollow = setTimeout(placeHud, 150); // follow the bust while open
 }
 
 /** The expression strip under the bar: one button per expression of the bust's set, the shown one lit. */
@@ -823,6 +925,7 @@ function syncExprStrip(n, open) {
       return b;
     }));
     if (!list.length) strip.hidden = true;
+    placeHud(); // its size changed
   }).catch((err) => { console.warn(`${MODULE_ID} | expressions`, err); strip.hidden = true; });
 }
 
@@ -870,7 +973,7 @@ export function render() {
     if (n?.exiting) revive(n);
     if (!n) {
       n = build(e); nodes.set(id, n);
-      n.waiting = !aspect.has(e.img) || !!(depth && e.depth && !depth.ready.has(`d:${e.depth}|${e.img}`));
+      n.waiting = !aspect.has(e.img) || !!(depth && e.depth && !depth.has(e));
       n.el.classList.toggle("is-waiting", n.waiting);
       row.append(n.el); apply(n, e);
       if (!n.waiting) n.enterDelay = Math.min(420, STAGGER_MS * arriving++);
@@ -892,11 +995,56 @@ export function render() {
   for (const n of nodes.values()) if (n.enterDelay !== undefined) { enter(n, n.enterDelay); delete n.enterDelay; }
   queueMeasure(); // thumbs lift may change with the view
   syncChrome();
+  schedulePreload();
 }
 
+/* ---------------- preloading (phase 1b) ---------------- */
+const PRELOAD_DELAY_MS = 1500; // after the stage settles: entrances and their textures go first
+let preloadTimer = 0, preloadWaits = 0;
+function schedulePreload() {
+  clearTimeout(preloadTimer);
+  preloadTimer = setTimeout(runPreload, PRELOAD_DELAY_MS);
+}
+
+/** Wish list: every expression of every bust on stage (the focus first, then stage order; the shown ones last),
+ *  pictures and, when a depth canvas draws, their maps. */
+async function runPreload() {
+  const api = game.modules.get(MODULE_ID)?.api;
+  if (!api?.listExpressions) return;
+  // what is on screen loads first: wait while a bust still waits to enter or draws its look flat for want of textures
+  const busy = [...nodes.values()].some((n) => !n.exiting && (n.waiting || n.pending || (depth && n.look?.depth && !depth.has(n.look))));
+  if (busy && ++preloadWaits <= 10) { schedulePreload(); return; } // (a map that failed to load must not block it forever)
+  preloadWaits = 0;
+  const list = [...nodes.entries()].filter(([, n]) => !n.exiting).sort(([, a], [, b]) => (b.focus - a.focus) || (a.order - b.order));
+  const want = [], shown = [];
+  for (const [id, n] of list) {
+    let xs = [];
+    try { xs = await api.listExpressions(id); } catch { continue; } // left the stage meanwhile / no actor
+    for (const x of xs) {
+      const to = sameLook(lookOf(x), n.look) ? shown : want;
+      to.push(x.img);
+      if (depth && x.depth) to.push(x.depth);
+    }
+  }
+  preload([...want, ...shown]);
+}
+
+/** Paths the preload cache must never evict (a blob URL an <img> shows, a file a swap is loading). */
+function pathsInUse() {
+  const out = [];
+  for (const n of nodes.values()) for (const l of looksInUse(n)) { out.push(l.img); if (l.depth) out.push(l.depth); }
+  return out;
+}
+
+/** Dev / measurement (dev scripts import this module by URL: the same instance as the running stage). useDepth swaps
+ *  the depth view (e.g. the built-in DepthView on a client that has ai-gen, to test the fallback live). */
+export function stageDebug() { return { depth, nodes, render, useDepth: (v) => { depth = v; render(); } }; }
+
 export function registerStage() {
+  setInUse(pathsInUse);
   Hooks.once("ready", () => {
     render();
+    document.addEventListener("visibilitychange", onVisibility);
     for (const h of [`${HOOK}.stageChanged`, `${HOOK}.speaker`, `${HOOK}.hideLocal`, "combatStart", "deleteCombat", "updateCombat", `${HOOK}.voiceStatus`]) Hooks.on(h, () => render());
     Hooks.on(`${HOOK}.speaker`, onSpeaker);
     Hooks.on(`${HOOK}.voice`, onVoice);
