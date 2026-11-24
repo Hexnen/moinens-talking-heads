@@ -4,6 +4,7 @@ import { MODULE_ID, STAGE_SETTING, COMBAT_VIEWS } from "./constants.mjs";
 import { normalizeState, findSame } from "./state.mjs";
 import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.mjs";
 import { registerWriter, stageOp, readStage, stageWriter } from "./writer.mjs";
+import { registerStage } from "./stage.mjs";
 
 const HOOK = "moinensTalkingHeads";
 const focus = { chat: new ChatFocus(), voice: null, timer: null, last: undefined };
@@ -133,6 +134,7 @@ Hooks.once("init", () => {
   registerWriter();
   focus.chat.decayMs = (game.settings.get(MODULE_ID, "focusDecay") ?? 20) * 1000;
   game.modules.get(MODULE_ID).api = buildApi();
+  registerStage();
 });
 
 Hooks.once("ready", () => {

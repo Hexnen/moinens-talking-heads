@@ -1,0 +1,81 @@
+// Record what a PLAYER sees: headless Chrome joins a lane as a user and screencasts the page for N seconds.
+// Usage: node dev/record-player.mjs --url http://127.0.0.13:30001 --user <userId> --seconds 30 --out <dir> [--size 1600x900]
+// Writes <out>/frames/*.jpg + frames.txt (ffmpeg concat with real durations) and <out>/ready.flag once recording runs.
+// Encode: ffmpeg -f concat -safe 0 -i frames.txt -vf fps=30 -c:v libvpx-vp9 -crf 32 -b:v 0 out.webm
+import { spawn } from "node:child_process";
+import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
+const URL0 = arg("url", "http://127.0.0.13:30001");
+const USER = arg("user");
+const SECONDS = Number(arg("seconds", 30));
+const OUT = arg("out");
+const [W, H] = arg("size", "1600x900").split("x").map(Number);
+const PORT = 9300 + Math.floor(Math.random() * 400);
+const CHROME = process.env.PVFX_CHROME ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
+if (!USER || !OUT) { console.error("need --user and --out"); process.exit(2); }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const profile = join(tmpdir(), `mth-rec-${PORT}`);
+const chrome = spawn(CHROME, [`--headless=new`, `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, `--window-size=${W},${H}`,
+  "--hide-scrollbars", "--mute-audio", "--no-first-run", "--no-default-browser-check", "--ignore-gpu-blocklist", "--enable-gpu-rasterization", "about:blank"], { stdio: "ignore" });
+
+let ws, nextId = 1; const pending = new Map(); const listeners = [];
+const send = (method, params = {}) => new Promise((res, rej) => { const id = nextId++; pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params })); });
+const evaluate = async (expr) => { const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 400)); return r.result.value; };
+
+try {
+  let target;
+  for (let i = 0; i < 40 && !target; i++) { await sleep(250); try { target = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((t) => t.type === "page"); } catch {} }
+  if (!target) throw new Error("chrome did not start");
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); } else for (const l of listeners) l(m); };
+  await send("Page.enable"); await send("Runtime.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+  await send("Page.navigate", { url: `${URL0}/join` }); await sleep(2500);
+  const joined = await evaluate(`fetch('/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'join',userid:${JSON.stringify(USER)},password:''})}).then(r=>r.json()).then(j=>j.status)`);
+  if (joined !== "success") throw new Error(`join: ${joined}`);
+  await send("Page.navigate", { url: `${URL0}/game` });
+  let ready = false;
+  for (let i = 0; i < 90 && !ready; i++) { await sleep(1000); try { ready = await evaluate("!!(window.game?.ready && window.canvas?.ready)"); } catch {} }
+  if (!ready) throw new Error("game not ready");
+  await sleep(2500);
+  // a clean player screen: close every window (a player without a character gets the user config popup) and toasts
+  await evaluate(`(async () => {
+    for (const a of [...foundry.applications.instances.values()]) { try { if (a.rendered && a.options?.window) await a.close(); } catch {} }
+    for (const a of Object.values(ui.windows ?? {})) { try { await a.close(); } catch {} }
+    for (const el of document.querySelectorAll('body *')) {
+      if (el.childElementCount < 8 && /end-of-session review/i.test(el.textContent ?? '')) {
+        let p = el; while (p.parentElement && getComputedStyle(p).position !== 'fixed' && getComputedStyle(p).position !== 'absolute') p = p.parentElement;
+        p.style.display = 'none';
+      }
+    }
+    return true; })()`);
+  await sleep(800);
+  const dir = join(OUT, "frames"); rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
+  const frames = [];
+  listeners.push((m) => {
+    if (m.method !== "Page.screencastFrame") return;
+    const { data, metadata, sessionId } = m.params;
+    const f = `f${String(frames.length).padStart(5, "0")}.jpg`;
+    writeFileSync(join(dir, f), Buffer.from(data, "base64"));
+    frames.push({ f, t: metadata.timestamp });
+    send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+  });
+  await send("Page.startScreencast", { format: "jpeg", quality: 88, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
+  const t0 = Date.now() / 1000;
+  writeFileSync(join(OUT, "ready.flag"), String(Date.now()));
+  console.log(`recording ${SECONDS}s as ${USER}`);
+  await sleep(SECONDS * 1000);
+  await send("Page.stopScreencast");
+  const end = Date.now() / 1000;
+  const lines = [];
+  frames.forEach((fr, i) => { const next = frames[i + 1]?.t ?? end; lines.push(`file 'frames/${fr.f}'`, `duration ${Math.max(0.001, next - fr.t).toFixed(4)}`); });
+  if (frames.length) lines.push(`file 'frames/${frames.at(-1).f}'`);
+  writeFileSync(join(OUT, "frames.txt"), lines.join("\n") + "\n");
+  console.log(`frames ${frames.length} over ${(end - t0).toFixed(1)}s`);
+} catch (e) { console.error("FAILED", e.message); process.exitCode = 1; }
+finally { try { ws?.close(); } catch {} chrome.kill(); }
