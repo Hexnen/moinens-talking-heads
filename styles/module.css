@@ -59,6 +59,8 @@
   mask-composite: intersect;
 }
 #mth-stage .mth-head.is-flipped .mth-img { scale: -1 1; }
+/* expression crossfade (stage.mjs swapLook): the incoming picture lies exactly over the shown one, same box */
+#mth-stage .mth-img.mth-img-next { position: absolute; inset: 0; }
 /* depth prototype: the WebGL canvas draws this portrait; keep the <img> for layout only */
 #mth-stage .mth-head.depth-live .mth-img { opacity: 0; }
 #mth-stage canvas.mth-depth {
@@ -135,6 +137,11 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 #mth-stage .mth-hud button:hover { background: rgb(255 255 255 / 0.14); }
 #mth-stage .mth-hud button.active { background: rgb(255 196 0 / 0.25); color: #ffd35a; }
 #mth-stage .mth-hud button[hidden] { display: none; }
+/* expression strip: one row of labelled buttons under the bar (wraps when the set is long) */
+#mth-stage .mth-hud { flex-wrap: wrap; justify-content: center; max-width: 360px; }
+#mth-stage .mth-hud .mth-expr { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 2px; justify-content: center; padding-top: 3px; border-top: 1px solid rgb(255 255 255 / 0.12); }
+#mth-stage .mth-hud .mth-expr[hidden] { display: none; }
+#mth-stage .mth-hud .mth-expr button { width: auto; padding: 0 8px; font-size: 12px; white-space: nowrap; }
 
 /* token HUD button */
 #token-hud .mth-hud-btn.active { color: #ffd35a; }

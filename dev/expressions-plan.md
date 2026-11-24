@@ -292,6 +292,33 @@ Teraz robimy tylko jedno: zestaw nazywa się `sets.base`, więc kolejne pozy to 
 7. Ograniczony ruch: 0 klatek pośrednich (obie warstwy naraz) w nagraniu.
 8. Wynik testu widoczności flag zapisany w planie.
 
+#### Faza 1a: stan (2026-11-24, zrobione, bez commitu)
+**Zmiany względem planu wg §14:** mina = cały obraz w rozmiarze portretu, z własnym cutoutem i **własną mapą głębi** (`items[key] = {label, img, depth, origin, at}`; bez `anchor`, `face`, łaty; `depth: ""` = mina płaska, bez dziedziczenia mapy). 9 min (`EMOTIONS`). Gracz zmienia minę swojej postaci przy ustawieniu świata `playerExpressions` (domyślnie wyłączone). Brak min z czatu. **Mina przeżywa zejście ze sceny** (wymóg zlecenia, zmienia §3.3 „wejście = mina domyślna”): pamięć slotu (`state.slots[k].emotion`) trzyma klucz, `entryFor` przy ponownym `show` rozwiązuje go znowu na pliki (po regeneracji wraca z nowymi plikami; usunięta mina → domyślna). Przenikanie GL (planowane na 1b) jest już w 1a, bo zlecenie wymaga przenikania w obu ścieżkach.
+
+**Zbudowane:**
+- `scripts/expr/art.mjs` (czyste): `normalizeArt` (v1 → v2 leniwie), `resolveExpression`, `listExpressions`, `expressionPatch`, `expressionDenied`, `makeThrottle` (1 zmiana/s na gracza, seria kończy się na ostatniej prośbie).
+- `scripts/expr/expressions.mjs`: `api.setExpression(target, key)`, `api.listExpressions(target)` (`setEmotion` = alias), kwerenda `moinens-talking-heads.expr` (gracz wysyła tylko `{id, key}`; pisarz sprawdza ustawienie, właściciela aktora bazowego i aktora tokena, sam rozwiązuje ścieżki), ustawienie świata `playerExpressions`.
+- `scripts/expr/swap.mjs` (czyste): wagi przenikania wspólne dla DOM i obu rendererów GL; nowa warstwa dochodzi do pełnej w 70% czasu (300 ms) nad starą, stara gaśnie dopiero potem (suma alf nigdy nie spada: test), `planSwap` (nowsza prośba wygrywa, powrót do pokazanej = zdjęcie warstwy).
+- reducer: `show` stojącego wpisu nie nadpisuje `img/depth/emotion` (chyba że w `op.explicit`); `rememberSlots` zapamiętuje `emotion`.
+- `stage.mjs`: `n.look` = to, co popiersie RYSUJE; stary obraz stoi do zdekodowania nowego (i wgrania na GPU); przenikanie GL albo dwie warstwy `<img>`; zegar przenikania GL to Web Animation (szanuje spowolnienie); ograniczony ruch = cięcie; tabliczka nie skacze (< 1% wysokości). Pasek PPM: przycisk „Mina” z listą min (GM; gracz tylko na swoim popiersiu przy włączonym ustawieniu). Galeria miniatur i klawisze 1–9 zostają w 1b.
+- `depth-aigen.mjs` i `depth-view.mjs`: rysują `n.look`, w przenikaniu oba zasoby w tym samym pudełku z tym samym ruchem; `has(look)`.
+- Hook pomiarowy `moinensTalkingHeads.look` `{id, img, depth, phase: ready|done, ms, at}`.
+- Fikstury TESTOWE: `dev/make-expr-fixture.py` (Python/PIL, deterministycznie, bez sieci): z 3 cutoutów demo po 9 min 941×1672 (przesunięcie głowy, kolorowy znacznik na czole, pas „TEST FIXTURE: <klucz>”) + własna mapa (ta sama deformacja) + `art.json`. Wynik w `dev/fixtures/` (w `.gitignore`; odtwarza się skryptem). Na pasie 1 (świat testowy) flagi v2 fikstur mają aktorzy Rudy z mackami, Szara Wampirzyca, Kurierka; Białowłosa zostaje na v1 (test migracji).
+- `dev/record-player.mjs`: krok akcji `save` (pełny wynik do pliku) i `--net fast4g`.
+
+**Kryteria (pas 1, GM w panelu przeglądarki + Test Gracz 1 w nagrywarce headless, ten sam PC):**
+1. Testy Node: `test-expr-art` 11/11, `test-expr-swap` 6/6, `test-state` 17/17 (3 nowe), `test-speaker` 12/12, `test-voice` 13/13. ✔
+2. 4 miny × 2 popiersia (GL): u gracza nowa mina zaczyna się rysować (ready) 250–271 ms po zapisie u MG, przenikanie kończy się (done) w 553–583 ms (n = 8, run2; run3 podobnie, max 468/776 ms). „Fast 4G” (9/1,5 Mbit/s, 165 ms, dławienie fetch obrazów; WebSocket stanu w CDP nie jest dławiony): ready 575–743 ms, done 862–1057 ms (n = 8). ✔ (≤ 1,0 s / ≤ 2,5 s)
+3. Prostokąt `.mth-img` przed/po: maks. 0,18 px (12 zmian, 3 popiersia, oddech/kiwanie zamrożone na czas pomiaru). ✔
+4. Monitor rAF gracza (klasa `has-depth` bez `depth-live` i bez warstwy DOM = spadek do płaskiego): 0 klatek w oknach zmian min we wszystkich przebiegach; jedyne „płaskie” klatki to pierwsze 1–2 s po wejściu gracza (ładowanie startowe, sprzed min). Przegląd klatek: przenikanie GL widoczne (run4 ×0,25), bez zniknięcia i bez skoku kadru. ✔
+5. Spóźniony gracz: po wejściu `img` każdego wpisu = bieżąca mina (Rudy „laugh”), obraz na ekranie zgodny. ✔
+6. `toggleSelected` z jednym nowym tokenem: stojący token zachował „angry”, nowy dostał domyślną. ✔ Pamięć po `hide` i po `clear`: mina wraca. ✔
+7. Ograniczony ruch: 0 klatek z dwiema warstwami, ready→done 0–1 ms (cięcie). Ścieżka płaska (głębia wyłączona): 4 przenikania DOM 310–353 ms, 0 klatek płaskich/pustych. ✔
+8. Flagi u gracza: Test Gracz 1 widzi aktora bez uprawnień (`default: 0`, „Cień Wampirzycy”) i jego flagę `art` (`getFlag` ≠ null). Gracze mogą więc w przyszłości przeładowywać miny z flagi; lista `pre` niepotrzebna. ✔
+- Uprawnienia gracza (ustawienie włączone): wybór „Smile” w pasku PPM na własnym popiersiu zmienia minę u wszystkich; 5 próśb w 1 s → 2 zapisy (pierwsza od razu, ostatnia po sekundzie, pośrednie `{superseded}`); cudze popiersie → `notOwner`, także przy kwerendzie wysłanej z pominięciem API. ✔
+
+**Niezweryfikowane / do 1b:** przeładowanie min z wyprzedzeniem (serwer pasa zwraca `Cache-Control: no-store`, więc tylko zasoby GL by pomogły, a to pamięć: 1b z LRU); LRU zasobów GL (każda mina = osobny obraz + mapa na GPU, bez sprzątania); p99 klatki vs baza (pomiaru bazy nie było); prototyp `depth-view.mjs` (bez ai-gen) nie był uruchomiony na żywo, tylko `node --check`; przenikanie mieszane GL↔płaska (mina bez mapy obok miny z mapą) idzie ścieżką DOM, stara mina na ten czas płaska (nie testowane na żywo); czas u gracza przez prawdziwy zdalny host; karta w tle zatrzymuje oś czasu animacji, więc przenikanie kończy się po powrocie karty albo przy następnej zmianie.
+
 ### Faza 1b: przenikanie GL, pamięć, UI
 **Zakres:** przenikanie GL (z poprawką alfy), LRU w MB, galeria w menu popiersia, skróty, pracownia minimalna (pola `art`, wgranie pliku, „Wczytaj folder”, etykieta, domyślna, usuń z listy, „Głębia” przez ai-gen, lista nieużywanych plików), zapis flagi `_replace`, odświeżanie wpisów po `updateActor`.
 

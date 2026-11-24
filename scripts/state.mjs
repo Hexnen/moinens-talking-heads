@@ -1,7 +1,7 @@
 // Stage state: pure reducer, no Foundry. The writer (writer.mjs) is the only caller that persists the result.
 //
 // State = { v, rev, order: entryId[], entries: { [id]: Entry }, pin: entryId|null, combatView }
-// Entry = { id, actorUuid, tokenUuid, name, img, depth, emotion, flip, scale, offsetY }  (depth: map of the ORIGINAL image)
+// Entry = { id, actorUuid, tokenUuid, name, img, depth, emotion, flip, scale, offsetY }  (img + depth: the expression shown, emotion: its key)
 //
 // Every operation is ABSOLUTE ("set X to Y", never "toggle"), so replaying one twice gives the same result and two
 // queued operations never undo each other. Unknown / malformed input is dropped, never thrown on: a bad caller can
@@ -84,13 +84,17 @@ export function normalizeState(raw) {
   for (const [k, v] of slots.slice(-SLOT_MEMORY)) {
     if (!k || k.length > LIMITS.path + 2 || !isObj(v)) continue;
     s.slots[k] = { l: typeof v.l === "string" ? v.l : null, r: typeof v.r === "string" ? v.r : null };
+    const emotion = cleanText(v.emotion, LIMITS.emotion);
+    if (emotion) s.slots[k].emotion = emotion;
   }
   return s;
 }
 
 /**
  * Where a bust stood is remembered per character (user 2026-11-24: a re-shown character returns to its place).
- * Key: the token, else the actor, else the image. A slot is the pair of neighbour keys it had when taken down.
+ * Key: the token, else the actor, else the image. A slot is the pair of neighbour keys it had when taken down, plus
+ * the expression key it showed (phase 1a: an expression survives leaving the stage and coming back; the API resolves
+ * the key to files again on the next show, so a regenerated expression comes back with its new files).
  */
 const SLOT_MEMORY = 48;
 export const slotKey = (e) => (e.tokenUuid ? `t:${e.tokenUuid}` : e.actorUuid ? `a:${e.actorUuid}` : `i:${e.img}`);
@@ -102,6 +106,8 @@ function rememberSlots(s, ids) {
     const k = keys[i];
     delete s.slots[k]; // re-insert so the newest memory is last (oldest are dropped first)
     s.slots[k] = { l: keys[i - 1] ?? null, r: keys[i + 1] ?? null };
+    const emotion = s.entries[id].emotion;
+    if (emotion) s.slots[k].emotion = emotion;
   }
   const all = Object.keys(s.slots);
   for (const k of all.slice(0, Math.max(0, all.length - SLOT_MEMORY))) delete s.slots[k];
@@ -126,6 +132,9 @@ function slotIndex(s, key) {
   return s.order.length;
 }
 
+/** The expression key remembered for a character taken down earlier (slot memory), or "". */
+export const rememberedEmotion = (state, e) => state?.slots?.[slotKey(e)]?.emotion ?? "";
+
 /** The entry already standing for the same token (or, without a token, the same actor), or null. */
 export function findSame(state, { actorUuid, tokenUuid }) {
   for (const id of state.order) {
@@ -136,12 +145,16 @@ export function findSame(state, { actorUuid, tokenUuid }) {
 }
 
 const PATCH_KEYS = ["name", "img", "depth", "emotion", "flip", "scale", "offsetY"];
+/** What a bust shows (its expression). A re-show of a standing entry keeps them unless the caller lists them in
+ *  `op.explicit` (plan §3.3: staging the selection again must not reset the expressions of those already up). */
+const LOOK_KEYS = ["img", "depth", "emotion"];
 
 /**
  * Apply one operation. Returns { state, changed, result }. `state` is a NEW object when changed (the input is never
  * mutated); `rev` grows by one per change. `ctx.newId()` makes entry ids (randomID in Foundry, a counter in tests).
  * Operations:
- *  - show    {entry, at?}      stage an entry; the same token/actor already on stage is updated in place instead
+ *  - show    {entry, at?, explicit?}  stage an entry; the same token/actor already on stage is updated in place
+ *                              instead, but keeps its img / depth / emotion unless they are named in `explicit`
  *  - hide    {id}              remove one entry
  *  - clear   {}                remove everything (pin too)
  *  - reorder {order}           new order; unknown ids dropped, missing ones keep their relative order at the end
@@ -161,7 +174,8 @@ export function applyOp(prev, op, ctx = {}) {
       if (!probe) return { state: base, changed: false, result: { error: "badEntry" } };
       const same = findSame(s, probe);
       if (same) {
-        for (const k of PATCH_KEYS) if (raw[k] !== undefined) same[k] = probe[k];
+        const explicit = Array.isArray(own(op, "explicit")) ? op.explicit : [];
+        for (const k of PATCH_KEYS) if (raw[k] !== undefined && (!LOOK_KEYS.includes(k) || explicit.includes(k))) same[k] = probe[k];
         result = { id: same.id, updated: true };
         break;
       }

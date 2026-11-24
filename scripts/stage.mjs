@@ -17,8 +17,13 @@
 // - Focus (pin > voice > chat, module.mjs): the speaker steps forward and comes to the front, the others dim.
 // - GM: hover bar over the opaque pixels; click = pin; press + move = drag to reorder (Escape cancels).
 // - Combat: thumbnails ("thumbs"), "full" or "hidden" (stage.combatView).
+// - Expressions (phase 1a): a new img / depth on a bust that stands = an expression swap. The old picture stays until
+//   the new one is decoded (and on the GPU for depth), then both crossfade in the same box (scripts/expr/swap.mjs):
+//   in WebGL when both have depth (the <img> is hidden there and swapped silently), else as two <img> layers.
 // - reduced motion (prefers-reduced-motion or the client setting): cuts only (no FLIP, rise, breath, speech; the drag still follows the pointer).
 import { MODULE_ID, edgeFade, reducedMotion } from "./constants.mjs";
+import { XF_MS, xfWeights, lookOf, sameLook, planSwap } from "./expr/swap.mjs";
+import { canChangeExpression } from "./expr/expressions.mjs";
 import { DepthView } from "./depth-view.mjs";
 import { AigenDepthView } from "./depth-aigen.mjs";
 import { syncControls } from "./controls.mjs";
@@ -148,7 +153,7 @@ function layout({ first = null } = {}) {
   const thumbs = root.classList.contains("is-thumbs");
   const pct = thumbs ? 16 : game.settings.get(MODULE_ID, "height");
   const h0 = stageH * pct / 100;
-  const ws = ids.map((id) => { const n = nodes.get(id); return h0 * (n.entry.scale ?? 1) * (aspect.get(n.entry.img) ?? 0.56); });
+  const ws = ids.map((id) => { const n = nodes.get(id); return h0 * (n.entry.scale ?? 1) * (aspect.get(n.look?.img ?? n.entry.img) ?? 0.56); });
   const { h, spacing } = fitRow(ws, h0, stageW * (thumbs ? 0.6 : 0.98));
   const k = h / h0;
   ids.forEach((id, i) => {
@@ -175,7 +180,7 @@ function mount() {
   if (game.settings.get(MODULE_ID, "depth")) {
     AigenDepthView.create(root, () => nodes).then((v) => { depth = v ?? DepthView.create(root, () => nodes); render(); });
   }
-  if (game.user.isGM) mountHud();
+  mountHud(); // GM: the full bar; a player: only the expression strip, on their own busts, when the GM allows it
   observer?.disconnect();
   observer = new ResizeObserver(queueMeasure);
   for (const sel of ["#scene-controls", "#players", "#sidebar", "#interface"]) {
@@ -343,12 +348,14 @@ function revive(n) {
 
 function apply(n, e) {
   n.entry = e;
-  if (n.img.getAttribute("src") !== e.img) {
+  if (n.look && !n.waiting) swapLook(n, lookOf(e)); // on screen: an expression swap (crossfade)
+  else if (n.img.getAttribute("src") !== e.img) {
     n.img.src = e.img;
     const ready = [probe(e.img)];
     if (depth && e.depth && n.waiting) ready.push(Promise.race([depth.preload(e), new Promise((r) => setTimeout(r, 2500))]));
     Promise.all(ready).then(() => {
       if (n.entry.img !== e.img || !n.el.isConnected) return;
+      n.look = lookOf(n.entry);
       n.el.style.setProperty("--mth-head-top", headTop.get(e.img) ?? 0);
       n.frame = fullFrames.has(e.img);
       n.el.classList.toggle("is-frame", n.frame);
@@ -363,10 +370,98 @@ function apply(n, e) {
   n.name.textContent = e.name;
   n.el.classList.toggle("is-flipped", !!e.flip);
   n.el.style.setProperty("--mth-offset", e.offsetY ?? 0);
-  n.el.classList.toggle("has-depth", !!(depth && e.depth));
-  // the depth canvas only clears its own flag for entries that still have a map: a bust that lost its map (or a
-  // sinking bust taken over by a flat re-show) would otherwise keep its <img> invisible
-  if (!(depth && e.depth)) n.el.classList.remove("depth-live");
+  syncDepthClass(n);
+}
+
+/** has-depth follows the look SHOWN (not the entry while its new expression still loads). The depth canvas only
+ *  clears its own flag for looks that have a map: a bust that lost its map (or a sinking bust taken over by a flat
+ *  re-show) would otherwise keep its <img> invisible. */
+function syncDepthClass(n) {
+  const d = (n.look ?? n.entry).depth;
+  n.el.classList.toggle("has-depth", !!(depth && d));
+  if (!(depth && d)) n.el.classList.remove("depth-live");
+}
+
+/* ---------------- expression swap (phase 1a) ---------------- */
+/** Opacity keyframes of one crossfade layer, sampled from the shared weights (same curve as the depth shaders). */
+function xfFrames(which) {
+  const f = [];
+  for (let i = 0; i <= 12; i++) f.push({ offset: i / 12, opacity: xfWeights(i / 12)[which] });
+  return f;
+}
+
+/** Ask a standing bust to show `want` ({img, depth}): load, then crossfade (or cut with reduced motion). */
+async function swapLook(n, want) {
+  const plan = planSwap({ look: n.look, pending: n.pending, xf: n.xf }, want);
+  if (plan === "none") return;
+  n.swapTok = (n.swapTok ?? 0) + 1;
+  n.pending = null;
+  if (plan === "revert") { endXf(n, false); return; } // back to what is shown: drop the load / the top layer
+  if (n.xf) endXf(n, true); // a crossfade still running completes at once; its target is now the shown look
+  if (sameLook(want, n.look)) return;
+  const tok = n.swapTok;
+  n.pending = want;
+  const t0 = performance.now();
+  const im = document.createElement("img");
+  im.className = "mth-img mth-img-next"; im.alt = ""; im.draggable = false;
+  im.src = want.img;
+  const gl = !!(depth && want.depth);
+  // the old picture stays (no time limit) until the new one is decoded and, for depth, on the GPU
+  await Promise.all([probe(want.img), im.decode().catch(() => {}), gl ? depth.preload(want) : null]);
+  if (tok !== n.swapTok || !n.el.isConnected) return;
+  n.pending = null;
+  const a0 = aspect.get(n.look.img), a1 = aspect.get(want.img);
+  if (a0 && a1 && Math.abs(a1 / a0 - 1) > 0.005) console.warn(`${MODULE_ID} | expression ${want.img} has another aspect than ${n.look.img}: the bust is re-framed`);
+  const glMode = gl && !!n.look.depth && !!depth.has?.(n.look) && !!depth.has?.(want);
+  notifyLook(n, want, "ready", t0);
+  if (reduced()) { commitLook(n, want, im, t0); return; }
+  const xf = n.xf = { mode: glMode ? "gl" : "dom", to: want, im, tok, start: t0 };
+  if (glMode) {
+    // depth: only the GL canvas fades (both layers with the same motion); the hidden <img> is swapped at the end.
+    // The clock is a target-less Web Animation, so the GL fade keeps the page's animation rate (DevTools / recorder
+    // slow motion) exactly like the DOM fade does.
+    xf.clock = new Animation(new KeyframeEffect(null, null, { duration: XF_MS }), document.timeline);
+    xf.progress = () => (Number(xf.clock.currentTime) || 0) / XF_MS;
+    xf.clock.onfinish = () => { if (n.xf === xf) endXf(n, true); };
+    xf.clock.play();
+  } else {
+    n.el.classList.remove("depth-live"); // a flat crossfade: the depth canvas leaves this bust alone meanwhile
+    n.img.after(im);
+    xf.anims = [im.animate(xfFrames("next"), { duration: XF_MS, fill: "both" }), n.img.animate(xfFrames("prev"), { duration: XF_MS, fill: "both" })];
+    xf.anims[0].onfinish = () => { if (n.xf === xf) endXf(n, true); };
+  }
+  depth?.wake();
+}
+
+/** End the running crossfade: forward = the new look is now the bust's picture; else drop the new layer. */
+function endXf(n, forward) {
+  const x = n.xf; if (!x) return;
+  n.xf = null; x.clock?.cancel();
+  if (forward) commitLook(n, x.to, x.im, x.start);
+  else { x.im.remove(); }
+  x.anims?.forEach((a) => a.cancel());
+  depth?.wake();
+}
+
+function commitLook(n, want, im, t0) {
+  im.classList.remove("mth-img-next");
+  if (im.isConnected) n.img.remove(); else n.img.replaceWith(im);
+  n.img = im;
+  const relayout = aspect.get(n.look.img) !== aspect.get(want.img);
+  n.look = want;
+  // name tag: keep its place unless the head moved by 1% of the height or more (no jitter between expressions)
+  const top = headTop.get(want.img) ?? 0, cur = Number(n.el.style.getPropertyValue("--mth-head-top")) || 0;
+  if (Math.abs(top - cur) >= 0.01) n.el.style.setProperty("--mth-head-top", top);
+  n.frame = fullFrames.has(want.img);
+  n.el.classList.toggle("is-frame", n.frame);
+  syncDepthClass(n);
+  if (relayout) layout({ first: snapshot() });
+  notifyLook(n, want, "done", t0);
+}
+
+/** Dev / measurement hook: `${HOOK}.look` {id, img, depth, phase: "ready" | "done", ms since the swap started, at}. */
+function notifyLook(n, want, phase, t0) {
+  Hooks.callAll(`${HOOK}.look`, { id: n.el.dataset.entry, img: want.img, depth: want.depth, phase, ms: Math.round(performance.now() - t0), at: Date.now() });
 }
 
 /* ---------------- speaking: a rhythm of tiny nods while the line is being said ---------------- */
@@ -455,14 +550,17 @@ function onVoice(ids) {
   }
 }
 
-/* ---------------- GM hover: alpha hit test + the bar over a bust ---------------- */
+/* ---------------- hover: alpha hit test + the bar over a bust (GM; a player for their own expressions) ---------------- */
+/** Busts this user may open the bar on: all for the GM, a player's own when expressions are allowed for players. */
+const mayTarget = (n) => game.user.isGM || canChangeExpression(n.entry);
+
 /** The entry id whose OPAQUE pixel is under (x, y), topmost first; transparent parts let the map get the click. */
 function hitTest(x, y) {
-  const list = [...nodes.entries()].filter(([, n]) => live(n)).sort(([, a], [, b]) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex));
+  const list = [...nodes.entries()].filter(([, n]) => live(n) && mayTarget(n)).sort(([, a], [, b]) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex));
   for (const [id, n] of list) {
     const r = n.img.getBoundingClientRect();
     if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-    const m = alphaMap.get(n.entry.img); if (!m) continue;
+    const m = alphaMap.get(n.look?.img ?? n.entry.img); if (!m) continue;
     let u = (x - r.left) / r.width; if (n.entry.flip) u = 1 - u;
     const v = (y - r.top) / r.height;
     const a = m.a[Math.min(m.h - 1, Math.floor(v * m.h)) * m.w + Math.min(m.w - 1, Math.floor(u * m.w))];
@@ -481,10 +579,15 @@ function hudButton(action, icon, key) {
 }
 
 function mountHud() {
+  const gm = game.user.isGM;
   hud = document.createElement("div");
   hud.className = "mth-hud";
-  hud.append(hudButton("pin", "fa-thumbtack", "Pin"), hudButton("speakAs", "fa-microphone", "SpeakAs"),
-    hudButton("flip", "fa-arrow-right-arrow-left", "Flip"), hudButton("hide", "fa-xmark", "Hide"));
+  if (gm) hud.append(hudButton("pin", "fa-thumbtack", "Pin"), hudButton("speakAs", "fa-microphone", "SpeakAs"), hudButton("flip", "fa-arrow-right-arrow-left", "Flip"));
+  hud.append(hudButton("expr", "fa-face-smile", "Expression"));
+  if (gm) hud.append(hudButton("hide", "fa-xmark", "Hide"));
+  const strip = document.createElement("div");
+  strip.className = "mth-expr";
+  hud.append(strip);
   root.append(hud);
   hud.addEventListener("click", async (ev) => {
     const b = ev.target.closest("button[data-action]"); const id = hud.dataset.entry;
@@ -496,21 +599,42 @@ function mountHud() {
         case "speakAs": api.voice?.speakAs?.(api.voice?.speakingAs?.() === id ? null : id); break;
         case "flip": await api.set(id, { flip: !e.flip }); break;
         case "hide": closeMenu(); setHover(null); await api.hide(id); break;
+        case "expr": if (menu) menu.expr = !menu.expr; break;
+        case "setExpr":
+          strip.querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
+          await api.setExpression(id, b.dataset.key);
+          break;
       }
-    } catch (err) { console.warn(`${MODULE_ID} | head bar`, err); }
+    } catch (err) {
+      console.warn(`${MODULE_ID} | head bar`, err);
+      if (b.dataset.action === "setExpr") ui.notifications?.warn(game.i18n.format("MTH.Err.Expression", { error: err?.message ?? err }));
+    }
     syncHud();
   });
-  // right-click on the opaque bust opens the bar at the pointer (user 2026-11-24: "jako PPM, nie hover")
+  // right-click on the opaque bust opens the bar at the pointer (user 2026-11-24: "jako PPM, nie hover"); a player's
+  // bar has only the expressions, so it opens with them shown
   row.addEventListener("contextmenu", (ev) => {
     const el = ev.target.closest(".mth-head"); if (!el || drag) return;
+    const n = nodes.get(el.dataset.entry); if (!n || !mayTarget(n)) return;
     ev.preventDefault(); ev.stopPropagation();
-    menu = { id: el.dataset.entry, x: ev.clientX, y: ev.clientY };
+    menu = { id: el.dataset.entry, x: ev.clientX, y: ev.clientY, expr: !gm };
     syncHud();
   });
   // any press outside the bar closes it (the press itself still does what it does)
   window.addEventListener("pointerdown", (ev) => {
     if (menu && !(ev.target instanceof Node && hud.contains(ev.target))) closeMenu();
   }, { capture: true });
+  if (!gm) { // a player: no pin, no drag; the hover only lets the right-click reach their own bust
+    window.addEventListener("pointermove", (ev) => {
+      if (!root || root.classList.contains("is-hidden")) return setHover(null);
+      if (ev.target instanceof Node && hud.contains(ev.target)) return;
+      setHover(hitTest(ev.clientX, ev.clientY));
+    }, { passive: true });
+    window.addEventListener("keydown", (ev) => {
+      if (menu && ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); closeMenu(); }
+    }, { capture: true });
+    return;
+  }
   // a click on the opaque bust itself toggles the GM pin (not the click that ends a drag)
   row.addEventListener("click", async (ev) => {
     const el = ev.target.closest(".mth-head"); if (!el) return;
@@ -669,11 +793,37 @@ function syncHud() {
   hud.dataset.entry = menu.id;
   hud.style.left = `${menu.x - sr.left}px`;
   hud.style.top = `${Math.max(0, menu.y - sr.top - 8)}px`; // just above the right-click point
-  hud.querySelector('[data-action="pin"]').classList.toggle("active", api?.getState().pin === menu.id);
+  hud.querySelector('[data-action="pin"]')?.classList.toggle("active", api?.getState().pin === menu.id);
   const sa = hud.querySelector('[data-action="speakAs"]');
-  sa.hidden = !api?.voice?.speakAs;
-  sa.classList.toggle("active", api?.voice?.speakingAs?.() === menu.id);
-  hud.querySelector('[data-action="flip"]').classList.toggle("active", !!n.entry.flip);
+  if (sa) { sa.hidden = !api?.voice?.speakAs; sa.classList.toggle("active", api?.voice?.speakingAs?.() === menu.id); }
+  hud.querySelector('[data-action="flip"]')?.classList.toggle("active", !!n.entry.flip);
+  const eb = hud.querySelector('[data-action="expr"]');
+  eb.hidden = !canChangeExpression(n.entry); // the GM always; nothing to switch without a base actor
+  eb.classList.toggle("active", !!menu.expr);
+  syncExprStrip(n, !!menu.expr && !eb.hidden);
+}
+
+/** The expression strip under the bar: one button per expression of the bust's set, the shown one lit. */
+let stripFor = null;
+function syncExprStrip(n, open) {
+  const strip = hud.querySelector(".mth-expr");
+  strip.hidden = !open;
+  if (!open) { stripFor = null; return; }
+  const key = `${n.el.dataset.entry}|${n.entry.actorUuid}|${n.entry.emotion}`;
+  if (stripFor === key) return;
+  stripFor = key;
+  game.modules.get(MODULE_ID)?.api?.listExpressions(n.el.dataset.entry).then((list) => {
+    if (stripFor !== key) return;
+    strip.replaceChildren(...list.map((x) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.dataset.action = "setExpr"; b.dataset.key = x.key;
+      const i18n = `MTH.Expr.${x.key}`;
+      b.textContent = x.label !== x.key ? x.label : game.i18n.has(i18n) ? game.i18n.localize(i18n) : x.key;
+      b.classList.toggle("active", x.active);
+      return b;
+    }));
+    if (!list.length) strip.hidden = true;
+  }).catch((err) => { console.warn(`${MODULE_ID} | expressions`, err); strip.hidden = true; });
 }
 
 /** Macro bar off while full-size busts are up (in or out of combat; user 2026-11-24) + the scene-control tools. */

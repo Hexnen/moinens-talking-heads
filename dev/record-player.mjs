@@ -6,6 +6,9 @@
 //   CDP mouse input). move / click / drag may also be a JS expression string evaluated in the page to that value (for
 //   positions that depend on the layout). Steps run in order.
 // --slow <rate>: slow motion for all CSS / Web Animations (see below).
+// An action step may carry save: "<name>": its eval result is written in full to <out>/<name>.json (measurements).
+// --net fast4g: DevTools-like "Fast 4G" throttling for the player (9 Mbit/s down, 1.5 Mbit/s up, 165 ms latency),
+//   applied after login, before the recording starts.
 // Encode: ffmpeg -f concat -safe 0 -i frames.txt -vf fps=30 -c:v libvpx-vp9 -crf 32 -b:v 0 out.webm
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -72,6 +75,11 @@ try {
   });
   // --slow <rate>: every CSS / Web Animation runs at this rate (CDP Animation.setPlaybackRate), so a loaded machine's
   // sparse screencast frames still show the in-between positions of short moves
+  if (arg("net", "") === "fast4g") {
+    await send("Network.enable");
+    await send("Network.emulateNetworkConditions", { offline: false, latency: 165, downloadThroughput: 9e6 / 8, uploadThroughput: 1.5e6 / 8 });
+    console.log("network: fast4g");
+  }
   const slow = Number(arg("slow", "1"));
   if (slow !== 1) { await send("Animation.enable"); await send("Animation.setPlaybackRate", { playbackRate: slow }); }
   await send("Page.startScreencast", { format: "jpeg", quality: 88, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
@@ -93,7 +101,13 @@ try {
     const mouse = (type, x, y, extra = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...extra }).catch((e) => console.warn("mouse", e.message));
     for (const st of steps) {
       await sleep(Math.max(0, st.t * 1000 - (Date.now() - tStart)));
-      if (st.eval) { try { console.log("eval", JSON.stringify(await evaluate(st.eval)).slice(0, 200)); } catch (e) { console.warn("eval failed", e.message); } }
+      if (st.eval) {
+        try {
+          const v = await evaluate(st.eval);
+          console.log("eval", JSON.stringify(v)?.slice(0, 200));
+          if (st.save) writeFileSync(join(OUT, `${st.save}.json`), JSON.stringify(v, null, 1));
+        } catch (e) { console.warn("eval failed", e.message); }
+      }
       const val = async (v) => (typeof v === "string" ? evaluate(v).catch((e) => { console.warn("value", e.message); return null; }) : v);
       const move = await val(st.move), click = await val(st.click), drag = await val(st.drag);
       if (move) await mouse("mouseMoved", move[0], move[1]);

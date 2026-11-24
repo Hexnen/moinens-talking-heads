@@ -69,5 +69,18 @@
   "MTH.Voice.Members.Absent": "(nie ma na kanale)",
   "MTH.Voice.Notify.Blocked": "Talking Heads: przeglądarka blokuje połączenie z botem głosowym Discorda. Zezwól tej stronie na „Sieć lokalna” / „Sieć pętli zwrotnej” w ustawieniach witryny (ikona kłódki obok adresu).",
   "MTH.Voice.Notify.BadSecret": "Talking Heads: bot głosowy Discorda odrzucił sekret. Skopiuj WS_SECRET z pliku .env bota do ustawień głosu z Discorda.",
-  "MTH.Voice.Notify.Unreachable": "nie mogę połączyć się z botem głosowym Discorda; ponawiam po cichu (czy działa?)"
+  "MTH.Voice.Notify.Unreachable": "nie mogę połączyć się z botem głosowym Discorda; ponawiam po cichu (czy działa?)",
+  "MTH.Settings.PlayerExpressions.Name": "Gracze zmieniają minę swojej postaci",
+  "MTH.Settings.PlayerExpressions.Hint": "Gracz może przełączyć minę popiersia postaci, której jest właścicielem (prawy przycisk na popiersiu). MG może zawsze.",
+  "MTH.Head.Expression": "Mina",
+  "MTH.Err.Expression": "Talking Heads: nie udało się zmienić miny ({error}).",
+  "MTH.Expr.neutral": "Neutralna",
+  "MTH.Expr.smile": "Uśmiech",
+  "MTH.Expr.laugh": "Śmiech",
+  "MTH.Expr.sad": "Smutek",
+  "MTH.Expr.angry": "Złość",
+  "MTH.Expr.surprise": "Zaskoczenie",
+  "MTH.Expr.shy": "Nieśmiałość",
+  "MTH.Expr.worry": "Zmartwienie",
+  "MTH.Expr.determined": "Determinacja"
 }

@@ -1,12 +1,14 @@
 // Moinen's Talking Heads, phase 0: stage state + single writer + chat speaker detection + API. No rendering yet
 // (phase 1). Plan: dev/proposal.md.
 import { MODULE_ID, STAGE_SETTING, COMBAT_VIEWS } from "./constants.mjs";
-import { normalizeState, findSame } from "./state.mjs";
+import { normalizeState, findSame, rememberedEmotion } from "./state.mjs";
 import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.mjs";
 import { registerWriter, stageOp, readStage, stageWriter } from "./writer.mjs";
 import { registerStage } from "./stage.mjs";
 import { registerControls } from "./controls.mjs";
 import { registerVoice } from "./voice.mjs";
+import { artOf, registerExpressions, setExpression, listExpressions } from "./expr/expressions.mjs";
+import { resolveExpression } from "./expr/art.mjs";
 
 const HOOK = "moinensTalkingHeads";
 const focus = { chat: new ChatFocus(), voice: null, timer: null, last: undefined };
@@ -101,8 +103,12 @@ function onUpdateScene(scene, changes) {
   stageOp({ type: "clear" }).catch((e) => console.warn(`${MODULE_ID} | clear on scene change`, e));
 }
 
-/** Entry data for a Token / TokenDocument / Actor / UUID. Snapshots name and image (secret identity: token name). */
-async function entryFor(target) {
+/**
+ * Entry data for a Token / TokenDocument / Actor / UUID. Snapshots name and image (secret identity: token name).
+ * The image is an expression of the base actor's set (scripts/expr/art.mjs; a v1 flag reads as one "neutral"): the
+ * one this character showed when it was last taken down (slot memory, phase 1a), else the set's default.
+ */
+async function entryFor(target, state = null) {
   let doc = typeof target === "string" ? await fromUuid(target) : target;
   if (doc?.document) doc = doc.document; // placeable Token -> TokenDocument
   let token = null, actor = null;
@@ -110,22 +116,33 @@ async function entryFor(target) {
   else if (doc instanceof foundry.documents.Actor) { actor = doc; token = doc.token ?? null; }
   if (!actor) throw new Error("notActor");
   const base = token ? (token.baseActor ?? actor) : actor;
-  const art = base.getFlag(MODULE_ID, "art") ?? {};
+  const art = artOf(base);
   const name = art.displayName || token?.name || actor.prototypeToken?.name || actor.name;
-  const img = art.cutout || art.base || actor.img || token?.texture?.src || "";
-  return { actorUuid: base.uuid, tokenUuid: token?.uuid ?? "", name, img, depth: art.depth || "" };
+  const e = { actorUuid: base.uuid, tokenUuid: token?.uuid ?? "", name };
+  const remembered = state ? rememberedEmotion(state, e) : "";
+  let look = resolveExpression(art, remembered || null);
+  if (look.error && remembered) look = resolveExpression(art, null); // that expression was removed meanwhile
+  if (look.error) return { ...e, img: actor.img || token?.texture?.src || "", depth: "", emotion: "" };
+  return { ...e, img: look.img, depth: look.depth, emotion: look.key };
 }
 
 function buildApi() {
   return {
     apiVersion: 1,
     /** Stage a token / actor / UUID (or update it in place when already on stage). Resolves {id, updated}. */
-    show: async (target, opts = {}) => stageOp({ type: "show", entry: { ...(await entryFor(target)), ...opts.entry }, at: opts.at }),
+    // a bust already standing keeps its expression; only what the caller names in opts.entry replaces it
+    show: async (target, opts = {}) => stageOp({ type: "show", entry: { ...(await entryFor(target, readStage())), ...opts.entry },
+      at: opts.at, explicit: Object.keys(opts.entry ?? {}) }),
     hide: (id) => stageOp({ type: "hide", id }),
     clear: () => stageOp({ type: "clear" }),
     reorder: (order) => stageOp({ type: "reorder", order }),
     set: (id, patch) => stageOp({ type: "set", id, patch }),
-    setEmotion: (id, emotion) => stageOp({ type: "set", id, patch: { emotion } }),
+    /** Switch a staged bust's expression (entry id / token / actor / UUID; key null = default). GM, or a player for
+     *  their own character when the world setting allows it. Rejects noEntry / noActor / noSet / noKey / notOwner... */
+    setExpression,
+    setEmotion: setExpression, // phase 0 name: it only stored text nobody read; now the same as setExpression
+    /** [{key, label, img, depth, isDefault, active}] of a staged bust. */
+    listExpressions,
     pin: (id = null) => stageOp({ type: "pin", id }),
     combatView: (view) => stageOp({ type: "combatView", view }),
     COMBAT_VIEWS,
@@ -143,6 +160,7 @@ function buildApi() {
 Hooks.once("init", () => {
   registerSettings();
   registerWriter();
+  registerExpressions({ find: async (target) => findSame(readStage(), await entryFor(target))?.id ?? null });
   focus.chat.decayMs = (game.settings.get(MODULE_ID, "focusDecay") ?? 20) * 1000;
   game.modules.get(MODULE_ID).api = buildApi();
   registerStage();

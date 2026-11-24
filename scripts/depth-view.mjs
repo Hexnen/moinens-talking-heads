@@ -13,7 +13,10 @@
 // Focus dim (uBright) is eased per portrait like the CSS filter step; CSS filters never reach this canvas.
 // Motion: a slow idle sway with a random phase per portrait, and a gentle turn toward the pointer when it is near.
 // The loop draws at most ~30 fps and stops while nothing with depth is on stage or the tab is hidden.
+// Expressions (phase 1a): draws the SHOWN look (n.look), and during a depth crossfade the new look over it with the
+// same look / box (weights: expr/swap.mjs), like depth-aigen.mjs.
 import { EDGE_GLSL } from "./constants.mjs";
+import { xfWeights } from "./expr/swap.mjs";
 
 const VS = `#version 300 es
 out vec2 vUV;
@@ -83,6 +86,9 @@ export class DepthView {
     return Promise.all([this.tex.get(`c:${e.img}`), this.tex.get(`d:${e.depth}|${e.img}`)]).then(() => {});
   }
 
+  /** Are this look's colour + depth textures on the GPU? */
+  has(e) { return !!e?.depth && this.ready.has(`c:${e.img}`) && this.ready.has(`d:${e.depth}|${e.img}`); }
+
   texture(key, src, depthOf = null) {
     if (this.tex.has(key)) return this.ready.get(key) ?? null;
     const gl = this.gl;
@@ -122,7 +128,7 @@ export class DepthView {
   frame(t) {
     this.raf = 0;
     if (document.hidden) return;
-    const nodes = [...this.getNodes().entries()].filter(([, n]) => n.entry?.depth && n.el.isConnected);
+    const nodes = [...this.getNodes().entries()].filter(([, n]) => (n.look ?? n.entry)?.depth && n.el.isConnected);
     if (!nodes.length) { this.clear(); return; }
     this.raf = requestAnimationFrame((tt) => this.frame(tt));
     // every display frame (no 30 fps cap: it made the breathing look stop-motion next to the CSS motion)
@@ -144,11 +150,18 @@ export class DepthView {
     const kB = 1 - Math.exp(-dt / 0.18); // the dim follows the CSS focus step (~600 ms glide)
     for (const [id, n] of nodes) {
       const e = n.entry;
-      const col = this.texture(`c:${e.img}`, e.img);
-      const dep = this.texture(`d:${e.depth}|${e.img}`, e.depth, e.img);
+      if (n.xf?.mode === "dom") { n.el.classList.remove("depth-live"); continue; } // a flat crossfade owns this bust
+      const look = n.look ?? e;
+      const col = this.texture(`c:${look.img}`, look.img);
+      const dep = this.texture(`d:${look.depth}|${look.img}`, look.depth, look.img);
       const live = !!(col && dep);
       n.el.classList.toggle("depth-live", live);
       if (!live) continue;
+      const layers = [[col, dep, 1]];
+      if (n.xf?.mode === "gl") {
+        const to = n.xf.to, c2 = this.ready.get(`c:${to.img}`), d2 = this.ready.get(`d:${to.depth}|${to.img}`);
+        if (c2 && d2) { const wt = xfWeights(n.xf.progress()); layers[0][2] = wt.prev; layers.push([c2, d2, wt.next]); }
+      }
       const r = n.img.getBoundingClientRect();
       const x = (r.left - sr.left) * k, y = (r.top - sr.top) * k, w = r.width * k, h = r.height * k;
       if (w < 2 || h < 2 || x > W || y > H || x + w < 0 || y + h < 0) continue;
@@ -170,20 +183,23 @@ export class DepthView {
       const amp = n.focus ? 0.03 : 0.022;
       const opacity = Number(getComputedStyle(n.el).opacity) || 0;
       gl.viewport(x, H - (y + h), w, h); gl.scissor(Math.max(0, x), Math.max(0, H - (y + h)), w, h);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, col.tex);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, dep.tex);
-      gl.uniform1i(this.u.uCol, 0); gl.uniform1i(this.u.uDep, 1);
-      gl.uniform2f(this.u.uLook, (e.flip ? -1 : 1) * L.x * amp, L.y * amp * 0.6);
-      gl.uniform2f(this.u.uDN, dep.dn[0], dep.dn[1]);
-      gl.uniform1f(this.u.uFocusD, 0.5);
       const bT = this.focus && !n.focus && !n.dragging ? 0.6 : 1;
       n.bright = n.bright === undefined ? bT : n.bright + (bT - n.bright) * kB;
-      gl.uniform1f(this.u.uBright, n.bright);
-      gl.uniform1f(this.u.uFlip, e.flip ? 1 : 0);
-      gl.uniform1f(this.u.uLod, Math.max(0, Math.log2(col.h / h)));
-      gl.uniform1f(this.u.uOpacity, opacity);
-      gl.uniform1f(this.u.uFrame, n.frame ? 1 : 0);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      for (const [c1, d1, weight] of layers) {
+        if (weight <= 0.001) continue;
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c1.tex);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, d1.tex);
+        gl.uniform1i(this.u.uCol, 0); gl.uniform1i(this.u.uDep, 1);
+        gl.uniform2f(this.u.uLook, (e.flip ? -1 : 1) * L.x * amp, L.y * amp * 0.6);
+        gl.uniform2f(this.u.uDN, d1.dn[0], d1.dn[1]);
+        gl.uniform1f(this.u.uFocusD, 0.5);
+        gl.uniform1f(this.u.uBright, n.bright);
+        gl.uniform1f(this.u.uFlip, e.flip ? 1 : 0);
+        gl.uniform1f(this.u.uLod, Math.max(0, Math.log2(c1.h / h)));
+        gl.uniform1f(this.u.uOpacity, opacity * weight);
+        gl.uniform1f(this.u.uFrame, n.frame ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
     }
   }
 }

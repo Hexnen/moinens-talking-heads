@@ -3,6 +3,9 @@
 // active user with the highest role who may modify world settings) and is applied there in a strict queue:
 // read current -> applyOp -> write -> next. Other GMs send their operation to the writer as a v14 user query (the
 // server identifies the caller; the caller gets the result or the error). Only GMs stage (decision 2026-11-24).
+// One exception (user 2026-11-24, expressions Q3): a player may change the expression of their own character when the
+// world setting allows it. That goes through its own query (scripts/expr/expressions.mjs), which sends only a key;
+// the writer checks ownership, resolves the files itself and then runs an ordinary `set` here.
 import { MODULE_ID, STAGE_SETTING, QUERY_OP } from "./constants.mjs";
 import { applyOp, normalizeState } from "./state.mjs";
 
@@ -25,6 +28,12 @@ function applyHere(op) {
   });
   chain = run.catch(() => {});
   return run;
+}
+
+/** Run an operation that THIS client (the writer) has already authorised (the expressions query). */
+export function applyAsWriter(op) {
+  if (stageWriter()?.id !== game.user.id) return Promise.reject(new Error("notWriter"));
+  return applyHere(op);
 }
 
 /** Query handler, registered on every client in init. Rejections reach the caller as errors. */

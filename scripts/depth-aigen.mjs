@@ -16,7 +16,11 @@
 // Per bust: pass 1 = ai-gen's renderer draws the bust into an offscreen framebuffer at its stage position (straight
 // alpha); pass 2 = our composite shader takes that box, softens the side edges, dims, applies the head opacity,
 // premultiplies and blends it over the busts already drawn.
+// Expressions (phase 1a): a bust draws its SHOWN look (n.look, stage.mjs), not the entry, so a new expression that is
+// still loading never takes the old one off screen. During a depth crossfade (n.xf.mode "gl") passes 1 + 2 run twice
+// in the same box with the same motion state: the old look, then the new one over it (weights: expr/swap.mjs).
 import { EDGE_GLSL, reducedMotion as isReduced } from "./constants.mjs";
+import { xfWeights } from "./expr/swap.mjs";
 
 const AIGEN = "moinens-ai-gen";
 const BASE = `/modules/${AIGEN}/scripts/parallax/`;
@@ -110,6 +114,9 @@ export class AigenDepthView {
     return this.assets.get(`${e.img}|${e.depth}`)?.promise ?? Promise.resolve();
   }
 
+  /** Is this look's picture + map on the GPU? */
+  has(e) { return !!e?.depth && this.assets.get(`${e.img}|${e.depth}`)?.status === "ready"; }
+
   asset(e) {
     const key = `${e.img}|${e.depth}`;
     let a = this.assets.get(key);
@@ -137,7 +144,7 @@ export class AigenDepthView {
   frame(t) {
     this.raf = 0;
     if (document.hidden || this.r.lost) return;
-    const nodes = [...this.getNodes().entries()].filter(([, n]) => n.entry?.depth && n.el.isConnected);
+    const nodes = [...this.getNodes().entries()].filter(([, n]) => (n.look ?? n.entry)?.depth && n.el.isConnected);
     if (!nodes.length) { this.#clear(); return; }
     this.raf = requestAnimationFrame((tt) => this.frame(tt));
     // every display frame: a cap below the refresh rate (60 on a 144-165 Hz screen) gives an uneven 2-3 frame cadence
@@ -178,9 +185,14 @@ export class AigenDepthView {
     const kB = 1 - Math.exp(-dt / 0.18); // the dim follows the CSS focus step (~600 ms glide)
     for (const [id, n] of nodes) {
       const e = n.entry;
-      const a = this.asset(e);
+      if (n.xf?.mode === "dom") { n.el.classList.remove("depth-live"); continue; } // a flat crossfade owns this bust
+      const a = this.asset(n.look ?? e);
       n.el.classList.toggle("depth-live", !!a);
       if (!a) continue;
+      // the layers to draw: the shown look, and during a depth crossfade the new one over it
+      const layers = [[a, 1]];
+      const b = n.xf?.mode === "gl" ? this.asset(n.xf.to) : null;
+      if (b) { const w = xfWeights(n.xf.progress()); layers[0][1] = w.prev; layers.push([b, w.next]); }
       const r = n.img.getBoundingClientRect();
       // exact (sub-pixel) box now, and the whole-pixel layout box pass 1 renders at (its size does not breathe)
       const x = (r.left - sr.left) * k, y = (r.top - sr.top) * k, w = r.width * k, h = r.height * k;
@@ -200,39 +212,44 @@ export class AigenDepthView {
         dust: fx.dust ? fx.dustStrength : 0,
         animates: true
       });
-      const look = M.look, tw = a.w, th = a.h;
-      // pass 1: ai-gen's renderer into the offscreen framebuffer, at the bust's stage position
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-      this.r.draw([{ key: a.depKey, image: a.imgKey, x: bx, y: by, w: bw, h: bh }], {
-        off: CORE.offsetFor(look, v.strength, tw, th), crop: PC.cropForLook(CORE.overscanFor(v.strength, v.focus, tw, th), look), look,
-        bg: [0, 0, 0], focus: v.focus, gamma: v.gamma, contrast: v.contrast,
-        light: v.on.light ? PC.effectAmount(M.light, look) : 0,
-        rim: v.on.rim ? PC.effectAmount(FX.LIGHT.rimGain * M.light, look) : 0,
-        dust: M.dust > 0.001 ? M.dust : 0, vignette: 0, holeFill: v.on.holeFill ? 1 : 0,
-        time: this.clock / 1000, relief: FX.LIGHT.relief, view: 0, alphaOut: 1,
-        rectFor: () => (e.flip ? { x: 1, y: 0, w: -1, h: 1 } : { x: 0, y: 0, w: 1, h: 1 }),
-        stepsFor: (d) => CORE.stepsFor(CORE.offsetFor({ x: 1, y: 0 }, v.strength, tw, th), d.w, d.h)
-      });
-      // pass 2: our composite (soft side edges, focus dimming, head opacity) over the canvas
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.useProgram(this.prog);
-      gl.bindVertexArray(this.vao);
-      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.enable(gl.SCISSOR_TEST);
-      const vx = Math.floor(x) - 1, vw = Math.ceil(x + w) + 1 - vx, vyT = Math.floor(y) - 1, vh = Math.ceil(y + h) + 1 - vyT, vy = H - vyT - vh;
-      gl.viewport(vx, vy, vw, vh); gl.scissor(Math.max(0, vx), Math.max(0, vy), vw, vh);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fboTex);
-      gl.uniform1i(this.u.uSrc, 0);
-      gl.uniform4f(this.u.uBox, bx, by, bw, bh);
-      gl.uniform4f(this.u.uExact, x, y, w, h);
-      gl.uniform2f(this.u.uSize, W, H);
+      const look = M.look;
       const bT = this.focus && !n.focus && !n.dragging ? 0.6 : 1;
       n.bright = n.bright === undefined ? bT : n.bright + (bT - n.bright) * kB;
-      gl.uniform1f(this.u.uBright, n.bright);
-      gl.uniform1f(this.u.uOpacity, Number(getComputedStyle(n.el).opacity) || 0);
-      gl.uniform1f(this.u.uFrame, n.frame ? 1 : 0);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+      const opacity = Number(getComputedStyle(n.el).opacity) || 0;
+      for (const [L, weight] of layers) {
+        if (weight <= 0.001) continue;
+        const tw = L.w, th = L.h;
+        // pass 1: ai-gen's renderer into the offscreen framebuffer, at the bust's stage position
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        this.r.draw([{ key: L.depKey, image: L.imgKey, x: bx, y: by, w: bw, h: bh }], {
+          off: CORE.offsetFor(look, v.strength, tw, th), crop: PC.cropForLook(CORE.overscanFor(v.strength, v.focus, tw, th), look), look,
+          bg: [0, 0, 0], focus: v.focus, gamma: v.gamma, contrast: v.contrast,
+          light: v.on.light ? PC.effectAmount(M.light, look) : 0,
+          rim: v.on.rim ? PC.effectAmount(FX.LIGHT.rimGain * M.light, look) : 0,
+          dust: M.dust > 0.001 ? M.dust : 0, vignette: 0, holeFill: v.on.holeFill ? 1 : 0,
+          time: this.clock / 1000, relief: FX.LIGHT.relief, view: 0, alphaOut: 1,
+          rectFor: () => (e.flip ? { x: 1, y: 0, w: -1, h: 1 } : { x: 0, y: 0, w: 1, h: 1 }),
+          stepsFor: (d) => CORE.stepsFor(CORE.offsetFor({ x: 1, y: 0 }, v.strength, tw, th), d.w, d.h)
+        });
+        // pass 2: our composite (soft side edges, focus dimming, head opacity) over the canvas
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(this.prog);
+        gl.bindVertexArray(this.vao);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.enable(gl.SCISSOR_TEST);
+        const vx = Math.floor(x) - 1, vw = Math.ceil(x + w) + 1 - vx, vyT = Math.floor(y) - 1, vh = Math.ceil(y + h) + 1 - vyT, vy = H - vyT - vh;
+        gl.viewport(vx, vy, vw, vh); gl.scissor(Math.max(0, vx), Math.max(0, vy), vw, vh);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fboTex);
+        gl.uniform1i(this.u.uSrc, 0);
+        gl.uniform4f(this.u.uBox, bx, by, bw, bh);
+        gl.uniform4f(this.u.uExact, x, y, w, h);
+        gl.uniform2f(this.u.uSize, W, H);
+        gl.uniform1f(this.u.uBright, n.bright);
+        gl.uniform1f(this.u.uOpacity, opacity * weight);
+        gl.uniform1f(this.u.uFrame, n.frame ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+      }
     }
   }
 }

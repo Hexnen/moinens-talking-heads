@@ -69,5 +69,18 @@
   "MTH.Voice.Members.Absent": "(not on the channel)",
   "MTH.Voice.Notify.Blocked": "Talking Heads: the browser blocks the connection to the Discord voice bot. Allow \"Local network\" / \"Loopback network\" for this site in the browser's site settings (padlock icon next to the address).",
   "MTH.Voice.Notify.BadSecret": "Talking Heads: the Discord voice bot rejected the secret. Copy WS_SECRET from the bot's .env into the Discord voice settings.",
-  "MTH.Voice.Notify.Unreachable": "cannot reach the Discord voice bot; retrying quietly (is it running?)"
+  "MTH.Voice.Notify.Unreachable": "cannot reach the Discord voice bot; retrying quietly (is it running?)",
+  "MTH.Settings.PlayerExpressions.Name": "Players change their character's expression",
+  "MTH.Settings.PlayerExpressions.Hint": "A player may switch the expression of a portrait of a character they own (right-click on the portrait). The GM can always do it.",
+  "MTH.Head.Expression": "Expression",
+  "MTH.Err.Expression": "Talking Heads: the expression could not be changed ({error}).",
+  "MTH.Expr.neutral": "Neutral",
+  "MTH.Expr.smile": "Smile",
+  "MTH.Expr.laugh": "Laugh",
+  "MTH.Expr.sad": "Sad",
+  "MTH.Expr.angry": "Angry",
+  "MTH.Expr.surprise": "Surprised",
+  "MTH.Expr.shy": "Shy",
+  "MTH.Expr.worry": "Worried",
+  "MTH.Expr.determined": "Determined"
 }

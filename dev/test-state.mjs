@@ -1,6 +1,6 @@
 // Stage reducer (scripts/state.mjs). Run from the module folder: node dev/test-state.mjs
 import assert from "node:assert/strict";
-import { applyOp, normalizeState, emptyState, cleanPath, cleanUuid } from "../scripts/state.mjs";
+import { applyOp, normalizeState, emptyState, cleanPath, cleanUuid, rememberedEmotion } from "../scripts/state.mjs";
 
 let passed = 0;
 const test = (name, fn) => {
@@ -119,6 +119,43 @@ test("a re-shown character returns to its old place (hide, and after clear in an
   s = run(s, { type: "show", entry: guard(9) }, { type: "hide", id: s.order[0] }, { type: "show", entry: guard(1), at: 3 });
   assert.equal(tok(s)[3], "t1", "an explicit at still wins");
   assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(s))).slots, s.slots);
+});
+
+test("re-showing a standing entry keeps its expression (img / depth / emotion) unless named explicitly", () => {
+  n = 0;
+  const neutral = { ...guard(1), img: "x/neutral.webp", depth: "x/neutral_d.webp", emotion: "neutral" };
+  let s = run(null, { type: "show", entry: neutral }, { type: "set", id: "id1", patch: { emotion: "smile", img: "x/smile.webp", depth: "x/smile_d.webp" } });
+  // toggleSelected / api.show again: entryFor gives the default look again, plus a new name
+  s = run(s, { type: "show", entry: { ...neutral, name: "Captain" } });
+  assert.equal(s.entries.id1.emotion, "smile"); assert.equal(s.entries.id1.img, "x/smile.webp"); assert.equal(s.entries.id1.depth, "x/smile_d.webp");
+  assert.equal(s.entries.id1.name, "Captain", "other fields still update in place");
+  s = run(s, { type: "show", entry: { ...neutral, emotion: "angry", img: "x/angry.webp", depth: "" }, explicit: ["emotion", "img", "depth"] });
+  assert.equal(s.entries.id1.emotion, "angry"); assert.equal(s.entries.id1.img, "x/angry.webp"); assert.equal(s.entries.id1.depth, "");
+});
+
+test("toggleSelected with one new token: the tokens already up keep their expressions", () => {
+  n = 0;
+  const look = (i, k) => ({ ...guard(i), img: `x/${k}.webp`, depth: `x/${k}_d.webp`, emotion: k });
+  let s = run(null, { type: "show", entry: look(1, "neutral") }, { type: "show", entry: look(2, "neutral") },
+    { type: "set", id: "id1", patch: { emotion: "angry", img: "x/angry.webp", depth: "x/angry_d.webp" } },
+    { type: "set", id: "id2", patch: { emotion: "sad", img: "x/sad.webp", depth: "x/sad_d.webp" } });
+  const before = structuredClone(s.entries);
+  s = run(s, ...[1, 2, 3].map((i) => ({ type: "show", entry: look(i, "neutral") })));
+  assert.deepEqual(s.entries.id1, before.id1); assert.deepEqual(s.entries.id2, before.id2);
+  assert.equal(s.entries.id3.emotion, "neutral");
+});
+
+test("the expression is remembered when a character leaves the stage (hide and clear) and survives normalize", () => {
+  n = 0;
+  let s = run(null, { type: "show", entry: { ...guard(1), emotion: "neutral" } }, { type: "show", entry: { ...guard(2), emotion: "neutral" } },
+    { type: "set", id: "id1", patch: { emotion: "smile" } }, { type: "hide", id: "id1" });
+  assert.equal(rememberedEmotion(s, guard(1)), "smile");
+  s = run(s, { type: "set", id: "id2", patch: { emotion: "determined" } }, { type: "clear" });
+  assert.equal(rememberedEmotion(s, guard(2)), "determined");
+  assert.equal(rememberedEmotion(normalizeState(JSON.parse(JSON.stringify(s))), guard(1)), "smile");
+  assert.equal(rememberedEmotion(s, guard(7)), "", "never on stage: nothing remembered");
+  const bad = normalizeState({ slots: { "t:x": { l: null, r: null, emotion: { evil: 1 } } } });
+  assert.equal(bad.slots["t:x"].emotion, undefined);
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);
