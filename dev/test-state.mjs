@@ -108,4 +108,17 @@ test("combat view is absolute and validated", () => {
   assert.equal(applyOp(s, { type: "combatView", view: "hidden" }, ctx).changed, false);
 });
 
+test("a re-shown character returns to its old place (hide, and after clear in any order)", () => {
+  n = 0;
+  const tok = (s) => s.order.map((id) => s.entries[id].tokenUuid.slice(-2));
+  let s = run(null, ...[1, 2, 3, 4].map((i) => ({ type: "show", entry: guard(i) })));
+  s = run(s, { type: "hide", id: "id2" }, { type: "show", entry: guard(5) }, { type: "show", entry: guard(2) });
+  assert.deepEqual(tok(s), ["t1", "t2", "t3", "t4", "t5"]);
+  s = run(s, { type: "clear" }, ...[4, 2, 5, 1, 3].map((i) => ({ type: "show", entry: guard(i) })));
+  assert.deepEqual(tok(s), ["t1", "t2", "t3", "t4", "t5"]);
+  s = run(s, { type: "show", entry: guard(9) }, { type: "hide", id: s.order[0] }, { type: "show", entry: guard(1), at: 3 });
+  assert.equal(tok(s)[3], "t1", "an explicit at still wins");
+  assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(s))).slots, s.slots);
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);

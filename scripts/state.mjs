@@ -61,7 +61,7 @@ export function cleanEntry(raw, id) {
 }
 
 export function emptyState() {
-  return { v: STATE_VERSION, rev: 0, order: [], entries: {}, pin: null, combatView: "thumbs" };
+  return { v: STATE_VERSION, rev: 0, order: [], entries: {}, pin: null, combatView: "thumbs", slots: {} };
 }
 
 /** Any stored value -> a valid state (order and entries agree, pin points at an entry, limits applied). */
@@ -80,7 +80,50 @@ export function normalizeState(raw) {
   }
   s.pin = typeof raw.pin === "string" && s.entries[raw.pin] ? raw.pin : null;
   s.combatView = COMBAT_VIEWS.includes(raw.combatView) ? raw.combatView : "thumbs";
+  const slots = isObj(raw.slots) ? Object.entries(raw.slots) : [];
+  for (const [k, v] of slots.slice(-SLOT_MEMORY)) {
+    if (!k || k.length > LIMITS.path + 2 || !isObj(v)) continue;
+    s.slots[k] = { l: typeof v.l === "string" ? v.l : null, r: typeof v.r === "string" ? v.r : null };
+  }
   return s;
+}
+
+/**
+ * Where a bust stood is remembered per character (user 2026-11-24: a re-shown character returns to its place).
+ * Key: the token, else the actor, else the image. A slot is the pair of neighbour keys it had when taken down.
+ */
+const SLOT_MEMORY = 48;
+export const slotKey = (e) => (e.tokenUuid ? `t:${e.tokenUuid}` : e.actorUuid ? `a:${e.actorUuid}` : `i:${e.img}`);
+
+function rememberSlots(s, ids) {
+  const keys = s.order.map((id) => slotKey(s.entries[id]));
+  for (const id of ids) {
+    const i = s.order.indexOf(id); if (i < 0) continue;
+    const k = keys[i];
+    delete s.slots[k]; // re-insert so the newest memory is last (oldest are dropped first)
+    s.slots[k] = { l: keys[i - 1] ?? null, r: keys[i + 1] ?? null };
+  }
+  const all = Object.keys(s.slots);
+  for (const k of all.slice(0, Math.max(0, all.length - SLOT_MEMORY))) delete s.slots[k];
+}
+
+/**
+ * Index to insert a re-shown entry at: right of the nearest remembered left neighbour still on stage (following the
+ * chain of left neighbours when the direct one is gone), else left of the nearest right one, else at the end.
+ * So a cleared row comes back in its old order whatever order the busts are re-shown in.
+ */
+function slotIndex(s, key) {
+  if (!s.slots[key]) return s.order.length;
+  const keys = s.order.map((id) => slotKey(s.entries[id]));
+  for (const [side, shift] of [["l", 1], ["r", 0]]) {
+    const seen = new Set([key]);
+    for (let k = s.slots[key][side]; k && !seen.has(k); k = s.slots[k]?.[side]) {
+      seen.add(k);
+      const i = keys.indexOf(k);
+      if (i >= 0) return i + shift;
+    }
+  }
+  return s.order.length;
 }
 
 /** The entry already standing for the same token (or, without a token, the same actor), or null. */
@@ -128,13 +171,14 @@ export function applyOp(prev, op, ctx = {}) {
       s.entries[id] = { ...probe, id };
       const at = own(op, "at");
       if (Number.isInteger(at) && at >= 0 && at < s.order.length) s.order.splice(at, 0, id);
-      else s.order.push(id);
+      else s.order.splice(slotIndex(s, slotKey(probe)), 0, id);
       result = { id, updated: false };
       break;
     }
     case "hide": {
       const id = own(op, "id");
       if (!s.entries[id]) return { state: base, changed: false, result: { error: "noEntry" } };
+      rememberSlots(s, [id]);
       delete s.entries[id];
       s.order = s.order.filter((x) => x !== id);
       if (s.pin === id) s.pin = null;
@@ -142,6 +186,7 @@ export function applyOp(prev, op, ctx = {}) {
     }
     case "clear":
       if (!s.order.length && s.pin === null) return { state: base, changed: false, result: null };
+      rememberSlots(s, s.order);
       s.order = []; s.entries = {}; s.pin = null;
       break;
     case "reorder": {
