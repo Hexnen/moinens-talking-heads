@@ -440,3 +440,7 @@ Każde znalezisko sprawdzone w kodzie przed decyzją.
 - P1, P2, P4, P10: zostają (P1, P2, P4, P11).
 - D1–D4: dodane jako P7, P3, P6, P5.
 - Nowe: P10 (pomiar na serwerze zdalnym, bo to prawdziwy serwer użytkownika) i P12 (zakres v1).
+
+## Decyzje użytkownika (2026-11-24)
+- **P1–P10:** przyjęte rekomendacje, bez zmian.
+- **P11 (napis „VS”) i P12 (zakres v1):** bez odpowiedzi. Na razie obowiązują rekomendacje: napis „VS”, a w v1 automatyczny VS i prezentacja postaci odpalana ręcznie.

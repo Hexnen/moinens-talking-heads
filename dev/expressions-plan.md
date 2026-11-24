@@ -440,3 +440,12 @@ Recenzja: `dev/review-expressions-plan.md`. Numery linii recenzenta dla `state.m
 - **D12 (brakujące awarie): przyjęte** (kontekst GL §6.2, aktor usunięty i kompendium §5.1/§9, dwóch MG §4.4, `e.candidates` §4.2).
 
 **Ocena pytań przez recenzenta:** Q0 dodane jako Q1; stare Q1 (technika) usunięte; Q2 bez zmian; Q3 z odwołaniem do §2.7; Q4 z prywatnością i limitem; Q5 i Q7 usunięte; Q6 rozstrzygnięte technicznie (losowy `setId`); Q8 (teraz Q5) z limitem sesji i Gemini dopiero po OpenAI. Dodane Q6: zgoda na instalację ToonOut (wymóg „pytaj przed pobraniem”).
+
+## 14. Decyzje użytkownika (2026-11-24)
+- **Bez „podmiany tylko głowy”.** Mina to nie tylko wyraz twarzy, może się zmienić też pozycja głowy. Każda mina jest więc całym obrazem: wariacją na temat portretu, o DOKŁADNIE tym samym rozmiarze co portret (np. rozmiar portretu 1024×1536 → mina też 1024×1536). Wynik modelu jest dopasowywany do wymiarów portretu. Każda mina ma własne wycięcie i własną mapę głębi. Sekcje planu o łacie głowy (head patch) są nieaktualne i trzeba je przepisać.
+- **Q1 (oryginał czy przemalowany wzorzec):** użytkownik nie zrozumiał pytania. Wyjaśnione, czeka na odpowiedź.
+- **Q2:** 9 emocji: 8 bazowych plus „zdeterminowany” (nieśmiały zostaje).
+- **Q3:** tak, gracz może zmieniać minę swojej postaci, jeśli MG włączy to ustawieniem świata.
+- **Q4:** bez min z czatu, ani znacznika `:klucz:`, ani klasyfikatora. Minę zmienia się tylko ręcznie.
+- **Q5:** tak, pierwszy płatny test zatwierdzony (jeden portret z Invincible, GPT Image 2.6 medium, limit 1 $).
+- **Q6:** tak, ToonOut w fazie 4 (instalacja/pobranie i tak dopiero za osobną zgodą w momencie instalacji).
