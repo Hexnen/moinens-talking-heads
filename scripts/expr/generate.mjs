@@ -16,7 +16,7 @@ import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId } from "./gen-plan.mjs";
 import {
   exprDepthSettings, depthReadiness, depthErrorCode, makeSerial, makeOnce, genExprDepthSettings, pickStyleRef, portraitDepthCandidates,
-  withinApproved, STYLE_DEFAULT
+  withinApproved, STYLE_DEFAULT, cleanDepthMode, batchDepthSettings, genDepthRawName, depthBatchFailures
 } from "./depth-plan.mjs";
 
 export const AIGEN = "moinens-ai-gen";
@@ -180,6 +180,10 @@ const genLib = async () => {
   ]);
   return { G, F, R, S, C };
 };
+/** ai-gen's depth batch (depth/gen-batch.mjs); null when this ai-gen version has none. */
+const genBatchLib = async () => { try { return await import(`${AIGEN_SCRIPTS}/depth/gen-batch.mjs`); } catch { return null; } };
+/** "batch" | "now" of a run's depthGen ({approved, mode}); an old payload without a mode was a sync run. */
+const depthModeOf = (dg) => (dg?.mode === "batch" ? "batch" : "now");
 
 /** The type's depth settings turned into a generative expression run with this style example (path). */
 export async function genDepthSettings(styleRef) {
@@ -218,20 +222,28 @@ export async function styleRefFor(actor, key) {
   return pickStyleRef({ key, portraitDepth: await portraitDepthOf(actor), anchorDepth: set.anchor?.depth ?? "", fallback });
 }
 
+/** The type's generative settings for a mode: a batch run swaps a model without the Batch API for 2.5 Sunburst. */
+async function genDepthForMode(styleRef, mode) {
+  const d = await genDepthSettings(styleRef);
+  const canBatch = aigen()?.providers?.supportsBatchFor;
+  return mode === "batch" ? batchDepthSettings(d, canBatch) : d;
+}
+
 /**
- * What one paid map costs here (the same estimate ai-gen's engine makes: genDepthConfig + estimateInfo, 2 references)
- * and whether the provider has a key. Never throws: {ok:false, error} on failure.
+ * What one paid map costs here (the same estimate ai-gen's engine makes: genDepthConfig + estimateInfo, 2 references;
+ * mode "batch" = Batch API rates) and whether the provider has a key. Never throws: {ok:false, error} on failure.
  */
-export async function estimateGenDepth(canvas) {
+export async function estimateGenDepth(canvas, mode = "batch") {
   try {
     const { G, F } = await genLib();
-    const depth = await genDepthSettings("style");
+    const m = cleanDepthMode(mode);
+    const depth = await genDepthForMode("style", m);
     const cfg = G.genDepthConfig(depth, { width: canvas?.w || 1024, height: canvas?.h || 1536 });
-    const info = F.estimateInfo(cfg, 2, "sync");
+    const info = F.estimateInfo(cfg, 2, m === "batch" ? "batch" : "sync");
     const api = aigen();
     const hasKey = !!api?.estimateGeneration?.({ typeKey: TYPE_KEY, provider: cfg.provider, model: cfg.model, quality: cfg.quality, width: cfg.width, height: cfg.height })?.hasKey;
     const modelLabel = api?.providers?.listModels?.(cfg.provider)?.find((m) => m.id === cfg.model)?.label ?? cfg.model;
-    return { ok: true, perMap: info.display, source: info.source, hasKey, provider: cfg.provider, model: cfg.model, modelLabel, quality: cfg.quality, size: `${cfg.width}×${cfg.height}` };
+    return { ok: true, mode: m, perMap: info.display, source: info.source, hasKey, provider: cfg.provider, model: cfg.model, modelLabel, quality: cfg.quality, size: `${cfg.width}×${cfg.height}` };
   } catch (e) {
     console.warn(`${MODULE_ID} | depth estimate`, e);
     return { ok: false, error: String(e?.message ?? e) };
@@ -265,6 +277,113 @@ async function genDepthRun(path, gen) {
     depthNotice(code);
     return { depth: "", error: code };
   }
+}
+
+// ------------------------------------------------------------------------------------------------ depth through the Batch API
+// The default since 2026-11-24 (depth-plan.mjs): the maps of one run go out as ONE batch (ai-gen depth/gen-batch.mjs, the
+// same request as the sync engine), half price, back within 24 h. Each result is saved losslessly next to the keyed
+// picture by ai-gen and handed to onDepthResult (registered at every start, so it also applies after a reload), which
+// turns it into the map with ai-gen's runDepth({recover}) (no new call) and marks the item's depth ready.
+
+/**
+ * Submit the depth maps of `keys` (items with a keyed picture) of one actor as one batch. The GM approved `approved` USD
+ * per map before; a batch whose per-map estimate is now above it is not sent ("notApproved").
+ * @returns {Promise<{rec:object|null, keys:string[], skipped:{key:string, error:string}[]}>}  throws on a submit error
+ */
+export async function submitDepthBatch(actor, keys, { approved } = {}) {
+  const out = { rec: null, keys: [], skipped: [] };
+  const api = aigen();
+  const B = api ? await genBatchLib() : null;
+  if (!api || !B?.submitGenerativeDepthBatch) { depthNotice("noDepthApi"); out.skipped = keys.map((key) => ({ key, error: "noDepthApi" })); return out; }
+  const set = normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET];
+  const items = [];
+  for (const key of keys) {
+    const it = set.items[key];
+    if (!it?.keyed) { out.skipped.push({ key, error: "noKeyed" }); continue; }
+    const style = await styleRefFor(actor, key);
+    if (!style) { depthNotice("noStyleRef"); out.skipped.push({ key, error: "noStyleRef" }); continue; }
+    const r = rnd();
+    items.push({
+      id: itemId(`dpt-${key}`, r), path: it.keyed, style: style.path, name: `${key} depth`, saveTo: genDepthRawName(it.keyed, r),
+      payload: { kind: "depth", actorUuid: actor.uuid, key, keyed: it.keyed, style: style.path, styleSource: style.source }
+    });
+  }
+  if (!items.length) return out;
+  const { G, F } = await genLib();
+  const depth = await genDepthForMode("", "batch");
+  const canvas = set.canvas ?? { w: 1024, h: 1536 };
+  const cfg = G.genDepthConfig(depth, { width: canvas.w, height: canvas.h });
+  const per = F.estimateInfo(cfg, 2, "batch").display;
+  if (!withinApproved(approved, { usd: per })) {
+    depthNotice("notApproved");
+    out.skipped.push(...items.map((i) => ({ key: i.payload.key, error: "notApproved" })));
+    return out;
+  }
+  for (const i of items) Object.assign(i.payload, { model: cfg.model, quality: cfg.quality });
+  out.rec = await B.submitGenerativeDepthBatch({ depth, apply: APPLY_ID, items, typeKey: TYPE_KEY, caller: MODULE_ID });
+  out.keys = items.map((i) => i.payload.key);
+  console.info(`${MODULE_ID} | depth batch ${out.rec?.id}: ${out.keys.join(", ")} (${cfg.model} ${cfg.quality}, ~$${per.toFixed(4)} a map)`);
+  startPolling();
+  return out;
+}
+
+/** Submit and report (never throws): used after pictures arrive, where a failed depth order must not fail the picture. */
+async function orderDepthBatch(actor, keys, depthGen) {
+  try {
+    const r = await submitDepthBatch(actor, keys, { approved: depthGen?.approved });
+    if (r.keys.length) ui.notifications?.info(game.i18n.format("MTH.Gen.Notify.DepthSubmitted", { name: actor.name, n: r.keys.length }));
+    return r;
+  } catch (e) {
+    console.error(`${MODULE_ID} | depth batch for ${actor.name}`, e);
+    ui.notifications?.error(game.i18n.format("MTH.Gen.Notify.DepthBatchError", { name: actor.name, error: e?.message ?? String(e) }), { permanent: true });
+    return { rec: null, keys: [], skipped: keys.map((key) => ({ key, error: "failed" })) };
+  }
+}
+
+/** A finished depth map of our batch: the provider's picture is saved at `path`; make the map from it and mark it ready. */
+async function onDepthResult({ path, payload }) {
+  const p = payload ?? {};
+  const actor = p.actorUuid ? await fromUuid(p.actorUuid).catch(() => null) : null;
+  if (!actor) throw Object.assign(new Error(`The actor ${p.actorUuid} is gone; the depth picture stays at ${path}.`), { permanent: true });
+  const same = (a) => a.sets[SET].items[p.key]?.keyed === p.keyed;
+  const changed = () => Object.assign(new Error(`${actor.name} / ${p.key}: the picture changed after this depth map was ordered; the depth picture stays at ${path}.`), { permanent: true });
+  if (!same(normalizeArt(actor.getFlag(MODULE_ID, "art")))) throw changed();
+  setProgress(actor.uuid, p.key, "depth");
+  try {
+    const { R } = await genLib();
+    const depth = await genDepthSettings(p.style ?? "");
+    let r;
+    try {
+      r = await R.runDepth({
+        path: p.keyed, depth, typeKey: TYPE_KEY,
+        recover: { candidatePath: path, cost: 0, model: [p.model ?? "generative", p.quality ?? "", "(batch)"].filter(Boolean).join(" ") },
+        ui: { confirmDownload: async () => false, confirmPaid: async () => false }   // recover: nothing to download or pay
+      });
+    } catch (e) {
+      const code = depthErrorCode(e);
+      depthNotice(code);
+      throw Object.assign(e instanceof Error ? e : new Error(String(e)), code === "flat" ? { permanent: true } : {});
+    }
+    if (!r?.depthPath) throw new Error(`No depth map was written for ${path}.`);
+    const next = await writeArt(actor, (a) => (same(a) ? setExpressionDepth(a, p.key, r.depthPath) : null));
+    if (!next) throw changed();
+    console.info(`${MODULE_ID} | depth ${p.keyed}: batch map ${r.depthPath}, style ${p.styleSource ?? ""} ${p.style ?? ""}`);
+    await refreshStage(actor, p.key);
+  } finally { setProgress(actor.uuid, p.key, null); }
+}
+
+// one message per finished batch with depth maps that did not arrive (ai-gen's batch window has the details and retry)
+const reportedBatches = new Set();
+function onBatchUpdate(rec) {
+  if (!game.user?.isGM || !rec?.id || reportedBatches.has(rec.id)) return;
+  if (!["done", "error", "cancelled"].includes(rec.status)) return;
+  if (!rec.completedAt || Date.now() - rec.completedAt > 15 * 60_000) return;   // old records seen at start-up
+  reportedBatches.add(rec.id);
+  const fails = depthBatchFailures(rec, APPLY_ID);
+  if (!fails.length) return;
+  const nameOf = (uuid) => game.actors?.find?.((a) => a.uuid === uuid)?.name ?? "";
+  const list = fails.map((f) => `${nameOf(f.actorUuid)} ${f.key}: ${f.error}`.trim()).join("; ");
+  ui.notifications?.warn(game.i18n.format("MTH.Gen.Notify.DepthBatchFailed", { n: fails.length, list }), { permanent: true });
 }
 
 // ------------------------------------------------------------------------------------------------ flag queue
@@ -319,9 +438,11 @@ export async function processResult(j) {
     const cut = chromaCutout(px.data, canvas.w, canvas.h, { key: keyColor(kc).rgb });
     if (!cut) throw Object.assign(new Error("noKey"), { permanent: true, keyedPath });
     const imgPath = await uploadPng(dir, st.cut, await encodeRgba(cut.rgba, canvas.w, canvas.h));
-    setProgress(actor.uuid, key, "depth");
-    // j.depthGen = {approved}: the GM chose depth through the API and confirmed its cost with this run
-    const d = await depthFor(keyedPath, j.depthGen ? { gen: { ...j.depthGen, actor, key } } : {});
+    // j.depthGen = {approved, mode}: the GM chose depth through the API and confirmed its cost with this run. Batch mode:
+    // the map is ordered after the flag is written (below, or by the caller for a whole Now run: j.deferDepth)
+    const batchDepth = !!j.depthGen && depthModeOf(j.depthGen) === "batch";
+    if (!batchDepth) setProgress(actor.uuid, key, "depth");
+    const d = batchDepth ? { depth: "", error: "" } : await depthFor(keyedPath, j.depthGen ? { gen: { ...j.depthGen, actor, key } } : {});
     const at = Date.now();
     const common = { img: imgPath, depth: d.depth, raw: j.rawPath, keyed: keyedPath, model: j.model, quality: j.quality, cost: Number(j.cost) || 0 };
     if (kind === "anchor") {
@@ -332,7 +453,8 @@ export async function processResult(j) {
     }
     await refreshStage(actor, key);
     setProgress(actor.uuid, key, null);
-    return { key, img: imgPath, depth: d.depth, depthError: d.error, chroma: cut.stats, fit: px.fit };
+    if (batchDepth && !j.deferDepth) await orderDepthBatch(actor, [key], j.depthGen);
+    return { key, img: imgPath, depth: d.depth, depthError: d.error, depthBatch: batchDepth, chroma: cut.stats, fit: px.fit };
   } catch (e) {
     setProgress(actor.uuid, key, "failed");
     throw e;
@@ -408,7 +530,13 @@ async function generateNow({ actor, kind, key, prompt, editImage, canvas, setId,
  * @returns {Promise<{done:string[], failed:{key:string, error:string}[], cost:number}>}
  */
 export async function runNow(actor, jobs, opts, { signal } = {}) {
-  const out = { done: [], failed: [], cost: 0 };
+  const out = { done: [], failed: [], cost: 0, depthBatch: null };
+  // depth through the Batch API: one batch for the whole run, ordered after the last picture
+  const batchDepth = !!opts.depthGen && depthModeOf(opts.depthGen) === "batch";
+  const finish = async () => {
+    if (batchDepth && out.done.length) out.depthBatch = await orderDepthBatch(actor, [...out.done], opts.depthGen);
+    return out;
+  };
   const { provider, model } = opts;
   let art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
   let setId = runSetId(art.sets[SET]);
@@ -419,7 +547,7 @@ export async function runNow(actor, jobs, opts, { signal } = {}) {
     try {
       const g = await generateNow({ actor, kind: "anchor", prompt: jobs.anchorPrompt, editImage: src, canvas, setId, quality: opts.anchorQuality, provider, model, signal });
       out.cost += g.cost;
-      await processResult({ actor, kind: "anchor", r: g.r, rawPath: g.rawPath, canvas, setId, keyColor: opts.keyColor, model, quality: opts.anchorQuality, cost: g.cost, src, depthGen: opts.depthGen });
+      await processResult({ actor, kind: "anchor", r: g.r, rawPath: g.rawPath, canvas, setId, keyColor: opts.keyColor, model, quality: opts.anchorQuality, cost: g.cost, src, depthGen: opts.depthGen, deferDepth: batchDepth });
       out.done.push("neutral");
     } catch (e) {
       out.failed.push({ key: "neutral", error: String(e?.message ?? e) });
@@ -428,7 +556,7 @@ export async function runNow(actor, jobs, opts, { signal } = {}) {
     art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
   }
   const anchor = art.sets[SET].anchor;
-  if (jobs.items.length && !anchor) throw new Error("noAnchor");
+  if (jobs.items.length && !anchor) { await finish(); throw new Error("noAnchor"); }
   setId = art.sets[SET].id;
   const canvas = art.sets[SET].canvas;
   const queue = [...jobs.items];
@@ -439,7 +567,7 @@ export async function runNow(actor, jobs, opts, { signal } = {}) {
       try {
         const g = await generateNow({ actor, kind: "expr", key: it.key, prompt: it.prompt, editImage: anchor.keyed, canvas, setId, quality: opts.quality, provider, model, signal });
         out.cost += g.cost;
-        await processResult({ actor, kind: "expr", key: it.key, r: g.r, rawPath: g.rawPath, level: it.level, model, quality: opts.quality, cost: g.cost, anchorAt: anchor.at, depthGen: opts.depthGen });
+        await processResult({ actor, kind: "expr", key: it.key, r: g.r, rawPath: g.rawPath, level: it.level, model, quality: opts.quality, cost: g.cost, anchorAt: anchor.at, depthGen: opts.depthGen, deferDepth: batchDepth });
         out.done.push(it.key);
       } catch (e) {
         out.failed.push({ key: it.key, error: String(e?.message ?? e) });
@@ -447,7 +575,7 @@ export async function runNow(actor, jobs, opts, { signal } = {}) {
     }
   };
   await Promise.all(Array.from({ length: Math.min(FAST_PARALLEL, queue.length) }, worker));
-  return out;
+  return finish();
 }
 
 // ------------------------------------------------------------------------------------------------ Batch
@@ -465,7 +593,7 @@ async function submitExpressions(actor, items, opts) {
       name: stems(it.key, r).raw, editImage: set.anchor.keyed, width: set.canvas.w, height: set.canvas.h,
       saveTo: { dir: setDir(set.id), name: stems(it.key, r).raw },
       payload: { kind: "expr", actorUuid: actor.uuid, key: it.key, r, level: cleanLevel(it.level), quality: opts.quality, model: opts.model, anchorAt: set.anchor.at,
-        ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0 } } : {}) }
+        ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {}) }
     };
   });
   const rec = await aigen().submitImageBatch({ typeKey: TYPE_KEY, apply: APPLY_ID, items: list, provider: opts.provider, model: opts.model, quality: opts.quality, caller: MODULE_ID });
@@ -486,7 +614,7 @@ export async function runBatch(actor, jobs, opts) {
   const then = jobs.items.length ? {
     items: jobs.items.map((it) => ({ key: it.key, level: it.level, ...(it.clause !== clauseFor(it.key, it.level) ? { clause: it.clause } : {}) })),
     quality: opts.quality, model: opts.model, provider: opts.provider,
-    ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0 } } : {})
+    ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {})
   } : null;
   const rec = await aigen().submitImageBatch({
     typeKey: TYPE_KEY, apply: APPLY_ID, provider: opts.provider, model: opts.model, quality: opts.anchorQuality, caller: MODULE_ID,
@@ -494,7 +622,7 @@ export async function runBatch(actor, jobs, opts) {
       id: itemId("anchor", r), description: jobs.anchorPrompt, name: st.raw, editImage: src, width: canvas.w, height: canvas.h,
       saveTo: { dir: setDir(setId), name: st.raw },
       payload: { kind: "anchor", actorUuid: actor.uuid, r, setId, canvas, keyColor: cleanKeyId(opts.keyColor), src, quality: opts.anchorQuality, model: opts.model, then,
-        ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0 } } : {}) }
+        ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {}) }
     }]
   });
   startPolling();
@@ -519,6 +647,8 @@ async function onBatchResult({ path, payload, cost }) {
         .then(() => ui.notifications?.info(game.i18n.format("MTH.Gen.Notify.ExprSubmitted", { name: actor.name, n: items.length })))
         .catch((e) => { console.error(`${MODULE_ID} | expressions batch after the anchor`, e); ui.notifications?.error(game.i18n.format("MTH.Gen.Notify.ExprFailed", { name: actor.name, error: e.message })); }), 0);
     }
+  } else if (p.kind === "depth") {
+    await onDepthResult({ path, payload: p });
   } else if (p.kind === "expr") {
     await processResult({ actor, kind: "expr", key: p.key, r: p.r, rawPath: path, level: p.level, model: p.model, quality: p.quality, cost, anchorAt: p.anchorAt, depthGen: p.depthGen ?? null });
   } else throw Object.assign(new Error("unknown payload"), { permanent: true });
@@ -572,5 +702,6 @@ function registerWithAigen(api) {
 
 export function registerGeneration() {
   Hooks.on("aiImageGen.ready", registerWithAigen);
+  Hooks.on("aiImageGen.batchUpdate", onBatchUpdate);
   Hooks.once("ready", () => { const api = aigen(); if (api?.registerBatchApply) registerWithAigen(api); });
 }

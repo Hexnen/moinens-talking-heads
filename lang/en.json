@@ -163,8 +163,9 @@
   "MTH.Gen.DepthReady": "Depth maps: {model}, made in this browser right after each cutout.",
   "MTH.Gen.DepthEngine.label": "Depth maps",
   "MTH.Gen.DepthEngine.browser": "In this browser (Depth Anything, free)",
-  "MTH.Gen.DepthEngine.generative": "Image model through the API (paid)",
-  "MTH.Gen.DepthEngine.hint": "Through the API each map is drawn in the style of one of your good maps: the character's portrait map, else its anchor's map, else the default example (module settings). Sharper than Depth Anything; costs one image call per map.",
+  "MTH.Gen.DepthEngine.batch": "Image model through the API, batch (half price, arrives later)",
+  "MTH.Gen.DepthEngine.now": "Image model through the API, now (full price)",
+  "MTH.Gen.DepthEngine.hint": "Through the API each map is drawn in the style of one of your good maps: the character's portrait map, else its anchor's map, else the default example (module settings). Sharper than Depth Anything. Batch (default): GPT Image 2.5 Sunburst at half price, the maps arrive a few minutes after the pictures (at most 24 h) and are applied even after a reload. Now: full price, while you wait.",
   "MTH.Gen.DepthGen": "Make the depth map again through the API (paid, asks first)",
   "MTH.Gen.DepthGenReady": "Depth maps: {model} {quality} through the API, about {cost} per map, made right after each cutout.",
   "MTH.Gen.DepthStyleLine": "Style example: anchor = {anchor}; expressions = {expr}",
@@ -228,5 +229,11 @@
   "MTH.Show.Err.emptyCast": "Nobody in this combat can be shown in the VS screen.",
   "MTH.Show.Err.notActor": "That is not a character.",
   "MTH.Show.Err.noCombat": "There is no combat.",
-  "MTH.Show.Err.notOwner": "You do not own this character."
+  "MTH.Show.Err.notOwner": "You do not own this character.",
+  "MTH.Gen.Status.depthBatch": "depth map in batch…",
+  "MTH.Gen.DepthGenReadyBatch": "Depth maps: {model} {quality} through the Batch API, about {cost} per map, ordered right after each cutout and applied when they arrive.",
+  "MTH.Gen.DepthConfirm.Batch": "Sent as one batch: half price; the maps arrive within minutes (at most 24 h) and are applied even after a reload. This is an estimate; the real cost is written to the Moinens AI Gen log.",
+  "MTH.Gen.Notify.DepthSubmitted": "Talking Heads: {n} depth map(s) of {name} sent as a batch; each is applied when it arrives.",
+  "MTH.Gen.Notify.DepthBatchError": "Talking Heads: the depth maps of {name} could not be sent as a batch ({error}). The pictures are saved without a map; use the Depth button.",
+  "MTH.Gen.Notify.DepthBatchFailed": "Talking Heads: {n} depth map(s) from a batch did not arrive: {list}. Details and retry: Moinens AI Gen's batch window."
 }

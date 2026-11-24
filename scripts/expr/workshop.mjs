@@ -8,23 +8,32 @@ import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY
 import { planJobs, overCap } from "./gen-plan.mjs";
 import {
   aigen, canGenerate, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, writeArt,
-  regenerateDepth, startPolling, depthStatus, estimateGenDepth, styleRefFor, STYLE_SETTING
+  regenerateDepth, startPolling, depthStatus, estimateGenDepth, styleRefFor, STYLE_SETTING, submitDepthBatch
 } from "./generate.mjs";
-import { DEPTH_CODES, cleanDepthEngine, genDepthCost, depthKeys, STYLE_DEFAULT } from "./depth-plan.mjs";
+import {
+  DEPTH_CODES, cleanDepthEngine, cleanDepthMode, genDepthCost, depthKeys, STYLE_DEFAULT, DEPTH_CHOICES, depthChoiceOf, depthPrefsOf,
+  migrateDepthPrefs, DEPTH_PREFS_V
+} from "./depth-plan.mjs";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
 const t = (k, data) => (data ? game.i18n.format(`MTH.Gen.${k}`, data) : game.i18n.localize(`MTH.Gen.${k}`));
 const PREFS = "genPrefs";
 const usd = (v) => `$${(Number(v) || 0).toFixed(3)}`;
-// depthEngine: "browser" (Depth Anything in this browser, free) or "generative" (image model through the API, paid; see
-// depth-plan.mjs). The default stays local until the user decides (test 2026-11-24 recommends the API, plan §8 phase 2).
-const DEFAULT_PREFS = Object.freeze({ provider: "openai", model: "gpt-image-2.5-flare", mode: "batch", quality: "medium", anchorQuality: "high", cap: 1, keyColor: DEFAULT_KEY, depthEngine: "browser" });
+// depthEngine: "generative" (image model through the API, paid; default) or "browser" (Depth Anything in this browser,
+// free); depthMode for the API: "batch" (Batch API, half price, arrives later; default) or "now" (sync). User decision
+// 2026-11-24 after the measured test (depth-plan.mjs): GPT Image 2.5 Sunburst low through the Batch API is the default.
+// depthV: saved prefs from before that decision get the new default once (migrateDepthPrefs), later choices are kept.
+const DEFAULT_PREFS = Object.freeze({ provider: "openai", model: "gpt-image-2.5-flare", mode: "batch", quality: "medium", anchorQuality: "high", cap: 1, keyColor: DEFAULT_KEY,
+  depthEngine: "generative", depthMode: "batch", depthV: DEPTH_PREFS_V });
 
 function prefs() {
   let p = {};
-  try { p = game.settings.get(MODULE_ID, PREFS) ?? {}; } catch { /* not registered */ }
-  return { ...DEFAULT_PREFS, ...p };
+  try { p = game.settings.get(MODULE_ID, PREFS) ?? {}; } catch { return { ...DEFAULT_PREFS }; }
+  const m = migrateDepthPrefs(p);
+  const out = { ...DEFAULT_PREFS, ...m.prefs };
+  if (m.changed && Object.keys(p).length) savePrefs(out);   // once: the old saved "browser" was the old default
+  return out;
 }
 const savePrefs = (p) => game.settings.set(MODULE_ID, PREFS, p).catch(() => {});
 
@@ -91,11 +100,12 @@ export class ExpressionWorkshop extends ApplicationV2 {
     // whether new pictures will get their map automatically (model in this browser's cache, WebGPU, settings), or, with
     // depth through the API, what a map costs and which style example it gets
     const depthEngine = cleanDepthEngine(this.prefs.depthEngine);
+    const depthMode = cleanDepthMode(this.prefs.depthMode);
     const genDepth = gen && depthEngine === "generative" ? await this.#genDepthInfo() : null;
     const depth = gen && !genDepth ? await depthStatus() : null;
     const pend = pendingBatches(this.actor.uuid);
     const pendKeys = new Map();
-    for (const p of pend) { pendKeys.set(p.key, "batch"); for (const k of p.then) pendKeys.set(k, "afterAnchor"); }
+    for (const p of pend) { pendKeys.set(p.key, p.kind === "depth" ? "depthBatch" : "batch"); for (const k of p.then) pendKeys.set(k, "afterAnchor"); }
     const prog = progress.get(this.actor.uuid) ?? new Map();
     const keys = ["neutral", ...GENERATED_KEYS, ...set.order.filter((k) => !CATALOG[k])];
     const tiles = keys.map((key) => {
@@ -121,13 +131,13 @@ export class ExpressionWorkshop extends ApplicationV2 {
     return {
       gen, src, set, tiles, est, estError, jobs, models, cur, pend, prefs: this.prefs, busy: this.busy,
       noAigen: !aigen(), canBatch: !!cur?.batch, qualities: cur?.qualities ?? null,
-      canvas: this.canvasSize, onStage: !!this.#entryId(), depth, genDepth, depthEngine
+      canvas: this.canvasSize, onStage: !!this.#entryId(), depth, genDepth, depthEngine, depthMode, depthChoice: depthChoiceOf(this.prefs)
     };
   }
 
-  /** Depth through the API: cost of one map + the style examples of the anchor and of an expression (never throws). */
+  /** Depth through the API: cost of one map (batch or now) + the style examples of the anchor and of an expression (never throws). */
   async #genDepthInfo() {
-    const est = await estimateGenDepth(this.canvasSize);
+    const est = await estimateGenDepth(this.canvasSize, cleanDepthMode(this.prefs.depthMode));
     let anchor = null, expr = null;
     try { [anchor, expr] = await Promise.all([styleRefFor(this.actor, "neutral"), styleRefFor(this.actor, "smile")]); }
     catch (e) { console.warn(`${MODULE_ID} | depth style example`, e); }
@@ -182,7 +192,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const d = c.depth, dStep = d?.step, g = c.genDepth;
     const styleText = (st) => (st ? `${t(`DepthStyleSource.${st.source}`)}: ${st.path.split("/").pop()}` : t("DepthStyleSource.none"));
     const depthLine = g ? (!g.ok ? `<p class="notification warning mth-ws-depth">${esc(g.error)}</p>`
-      : `<p class="hint mth-ws-depth">${esc(t("DepthGenReady", { model: g.modelLabel, quality: g.quality, cost: usd(g.perMap) }))}<br>
+      : `<p class="hint mth-ws-depth">${esc(t(g.mode === "batch" ? "DepthGenReadyBatch" : "DepthGenReady", { model: g.modelLabel, quality: g.quality, cost: usd(g.perMap) }))}<br>
          ${esc(t("DepthStyleLine", { anchor: styleText(g.styleAnchor), expr: styleText(g.styleExpr) }))}${g.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}</p>`)
       : !d ? "" : d.ok ? `<p class="hint mth-ws-depth">${esc(t("DepthReady", { model: `${dStep.label} ${dStep.dtype}` }))}</p>`
       : `<p class="notification warning mth-ws-depth">${esc(game.i18n.format(`MTH.Gen.DepthProblem.${d.code}`, { model: dStep?.label ?? "", size: dStep?.sizeMB ? `${dStep.sizeMB} MB` : "" }).replace(/^Talking Heads: /, ""))}</p>`;
@@ -198,8 +208,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="form-group"><label>${esc(t("Quality.expr"))}</label><div class="form-fields"><select name="quality"${c.busy ? " disabled" : ""}>${c.qualities.map((q) => opt(q, q, q === c.prefs.quality)).join("")}</select></div></div>` : ""}
         <div class="form-group"><label>${esc(t("KeyColor"))}</label><div class="form-fields"><select name="keyColor"${c.busy ? " disabled" : ""}>${Object.keys(KEY_COLORS).map((k) => opt(k, t(`Key.${k}`), k === cleanKeyId(c.prefs.keyColor))).join("")}</select></div>
           <p class="hint">${esc(t("KeyColorHint"))}</p></div>
-        <div class="form-group"><label>${esc(t("DepthEngine.label"))}</label><div class="form-fields"><select name="depthEngine"${c.busy ? " disabled" : ""}>
-          ${["browser", "generative"].map((e) => opt(e, t(`DepthEngine.${e}`), e === c.depthEngine)).join("")}</select></div>
+        <div class="form-group"><label>${esc(t("DepthEngine.label"))}</label><div class="form-fields"><select name="depthChoice"${c.busy ? " disabled" : ""}>
+          ${DEPTH_CHOICES.map((e) => opt(e, t(`DepthEngine.${e}`), e === c.depthChoice)).join("")}</select></div>
           <p class="hint">${esc(t("DepthEngine.hint"))}</p></div>
         <div class="form-group"><label>${esc(t("Cap"))}</label><div class="form-fields"><input type="number" name="cap" min="0" step="0.05" value="${esc(c.prefs.cap)}"${c.busy ? " disabled" : ""}></div>
           <p class="hint">${esc(t("CapHint"))}</p></div>
@@ -230,7 +240,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       else if (el.name?.startsWith("level-")) this.levels[el.name.slice(6)] = cleanLevel(el.value);
       else if (el.name === "model") { const [provider, model] = el.value.split("|"); Object.assign(this.prefs, { provider, model }); this.#fitPrefs(); savePrefs(this.prefs); }
       else if (["mode", "quality", "anchorQuality", "keyColor"].includes(el.name)) { this.prefs[el.name] = el.value; savePrefs(this.prefs); }
-      else if (el.name === "depthEngine") { this.prefs.depthEngine = cleanDepthEngine(el.value); savePrefs(this.prefs); }
+      else if (el.name === "depthChoice") { Object.assign(this.prefs, depthPrefsOf(el.value), { depthV: DEPTH_PREFS_V }); savePrefs(this.prefs); }
       else if (el.name === "cap") { this.prefs.cap = Math.max(0, Number(el.value) || 0); savePrefs(this.prefs); }
       else return;
       this.render();
@@ -269,11 +279,11 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (!est.hasKey) return ui.notifications.warn(t("NoKey"));
     if (genDepth && !est.depth?.ok) return ui.notifications.warn(est.depth?.code === "noKey" ? t("NoKey") : t("DepthNoEstimate", { error: genDepth.error ?? est.depth?.code ?? "" }));
     if (overCap(est.total, p.cap)) return ui.notifications.warn(t("OverCap", { cap: usd(p.cap) }));
-    if (genDepth) p.depthGen = { approved: genDepth.perMap };
+    if (genDepth) p.depthGen = { approved: genDepth.perMap, mode: genDepth.mode === "batch" ? "batch" : "now" };
     const lines = [
       jobs.anchor ? `<li>${esc(t("Anchor"))} (${esc(p.anchorQuality)}): ${usd(est.anchor)}</li>` : "",
       jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => `${i.key} L${i.level}`).join(", "))}</small></li>` : "",
-      est.depth ? `<li>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}<br><small>${esc(`${genDepth.modelLabel} ${genDepth.quality}`)} · ${esc(t("DepthStyleLine", { anchor: this.#styleText(genDepth.styleAnchor), expr: this.#styleText(genDepth.styleExpr) }))}</small></li>` : ""
+      est.depth ? `<li>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}<br><small>${esc(`${genDepth.modelLabel} ${genDepth.quality} · ${t(genDepth.mode === "batch" ? "DepthEngine.batch" : "DepthEngine.now")}`)} · ${esc(t("DepthStyleLine", { anchor: this.#styleText(genDepth.styleAnchor), expr: this.#styleText(genDepth.styleExpr) }))}</small></li>` : ""
     ].join("");
     const ok = await DialogV2.confirm({
       window: { title: t("Confirm.Title") },
@@ -290,7 +300,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         startPolling();
       } else {
         const r = await runNow(this.actor, jobs, p);
-        const msg = t("Notify.NowDone", { name: this.actor.name, done: r.done.length, cost: usd(r.cost) });
+        const msg = t("Notify.NowDone", { name: this.actor.name, done: r.done.length, cost: usd(r.cost) });   // a depth batch reports itself
         if (r.failed.length) ui.notifications.warn(`${msg} ${t("Notify.Failed", { list: r.failed.map((f) => `${f.key}: ${f.error}`).join("; ") })}`);
         else ui.notifications.info(msg);
       }
@@ -331,6 +341,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   async #confirmDepth(keys) {
     if (cleanDepthEngine(this.prefs.depthEngine) !== "generative") return { gen: null };
     const g = await this.#genDepthInfo();
+    const batch = g.mode === "batch";
     const cost = genDepthCost({ n: keys.length, perMap: g.ok ? g.perMap : NaN, hasKey: g.hasKey, cap: this.prefs.cap });
     if (cost.code === "noKey") { ui.notifications.warn(t("NoKey")); return null; }
     if (cost.code === "noEstimate") { ui.notifications.warn(t("DepthNoEstimate", { error: g.error ?? "" })); return null; }
@@ -339,20 +350,32 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const list = keys.map((k, i) => `${k}: ${this.#styleText(styles[i])}`).join(", ");
     const ok = await DialogV2.confirm({
       window: { title: t("DepthConfirm.Title") },
-      content: `<p>${esc(t("DepthConfirm.Text", { name: this.actor.name, n: keys.length, model: g.modelLabel, quality: g.quality }))}</p>
+      content: `<p>${esc(t("DepthConfirm.Text", { name: this.actor.name, n: keys.length, model: g.modelLabel, quality: g.quality }))} ${esc(t(batch ? "DepthEngine.batch" : "DepthEngine.now"))}.</p>
         <p><small>${esc(list)}</small></p><p><strong>${esc(t("Estimate"))}: ${keys.length} × ${usd(g.perMap)} = ${usd(cost.total)}</strong></p>
-        <p class="hint">${esc(t("Confirm.Now"))}</p>`,
+        <p class="hint">${esc(t(batch ? "DepthConfirm.Batch" : "Confirm.Now"))}</p>`,
       rejectClose: false, modal: true
     });
-    return ok ? { gen: { approved: g.perMap } } : null;
+    return ok ? { gen: { approved: g.perMap, mode: batch ? "batch" : "now" } } : null;
   }
 
-  /** Make the maps of `keys` one after another (paid ones after #confirmDepth). */
+  /** Make the maps of `keys` one after another (paid ones after #confirmDepth); through the Batch API: one batch. */
   async #depthFor(keys) {
     if (!keys.length) return;
     const c = await this.#confirmDepth(keys);
     if (!c) return;
     this.busy = true; this.render();
+    if (c.gen?.mode === "batch") {
+      try {
+        const r = await submitDepthBatch(this.actor, keys, { approved: c.gen.approved });
+        if (r.keys.length) ui.notifications.info(t("Notify.DepthSubmitted", { name: this.actor.name, n: r.keys.length }));
+        const other = r.skipped.filter((s) => !DEPTH_CODES.includes(s.error));   // known codes: a message was shown
+        if (other.length) ui.notifications.warn(t("Notify.Failed", { list: other.map((s) => `${s.key}: ${s.error}`).join("; ") }));
+      } catch (e) {
+        console.error(`${MODULE_ID} | depth batch`, e);
+        ui.notifications.error(t("Notify.DepthBatchError", { name: this.actor.name, error: e.message }));
+      } finally { this.busy = false; if (this.rendered) this.render(); }
+      return;
+    }
     let done = 0;
     try {
       for (const key of keys) {

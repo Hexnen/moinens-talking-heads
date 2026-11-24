@@ -163,8 +163,9 @@
   "MTH.Gen.DepthReady": "Mapy głębi: {model}, liczone w tej przeglądarce zaraz po wycięciu.",
   "MTH.Gen.DepthEngine.label": "Mapy głębi",
   "MTH.Gen.DepthEngine.browser": "W tej przeglądarce (Depth Anything, bez kosztu)",
-  "MTH.Gen.DepthEngine.generative": "Model obrazu przez API (płatne)",
-  "MTH.Gen.DepthEngine.hint": "Przez API każda mapa jest rysowana w stylu jednej z dobrych map: mapy portretu postaci, a bez niej mapy wzorca, a bez niej przykładu domyślnego (ustawienia modułu). Ostrzejsze niż Depth Anything; jedno wywołanie modelu na mapę.",
+  "MTH.Gen.DepthEngine.batch": "Model obrazu przez API, batch (pół ceny, przychodzi później)",
+  "MTH.Gen.DepthEngine.now": "Model obrazu przez API, teraz (pełna cena)",
+  "MTH.Gen.DepthEngine.hint": "Przez API każda mapa jest rysowana w stylu jednej z dobrych map: mapy portretu postaci, a bez niej mapy wzorca, a bez niej przykładu domyślnego (ustawienia modułu). Ostrzejsze niż Depth Anything. Batch (domyślnie): GPT Image 2.5 Sunburst za pół ceny, mapy przychodzą kilka minut po obrazach (najwyżej 24 h) i są wpinane także po przeładowaniu. Teraz: pełna cena, na miejscu.",
   "MTH.Gen.DepthGen": "Zrób mapę głębi jeszcze raz przez API (płatne, najpierw pyta)",
   "MTH.Gen.DepthGenReady": "Mapy głębi: {model} {quality} przez API, ok. {cost} za mapę, robione zaraz po wycięciu.",
   "MTH.Gen.DepthStyleLine": "Przykład stylu: wzorzec = {anchor}; miny = {expr}",
@@ -228,5 +229,11 @@
   "MTH.Show.Err.emptyCast": "W tej walce nie ma nikogo, kogo można pokazać na ekranie VS.",
   "MTH.Show.Err.notActor": "To nie jest postać.",
   "MTH.Show.Err.noCombat": "Nie ma walki.",
-  "MTH.Show.Err.notOwner": "Nie jesteś właścicielem tej postaci."
+  "MTH.Show.Err.notOwner": "Nie jesteś właścicielem tej postaci.",
+  "MTH.Gen.Status.depthBatch": "mapa głębi w batchu…",
+  "MTH.Gen.DepthGenReadyBatch": "Mapy głębi: {model} {quality} przez Batch API, ok. {cost} za mapę, zamawiane zaraz po wycięciu i wpinane, gdy przyjdą.",
+  "MTH.Gen.DepthConfirm.Batch": "Wysyłane jednym batchem: pół ceny; mapy przychodzą w kilka minut (najwyżej 24 h) i są wpinane także po przeładowaniu. To szacunek; prawdziwy koszt zapisuje log Moinens AI Gen.",
+  "MTH.Gen.Notify.DepthSubmitted": "Talking Heads: wysłano batchem mapy głębi postaci {name}: {n}; każda zostanie wpięta, gdy przyjdzie.",
+  "MTH.Gen.Notify.DepthBatchError": "Talking Heads: nie udało się wysłać batchem map głębi postaci {name} ({error}). Obrazy zapisano bez mapy; użyj przycisku Głębia.",
+  "MTH.Gen.Notify.DepthBatchFailed": "Talking Heads: nie przyszło map głębi z batcha: {n}: {list}. Szczegóły i ponowienie: okno batchy Moinens AI Gen."
 }

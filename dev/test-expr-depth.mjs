@@ -4,12 +4,18 @@
 import assert from "node:assert/strict";
 import {
   exprDepthSettings, depthReadiness, depthErrorCode, makeSerial, makeOnce, DEPTH_CODES, DEPTH_ENGINES, cleanDepthEngine, STYLE_DEFAULT, GEN_POST,
-  portraitDepthCandidates, pickStyleRef, genExprDepthSettings, depthKeys, genDepthCost, withinApproved, APPROVE_SLACK
+  portraitDepthCandidates, pickStyleRef, genExprDepthSettings, depthKeys, genDepthCost, withinApproved, APPROVE_SLACK,
+  DEPTH_MODES, cleanDepthMode, DEPTH_CHOICES, depthChoiceOf, depthPrefsOf, migrateDepthPrefs, DEPTH_PREFS_V, BATCH_DEPTH_MODEL,
+  batchDepthSettings, genDepthRawName, depthBatchFailures
 } from "../scripts/expr/depth-plan.mjs";
 import { normalizeDepth, depthDefaults, GEN_STYLE_PREFIX, GEN_PROMPT_DEFAULT } from "../../moinens-ai-gen/scripts/depth-settings.mjs";
 import { planBrowserRun } from "../../moinens-ai-gen/scripts/depth/plan.mjs";
 import { genDepthConfig, genPrompt, genEstimate } from "../../moinens-ai-gen/scripts/depth/generative.mjs";
-import { estimateSyncCost } from "../../moinens-ai-gen/scripts/batch/cost.mjs";
+import { estimateSyncCost, estimateBatchCost } from "../../moinens-ai-gen/scripts/batch/cost.mjs";
+import { genBatchLine } from "../../moinens-ai-gen/scripts/depth/gen-batch.mjs";
+import { modelHasBatch } from "../../moinens-ai-gen/scripts/providers/models.mjs";
+// = ai-gen providers/index.mjs supportsBatchFor (OpenRouter has no Batch API); index.mjs itself needs Foundry stubs
+const supportsBatchFor = (p, m) => (p === "openai" || p === "gemini") && modelHasBatch(p, m);
 import { postProcess } from "../../moinens-ai-gen/scripts/depth/post.mjs";
 
 let passed = 0;
@@ -110,10 +116,36 @@ test("once: one message per code within the window", () => {
 
 // ------------------------------------------------------------------ depth through the API (generative engine)
 
-test("engines: local stays the default, only the two known engines", () => {
+test("engines: the API is the default (decision 2026-11-24), local stays selectable; batch is the default mode", () => {
   assert.deepEqual([...DEPTH_ENGINES], ["browser", "generative"]);
-  assert.equal(cleanDepthEngine("generative"), "generative");
-  for (const v of [undefined, null, "", "comfyui", "GENERATIVE", 1]) assert.equal(cleanDepthEngine(v), "browser");
+  assert.equal(cleanDepthEngine("browser"), "browser");
+  for (const v of [undefined, null, "", "comfyui", "GENERATIVE", 1, "generative"]) assert.equal(cleanDepthEngine(v), "generative");
+  assert.deepEqual([...DEPTH_MODES], ["batch", "now"]);
+  assert.equal(cleanDepthMode("now"), "now");
+  for (const v of [undefined, "", "sync", "BATCH"]) assert.equal(cleanDepthMode(v), "batch");
+  // the one select of the workshop
+  assert.deepEqual([...DEPTH_CHOICES], ["batch", "now", "browser"]);
+  assert.equal(depthChoiceOf({}), "batch");
+  assert.equal(depthChoiceOf({ depthEngine: "generative", depthMode: "now" }), "now");
+  assert.equal(depthChoiceOf({ depthEngine: "browser", depthMode: "now" }), "browser");
+  for (const c of DEPTH_CHOICES) assert.equal(depthChoiceOf(depthPrefsOf(c)), c);
+  assert.deepEqual(depthPrefsOf("junk"), { depthEngine: "generative", depthMode: "batch" });
+});
+
+test("saved workshop prefs: an old save gets the new default once, a choice made after that is kept", () => {
+  const old = { provider: "openai", model: "gpt-image-2.5-flare", mode: "now", quality: "low", cap: 2, depthEngine: "browser" };
+  const m = migrateDepthPrefs(old);
+  assert.equal(m.changed, true);
+  assert.deepEqual(m.prefs, { ...old, depthEngine: "generative", depthMode: "batch", depthV: DEPTH_PREFS_V }, "only the depth prefs change");
+  assert.equal(depthChoiceOf(m.prefs), "batch");
+  // the GM then picks local (the workshop stores depthV with every choice): kept from now on
+  const chosen = { ...m.prefs, ...depthPrefsOf("browser"), depthV: DEPTH_PREFS_V };
+  assert.deepEqual(migrateDepthPrefs(chosen), { prefs: chosen, changed: false });
+  assert.equal(depthChoiceOf(migrateDepthPrefs(chosen).prefs), "browser");
+  assert.equal(migrateDepthPrefs({ ...chosen, depthMode: "now", depthEngine: "generative" }).prefs.depthMode, "now");
+  // nothing saved: defaults (the workshop does not write anything for an empty save)
+  assert.deepEqual(migrateDepthPrefs(null), { prefs: { depthEngine: "generative", depthMode: "batch", depthV: DEPTH_PREFS_V }, changed: true });
+  assert.equal(migrateDepthPrefs({ depthV: 1, depthEngine: "browser" }).prefs.depthEngine, "generative");
 });
 
 test("style example: portrait map first, anchor map for expressions only, else the default (Szara)", () => {
@@ -142,7 +174,7 @@ test("generative settings: style example kept by ai-gen, no mask / fallback, lit
   const d = normalizeDepth(genExprDepthSettings(normalizeDepth({}, env), ref), env);
   assert.equal(d.engine, "generative"); assert.equal(d.fallback, false); assert.equal(d.mask.enabled, false);
   assert.equal(d.gen.styleRef, ref);
-  assert.equal(d.gen.model, "gpt-image-2.6-sunburst"); assert.equal(d.gen.quality, "low"); assert.equal(d.gen.maxLong, 1280);
+  assert.equal(d.gen.model, "gpt-image-2.5-sunburst"); assert.equal(d.gen.quality, "low"); assert.equal(d.gen.maxLong, 1280);
   assert.equal(d.post.flyingPixels, false); assert.equal(d.post.guided, false); assert.equal(d.post.smoothPx, 0);
   assert.equal(d.post.gamma, depthDefaults(env).post.gamma); assert.equal(d.post.normalize, true);
   // the GM's choices of model / quality / gamma survive, the forced parts do not
@@ -158,16 +190,18 @@ test("the request ai-gen builds from them: Rudy's 941×1672 -> 720×1280, style 
   const env = { webgpu: true };
   const d = normalizeDepth(genExprDepthSettings(normalizeDepth({}, env), "x_depth.webp"), env);
   const cfg = genDepthConfig(d, { width: 941, height: 1672 });
-  assert.deepEqual([cfg.provider, cfg.model, cfg.quality, cfg.width, cfg.height], ["openai", "gpt-image-2.6-sunburst", "low", 720, 1280]);
+  assert.deepEqual([cfg.provider, cfg.model, cfg.quality, cfg.width, cfg.height], ["openai", "gpt-image-2.5-sunburst", "low", 720, 1280]);
   const prompt = genPrompt(d, { style: true });
   assert.ok(prompt.startsWith(GEN_STYLE_PREFIX)); assert.ok(prompt.endsWith(GEN_PROMPT_DEFAULT));
   const est = genEstimate(cfg, { width: 941, height: 1672 }, NaN, {}, { width: 941, height: 1672 });
   assert.deepEqual(est.ref, { width: 288, height: 512 }); assert.deepEqual(est.styleRef, { width: 288, height: 512 });
-  // measured 2026-11-24: 1152 image tokens in (2 refs) and 446 out = $0.0236 a map; the table (what the GM sees until
-  // ai-gen has learned 3 real costs) stays above it
+  // measured 2026-11-24: 2.6 Sunburst sync $0.0236 a map, 2.5 Sunburst batch $0.0067 (~1347 in / ~106 out tokens); the
+  // tables (what the GM sees until ai-gen has learned 3 real costs) stay above the measured costs
   assert.equal(est.refTokens, 1152);
-  const table = estimateSyncCost("openai", cfg.model, [{ quality: cfg.quality, width: cfg.width, height: cfg.height, refs: [1, 1] }]);
-  assert.ok(table >= 0.0236, `table ${table}`);
+  const item = [{ quality: cfg.quality, width: cfg.width, height: cfg.height, refs: [1, 1] }];
+  assert.ok(estimateSyncCost("openai", "gpt-image-2.6-sunburst", item) >= 0.0236);
+  const batch = estimateBatchCost("openai", cfg.model, item);
+  assert.ok(batch >= 0.0067 && batch < estimateSyncCost("openai", cfg.model, item), `batch table ${batch}`);
 });
 
 test("lite post keeps a model's sharp map sharp (the full recipe blurs it)", () => {
@@ -209,6 +243,63 @@ test("keys of a depth run: selected, with a keyed picture, in set order", () => 
 
 test("the generative error codes have messages", () => {
   for (const c of ["noStyleRef", "styleRef", "notApproved"]) assert.ok(DEPTH_CODES.includes(c), c);
+});
+
+
+// ------------------------------------------------------------------ depth through the Batch API (default)
+
+test("batch settings: a model without the Batch API (2.6, OpenRouter) is swapped for 2.5 Sunburst, a batch model is kept", () => {
+  const env = { webgpu: true };
+  const base = normalizeDepth(genExprDepthSettings(normalizeDepth({}, env), "s_depth.webp"), env);
+  assert.equal(batchDepthSettings(base, supportsBatchFor), base, "default 2.5 Sunburst: unchanged");
+  const s26 = normalizeDepth(genExprDepthSettings(normalizeDepth({ gen: { model: "gpt-image-2.6-sunburst", quality: "medium" } }, env), "s_depth.webp"), env);
+  const b = batchDepthSettings(s26, supportsBatchFor);
+  assert.deepEqual([b.gen.provider, b.gen.model, b.gen.quality, b.gen.styleRef], ["openai", BATCH_DEPTH_MODEL.model, "medium", "s_depth.webp"]);
+  assert.equal(s26.gen.model, "gpt-image-2.6-sunburst", "the input is not mutated");
+  const or = batchDepthSettings({ gen: { provider: "openrouter", model: "openai/gpt-image-2.5-sunburst" } }, supportsBatchFor);
+  assert.deepEqual([or.gen.provider, or.gen.model], ["openai", "gpt-image-2.5-sunburst"]);
+  const flare = { gen: { provider: "openai", model: "gpt-image-2.5-flare" } };
+  assert.equal(batchDepthSettings(flare, supportsBatchFor), flare, "a chosen batch model is the GM's choice");
+  assert.equal(batchDepthSettings(flare, null).gen.model, "gpt-image-2.5-sunburst", "no capability check -> the safe batch model");
+});
+
+test("the batch line ai-gen sends for an expression: Rudy 941×1672 -> 720×1280, 2.5 Sunburst low, style prefix, png", () => {
+  const env = { webgpu: true };
+  const d = batchDepthSettings(normalizeDepth(genExprDepthSettings(normalizeDepth({}, env), ""), env), supportsBatchFor);
+  const { cfg, line } = genBatchLine(d, { width: 941, height: 1672 }, {
+    id: "dpt-sad-ab12cd", style: true, apply: "moinens-talking-heads.expr", typeKey: "moinens-talking-heads.expression",
+    saveTo: genDepthRawName("moinens-talking-heads/sets/rudyf25a/sad.imp001_key.png", "q1w2e3"),
+    payload: { kind: "depth", key: "sad", keyed: "moinens-talking-heads/sets/rudyf25a/sad.imp001_key.png" }
+  });
+  assert.deepEqual([cfg.provider, cfg.model, cfg.quality, line.width, line.height], ["openai", "gpt-image-2.5-sunburst", "low", 720, 1280]);
+  assert.ok(line.prompt.startsWith(GEN_STYLE_PREFIX) && line.prompt.endsWith(GEN_PROMPT_DEFAULT));
+  assert.deepEqual(line.meta.saveTo, { dir: "moinens-talking-heads/sets/rudyf25a", name: "sad.imp001_key.q1w2e3_gendepth" });
+  assert.equal(line.meta.payload.kind, "depth");
+});
+
+test("raw picture of a batch map: next to the keyed picture, a fresh name", () => {
+  assert.deepEqual(genDepthRawName("m/sets/x/anchor.ab12_key.png", "r9"), { dir: "m/sets/x", name: "anchor.ab12_key.r9_gendepth" });
+  assert.deepEqual(genDepthRawName("m/sets/x/a.png?v=2", "z"), { dir: "m/sets/x", name: "a.z_gendepth" });
+  assert.deepEqual(genDepthRawName("", "z"), { dir: "", name: "depth.z_gendepth" });
+});
+
+test("failed depth maps of a finished batch are reported (provider error, save failure, batch error), others are not", () => {
+  const A = "moinens-talking-heads.expr";
+  const item = (id, kind, key, apply = A) => ({ id, meta: { apply, payload: { kind, key, actorUuid: "Actor.r" } } });
+  const rec = {
+    id: "b1", status: "done", items: [item("d1", "depth", "sad"), item("d2", "depth", "laugh"), item("e1", "expr", "smile"), item("x", "depth", "o", "other.mod")],
+    failed: [{ id: "d2", error: "content_policy" }, { id: "e1", error: "boom" }, { id: "x", error: "no" }]
+  };
+  assert.deepEqual(depthBatchFailures(rec, A), [{ key: "laugh", actorUuid: "Actor.r", error: "content_policy", retry: false }]);
+  assert.deepEqual(depthBatchFailures({ ...rec, status: "pending" }, A), [], "only finished batches");
+  assert.deepEqual(depthBatchFailures({ ...rec, failed: [{ id: "d1", error: "Upload refused (retry available)", stage: "save", retry: true }] }, A),
+    [{ key: "sad", actorUuid: "Actor.r", error: "Upload refused (retry available)", retry: true }]);
+  // a batch that ended in error (expired / not found / abandoned) before any item settled: every map of ours is reported
+  const err = depthBatchFailures({ ...rec, status: "error", error: "No result after 26 h; abandoned locally.", failed: [], applied: 0 }, A);
+  assert.deepEqual(err.map((f) => f.key), ["sad", "laugh"]);
+  assert.ok(err.every((f) => /abandoned/.test(f.error)));
+  assert.deepEqual(depthBatchFailures(null, A), []);
+  assert.deepEqual(depthBatchFailures({ status: "done", items: [item("e1", "expr", "smile")], failed: [{ id: "e1", error: "x" }] }, A), []);
 });
 
 await Promise.all(pending);

@@ -81,7 +81,7 @@ export function makeOnce(ms = 60_000, now = () => Date.now()) {
 
 /** Problem codes depthFor reports itself (one message each); a caller shows only other errors. */
 export const DEPTH_CODES = Object.freeze(["noDepthApi", "noWebGPU", "plan", "extraDownload", "modelMissing", "runtimeBroken", "cancelled", "flat", "upload", "failed",
-  "noStyleRef", "styleRef", "notApproved"]);   // the last three: generative engine (genDepthRun)
+  "noStyleRef", "styleRef", "notApproved"]);   // the last three: generative engine (genDepthRun, submitDepthBatch)
 
 // ------------------------------------------------------------------------------------------------ generative engine
 // Depth maps drawn by an image model through the API (ai-gen's "generative" engine, PAID). Test 2026-11-24 (Rudy z
@@ -93,9 +93,80 @@ export const DEPTH_CODES = Object.freeze(["noDepthApi", "noWebGPU", "plan", "ext
 //    consistent;
 //  - a character without any map: the default style example (Szara Wampirzyca's map, a world setting).
 
-/** Engines the workshop offers for expression maps: local Depth Anything (free) or the image model (paid). */
+// DEFAULT since 2026-11-24 (user decision after a measured test on Rudy's anchor / sad / laugh with Rudy's own map as
+// the style example): GPT Image 2.5 Sunburst low through the provider's BATCH API = $0.0067 a map (720×1280), silhouette
+// IoU 0.975-0.984, local offsets 0-4 px: as good as 2.6 Sunburst sync ($0.0236), much better aligned than 2.5 Flare
+// batch (13-15 px drift). Sync (2.6 / the type's model, "now") and local Depth Anything stay selectable.
+
+/** Engines the workshop offers for expression maps: the image model (paid, default) or local Depth Anything (free). */
 export const DEPTH_ENGINES = Object.freeze(["browser", "generative"]);
-export const cleanDepthEngine = (v) => (DEPTH_ENGINES.includes(v) ? v : "browser");
+export const cleanDepthEngine = (v) => (DEPTH_ENGINES.includes(v) ? v : "generative");
+/** How a paid map is sent: "batch" (Batch API, half price, arrives later, default) or "now" (sync, while you wait). */
+export const DEPTH_MODES = Object.freeze(["batch", "now"]);
+export const cleanDepthMode = (v) => (DEPTH_MODES.includes(v) ? v : "batch");
+/** The one "Depth maps" choice of the workshop -> {depthEngine, depthMode}, and back. */
+export const DEPTH_CHOICES = Object.freeze(["batch", "now", "browser"]);
+export const depthChoiceOf = (p) => (cleanDepthEngine(p?.depthEngine) === "browser" ? "browser" : cleanDepthMode(p?.depthMode));
+export const depthPrefsOf = (choice) => (choice === "browser" ? { depthEngine: "browser", depthMode: "batch" }
+  : { depthEngine: "generative", depthMode: cleanDepthMode(choice) });
+/** Version of the workshop's depth prefs. Saved prefs below it get the new default ONCE (see migrateDepthPrefs). */
+export const DEPTH_PREFS_V = 2;
+
+/**
+ * One-time migration of the saved workshop prefs (client setting). The workshop always saved its WHOLE prefs object,
+ * so a saved depthEngine "browser" is usually the old default, not a choice: prefs without `depthV` (or below
+ * DEPTH_PREFS_V) move to the new default (API, batch) once. Afterwards the GM's choice is kept as saved.
+ * @returns {{prefs:object, changed:boolean}}
+ */
+export function migrateDepthPrefs(saved) {
+  const p = saved && typeof saved === "object" ? { ...saved } : {};
+  if (Number(p.depthV) >= DEPTH_PREFS_V) return { prefs: p, changed: false };
+  return { prefs: { ...p, depthEngine: "generative", depthMode: "batch", depthV: DEPTH_PREFS_V }, changed: true };
+}
+
+/** The model a depth batch is sent with when the configured one has no Batch API (gpt-image-2.6, OpenRouter). */
+export const BATCH_DEPTH_MODEL = Object.freeze({ provider: "openai", model: "gpt-image-2.5-sunburst" });
+/** Normalised depth settings for a batch run: kept when the model can batch, else BATCH_DEPTH_MODEL (quality kept). */
+export function batchDepthSettings(depth, canBatch) {
+  const g = depth?.gen ?? {};
+  if (typeof canBatch === "function" && canBatch(g.provider, g.model)) return depth;
+  return { ...depth, gen: { ...g, ...BATCH_DEPTH_MODEL } };
+}
+
+/**
+ * Where the provider's picture of a batch map is saved (losslessly, as returned) before it is turned into the map:
+ * next to the keyed picture, `<keyed stem>.<r>_gendepth` (the map itself is written by ai-gen next to it too).
+ */
+export function genDepthRawName(keyed, r) {
+  const s = String(keyed ?? "").split(/[?#]/)[0];
+  const slash = s.lastIndexOf("/");
+  const file = s.slice(slash + 1).replace(/\.[a-z0-9]+$/i, "") || "depth";
+  return { dir: slash > 0 ? s.slice(0, slash) : "", name: `${file}.${r}_gendepth` };
+}
+
+/** Terminal statuses of an ai-gen batch record. */
+const BATCH_DONE = ["done", "error", "cancelled"];
+/**
+ * Depth maps of one finished batch record that did NOT arrive (provider error, expired, save failed, handler refused):
+ * [{key, actorUuid, error, retry}] for our items (meta.apply === applyId, payload.kind "depth"). A batch that ended in
+ * error / cancelled with items never settled gets one entry per such item with the batch error.
+ */
+export function depthBatchFailures(rec, applyId) {
+  if (!rec || !BATCH_DONE.includes(rec.status)) return [];
+  const ours = (rec.items ?? []).filter((i) => i?.meta?.apply === applyId && i.meta?.payload?.kind === "depth");
+  if (!ours.length) return [];
+  const failed = new Map((rec.failed ?? []).map((f) => [f.id, f]));
+  const settled = new Set(rec.ingest?.ids ?? []);
+  const out = [];
+  for (const it of ours) {
+    const p = it.meta.payload, f = failed.get(it.id);
+    if (f) out.push({ key: p.key, actorUuid: p.actorUuid, error: String(f.error ?? "error"), retry: !!f.retry });
+    else if (rec.status !== "done" && !settled.has(it.id) && !(Number(rec.applied) >= ours.length)) {
+      out.push({ key: p.key, actorUuid: p.actorUuid, error: String(rec.error ?? rec.status), retry: false });
+    }
+  }
+  return out;
+}
 /** Default style example for a character without a depth map (Data-relative; the world setting can change it). */
 export const STYLE_DEFAULT = "worlds/invincible/portraits/szara-wampirzyca_depth.webp";
 /** Post-processing forced for a model-drawn map: normalise + gamma only. The full recipe (flying pixels, guided filter,
@@ -128,7 +199,8 @@ export function pickStyleRef({ key = "", portraitDepth = "", anchorDepth = "", f
 /**
  * Settings of a generative expression run from the type's (normalised) ai-gen depth settings: engine "generative",
  * the style example, no figure mask (the keyed picture needs none), no fallback, GEN_POST. The image model, quality,
- * size cap and prompt stay the type's (ai-gen defaults: GPT Image 2.6 Sunburst, low, 1280 px, the owner's prompt).
+ * size cap and prompt stay the type's (ai-gen defaults since its schema v4: GPT Image 2.5 Sunburst, low, 1280 px, the
+ * owner's prompt). A batch run then passes through batchDepthSettings (a model without the Batch API -> 2.5 Sunburst).
  */
 export function genExprDepthSettings(cfg = {}, styleRef = "") {
   const c = cfg && typeof cfg === "object" ? cfg : {};
