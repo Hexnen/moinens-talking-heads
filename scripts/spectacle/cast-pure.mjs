@@ -12,6 +12,7 @@
 //   members: how many a minion group holds (system.derived.health.value); 1 for anyone else.
 //   groupKey: the base actor's id (an unlinked token's base actor, a linked token's actor).
 //   art: the picture of Talking Heads' art flag (its default expression), "" when none.
+//   strip: the art flag's VS eye strip (art.vsStrip: a wide ~4:1 band of the eyes), "" when none.
 import { cleanText, cleanPath } from "../state.mjs";
 
 export const DISP = Object.freeze({ SECRET: -2, HOSTILE: -1, NEUTRAL: 0, FRIENDLY: 1 });
@@ -74,6 +75,13 @@ export function pictureOf(r) {
   return "";
 }
 
+/** The card's eye strip (the no-names VS): the art's strip, never for a disguised token (it would tell who is under
+ *  the disguise); "" = the look cuts a band round the face from the card's picture. */
+export function stripOf(r) {
+  if (!r || disguised(r)) return "";
+  return usablePicture(r.strip);
+}
+
 /** The card's name: the art's display name, else the combatant's name (the GM may change it in the tracker), else the
  *  token's. Never the actor's name behind the token and never a civilian name (a secret identity). */
 export function nameOf(r) {
@@ -106,7 +114,7 @@ export function buildCast(records) {
     if (!side) continue;
     const n = members(r);
     if (r.type === "minions" && n <= 0) continue; // a group with nobody left
-    const card = { name: nameOf(r), img: pictureOf(r), count: n, color: color(r.color), tier: tierOf(r) };
+    const card = { name: nameOf(r), img: pictureOf(r), strip: stripOf(r), count: n, color: color(r.color), tier: tierOf(r) };
     const key = `${side}|${r.groupKey ?? r.id ?? ""}|${card.name}|${card.img}|${card.tier}`;
     const had = groups.get(key);
     if (had) {
@@ -154,6 +162,7 @@ const cleanCard = (c) => {
   return {
     name: cleanText(c.name, PAYLOAD_LIMITS.name) || "?",
     img: usablePicture(c.img),
+    strip: usablePicture(c.strip),
     count: Number.isFinite(count) ? Math.min(PAYLOAD_LIMITS.count, Math.max(1, count)) : 1,
     color: color(c.color),
     tier: TIERS.includes(c.tier) ? c.tier : "named"
@@ -165,7 +174,7 @@ const nonNeg = (v) => { const n = Math.round(Number(v)); return Number.isFinite(
 /**
  * The closed list of payload fields (§2.1): everything else is dropped, so no UUID, document id or path of anything
  * off screen can ride along. Every client reads the world setting, so this is what the whole table can see.
- *   vs:    { layout, sides: { heroes: [card], foes: [card] }, more: { heroes, foes } },  card = { name, img, count, color, tier }
+ *   vs:    { layout, sides: { heroes: [card], foes: [card] }, more: { heroes, foes } },  card = { name, img, strip, count, color, tier }
  *   intro: { name, img, title, quote, color }
  * Returns null for an unknown kind.
  */
@@ -197,7 +206,7 @@ export function sanitizePayload(kind, raw) {
 
 /** Every image path a payload makes clients load (warm-up, network checks). */
 export function payloadImages(kind, payload) {
-  if (kind === "vs") return [...new Set([...(payload?.sides?.heroes ?? []), ...(payload?.sides?.foes ?? [])].map((c) => c.img).filter(Boolean))];
+  if (kind === "vs") return [...new Set([...(payload?.sides?.heroes ?? []), ...(payload?.sides?.foes ?? [])].flatMap((c) => [c.img, c.strip]).filter(Boolean))];
   if (kind === "intro") return payload?.img ? [payload.img] : [];
   return [];
 }

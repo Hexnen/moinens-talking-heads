@@ -5,6 +5,7 @@ import * as C from "../scripts/spectacle/cast-pure.mjs";
 import * as S from "../scripts/spectacle/show-state.mjs";
 import * as T from "../scripts/spectacle/timeline.mjs";
 import * as I from "../scripts/spectacle/intro-data.mjs";
+import * as V from "../scripts/spectacle/vs-layout.mjs";
 
 let passed = 0;
 const test = (name, fn) => {
@@ -53,14 +54,15 @@ test("hidden combatant, hidden token, SECRET, out of VS: absent from the payload
 });
 
 test("sanitizePayload keeps only the closed list of fields", () => {
-  const raw = { layout: "auto", uuid: "Actor.abc", combatantId: "x", sides: { heroes: [{ name: "A", img: "a.webp", count: 2, color: "#AABBCC", tier: "pc", uuid: "Actor.x", actorId: "y", tokenUuid: "Scene.s.Token.t" }], foes: [], extra: [{ name: "Z" }] },
+  const raw = { layout: "auto", uuid: "Actor.abc", combatantId: "x", sides: { heroes: [{ name: "A", img: "a.webp", strip: "s/a.webp", count: 2, color: "#AABBCC", tier: "pc", uuid: "Actor.x", actorId: "y", tokenUuid: "Scene.s.Token.t" }], foes: [], extra: [{ name: "Z" }] },
     more: { heroes: 1, foes: 0, ids: ["x"] }, secret: "yes" };
   const p = C.sanitizePayload("vs", raw);
-  assert.deepEqual(p, { layout: "auto", sides: { heroes: [{ name: "A", img: "a.webp", count: 2, color: "#aabbcc", tier: "pc" }], foes: [] }, more: { heroes: 1, foes: 0 } });
+  assert.deepEqual(p, { layout: "auto", sides: { heroes: [{ name: "A", img: "a.webp", strip: "s/a.webp", count: 2, color: "#aabbcc", tier: "pc" }], foes: [] }, more: { heroes: 1, foes: 0 } });
   const i = C.sanitizePayload("intro", { name: "N", img: "x.webp", title: "T", quote: "Q", color: "red", actorUuid: "Actor.a", sound: "s.ogg" });
   assert.deepEqual(i, { name: "N", img: "x.webp", title: "T", quote: "Q", color: "" });
   assert.equal(C.sanitizePayload("boss", {}), null);
   assert.equal(C.sanitizePayload("vs", { sides: { heroes: [{ name: "A", img: "javascript:alert(1)" }, { name: "B", img: "data:image/png;base64,xx" }, { name: "C", img: "x.webm" }, { name: "D", img: "t/*.webp" }] } }).sides.heroes.map((c) => c.img).join(""), "");
+  assert.equal(C.sanitizePayload("vs", { sides: { heroes: [{ name: "A", strip: "javascript:alert(1)" }, { name: "B", strip: "x.webm" }, { name: "C", strip: "t/*.webp" }] } }).sides.heroes.map((c) => c.strip).join(""), "");
 });
 
 test("payload cap: 30 cards -> 24 + the rest counted in +N (nobody vanishes)", () => {
@@ -142,7 +144,7 @@ const ctx = (now, lead = 1200) => ({ now, lead, newId: () => `id${++ids}` });
 test("start: at = now + lead, until = at + length, payload cleaned, rev grows", () => {
   const { show } = S.startShow(null, req(), ctx(10000));
   assert.equal(show.at, 11200); assert.equal(show.until, 15200); assert.equal(show.rev, 1); assert.equal(show.kind, "vs");
-  assert.deepEqual(show.payload.sides.heroes[0], { name: "H", img: "", count: 1, color: "", tier: "named" });
+  assert.deepEqual(show.payload.sides.heroes[0], { name: "H", img: "", strip: "", count: 1, color: "", tier: "named" });
   assert.equal(S.normalizeShow(show).until, 15200);
 });
 
@@ -236,6 +238,67 @@ test("intro: token fields win over the actor's; payload uses the VS name and dis
   const p = I.introPayload(r, { quote: "<i>hi</i>" });
   assert.deepEqual(p, { name: "Masked", img: "t/mask.webp", title: "Masked", quote: "<i>hi</i>", color: "" });
   assert.ok(!JSON.stringify(p).includes("SECRET ACTOR") && !JSON.stringify(p).includes("real"));
+});
+
+/* ---------------- VS eye strips (the no-names VS) ---------------- */
+test("eye strip: art.vsStrip rides on the card, never for a disguised token, counted in the pictures to load", () => {
+  const r = rec({ side: "heroes", combatantName: "Eve", art: "art/eve.webp", strip: "strips/eve.webp" });
+  const p = C.vsPayload([r, rec({ combatantName: "Foe" })]);
+  assert.equal(p.sides.heroes[0].strip, "strips/eve.webp");
+  const imgs = C.payloadImages("vs", p);
+  assert.ok(imgs.includes("art/eve.webp") && imgs.includes("strips/eve.webp"), imgs.join());
+  const masked = rec({ side: "heroes", combatantName: "Masked", art: "art/real.webp", strip: "strips/real.webp", tokenSrc: "t/mask.webp", protoSrc: "t/real.webp" });
+  const q = C.vsPayload([masked, rec({ combatantName: "Foe" })]);
+  assert.equal(q.sides.heroes[0].strip, ""); assert.ok(!JSON.stringify(q).includes("real"));
+  assert.equal(C.stripOf(rec({ strip: "a/*.webp" })), ""); assert.equal(C.stripOf(rec({})), "");
+});
+
+/* ---------------- VS look layout (phase 2) ---------------- */
+test("VS layout: shown + \"+N\" = the side's whole headcount for 1, 2, 3, 5, 8, 14, 30 participants (figures and strips)", () => {
+  for (const n of [1, 2, 3, 5, 8, 14, 30]) {
+    const cards = Array.from({ length: n }, (_, k) => ({ name: `C${k}`, count: k % 4 === 3 ? 6 : 1 }));
+    const total = C.headcount(cards);
+    for (const pay of [C.vsPayload(cards.map((c, k) => rec({ combatantName: c.name, type: c.count > 1 ? "minions" : "npc", members: c.count })))]) {
+      const side = pay.sides.foes, more = pay.more.foes;
+      const s = V.sideCast(side, more);
+      assert.equal(C.headcount([...s.front, ...s.back]) + s.more, total, `figures n=${n}`);
+      const t = V.stripCast(side, more, V.stripMode(n, n));
+      assert.equal(C.headcount(t.shown) + t.more, total, `strips n=${n}`);
+      assert.ok(s.front.length <= V.VS_ROWS.front && s.back.length <= V.VS_ROWS.back);
+    }
+  }
+});
+
+test("VS layout: slots inside the side, names big enough at 1366x768, beats ordered, accent never saturated red", () => {
+  const W = 1366, H = 768;
+  for (const [f, b] of [[1, 0], [2, 0], [3, 0], [3, 2], [3, 5]]) for (const side of ["heroes", "foes"]) {
+    const sl = V.sideSlots(f, b, side, W, H);
+    assert.equal(sl.length, f + b);
+    for (const q of sl) assert.ok(q.cx > 0 && q.cx < W && q.h > 0 && q.bottom <= H * 1.15 && q.bottom - q.h < H * 0.5, JSON.stringify(q)); // cropped by the bottom edge, never pushed off the top half
+    const lead = sl.find((q) => q.row === "front" && q.i === 0);
+    assert.ok(sl.every((q) => q.h <= lead.h), "the lead is the biggest");
+  }
+  const z = V.nameSizes(768); assert.ok(z.lead >= 26 && z.front >= 26 && z.more >= 20 && z.back >= 20);
+  for (const ms of [3500, 4000, 4500]) for (const red of [false, true]) {
+    const tl = T.normalizeTimeline(V.vsBeats(ms, red), ms, red);
+    assert.ok(tl.enterMs <= tl.clashMs && tl.clashMs <= tl.exitMs && tl.exitMs <= tl.endMs && tl.endMs === ms);
+    assert.equal(tl.clashMs, V.vsBeats(ms, !red).clashMs, "static clashes with full");
+  }
+  for (const c of ["#ff0000", "#e01010", "#c4182f"]) { const a = V.safeAccent(c); const [r, g, b] = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16)); assert.ok(r / (r + g + b) < 0.7, a); }
+  assert.equal(V.safeAccent("#3465a3"), "#3465a3"); assert.equal(V.safeAccent("red"), "");
+  const boxes = V.settleBoxes([{ x: 10, y: 700, w: 300, h: 40 }, { x: 100, y: 700, w: 300, h: 40 }, { x: 1300, y: 760, w: 200, h: 40 }], W, H);
+  for (let i = 0; i < boxes.length; i++) { const a = boxes[i]; assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= W && a.y + a.h <= H); for (let j = 0; j < i; j++) { const o = boxes[j]; assert.ok(!(a.x < o.x + o.w && o.x < a.x + a.w && a.y < o.y + o.h && o.y < a.y + a.h), "boxes overlap"); } }
+  assert.deepEqual(V.tearPoints(W, H, "abc"), V.tearPoints(W, H, "abc"), "same seed, same gutter");
+});
+
+test("VS strips layout: bands inside the window, no overlap, rows for small fights, columns for big ones", () => {
+  for (const [W, H] of [[1366, 768], [1920, 1080], [3840, 2160]]) for (const [h, f] of [[1, 1], [2, 2], [2, 3], [1, 8], [5, 5], [8, 8]]) {
+    const mode = V.stripMode(h, f);
+    assert.equal(mode, h <= 2 && f <= 2 ? "rows" : "cols");
+    const L = V.stripBands(Math.min(h, V.STRIP_MAX[mode]), Math.min(f, V.STRIP_MAX[mode]), mode, W, H);
+    for (const b of L) assert.ok(b.x >= -1 && b.y >= -1 && b.x + b.w <= W + 1 && b.y + b.h <= H + 1 && b.w / b.h >= 2.2, JSON.stringify(b));
+    for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) { const a = L[i], o = L[j]; assert.ok(!(a.x < o.x + o.w - 1 && o.x < a.x + a.w - 1 && a.y < o.y + o.h - 1 && o.y < a.y + a.h - 1), "bands overlap"); }
+  }
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

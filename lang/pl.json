@@ -189,6 +189,8 @@
   "MTH.Gen.DepthStyleSetting.Hint": "Głębia przez API: mapa głębi wysyłana jako przykład stylu dla postaci, która nie ma jeszcze mapy głębi. Postać z mapą portretu (albo gotową mapą wzorca) używa własnej.",
   "MTH.Show.Settings.VsAuto.Name": "Ekran VS na starcie walki",
   "MTH.Show.Settings.VsAuto.Hint": "Pokazuje wszystkim ekran VS, gdy walka się zaczyna (runda 0 na 1). Każdą walkę można wyłączyć obok „Rozpocznij walkę” w trackerze; przycisk z błyskawicą w trackerze odtwarza go ponownie.",
+  "MTH.Show.Settings.VsNames.Name": "VS: pokazuj imiona",
+  "MTH.Show.Settings.VsNames.Hint": "Włączone: VS pokazuje każdą postać w całej postaci z podpisem. Wyłączone: same obrazy, każda postać jako szeroki pas oczu (pole vsStrip w grafice Talking Heads, inaczej pas wycięty wokół twarzy z jej obrazu); grupy zachowują ×N, strony +N.",
   "MTH.Show.Settings.VsLength.Name": "Długość VS (ms)",
   "MTH.Show.Settings.VsLength.Hint": "Jak długo stoi ekran VS, od 3500 do 4500 ms.",
   "MTH.Show.Settings.IntroLength.Name": "Długość przedstawienia (ms)",

@@ -15,7 +15,9 @@
 //    collapsed to thumbnails: plan §2.3 / review W1) and resumed at the end.
 //
 // LOOKS (the design agent's hook): registerLook(kind, look) replaces the look of "vs" or "intro". A look is
-//   { id, timeline?(payload, { tableMs, reduced }) -> { enterMs, clashMs, exitMs }, mount(ctx) -> { destroy?(), clash?() } }
+//   { id, timeline?(payload, { tableMs, reduced }) -> { enterMs, clashMs, exitMs }, mount(ctx) -> { destroy?(), clash?() },
+//     prepare?(payload, { warm, startPage }) } (prepare: optional, called when a show arrives: bake ahead in idle time, stop
+//     before startPage, the performance.now() of the first frame, so it never delays the start)
 //   ctx = { root, kind, payload, timeline, reduced, offsetMs, startPage, picture(url), letters, isGM, edgeFade, t }
 //     root      fixed full-window element, empty, already in the DOM (the look owns its children; it is removed after
 //               the end, so destroy() is only for the look's own timers / LETR handles);

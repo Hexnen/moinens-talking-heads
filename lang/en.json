@@ -189,6 +189,8 @@
   "MTH.Gen.DepthStyleSetting.Hint": "Depth through the API: the depth map sent as the style example for a character that has no depth map yet. A character with a portrait map (or a finished anchor map) uses its own.",
   "MTH.Show.Settings.VsAuto.Name": "VS screen at combat start",
   "MTH.Show.Settings.VsAuto.Hint": "Plays the VS screen for everyone when a combat starts (round 0 to 1). Each combat can be switched off beside Begin Combat in the tracker; the bolt button in the tracker replays it.",
+  "MTH.Show.Settings.VsNames.Name": "VS: show names",
+  "MTH.Show.Settings.VsNames.Hint": "On: the VS shows each character standing with a name caption. Off: pictures only, each character as a wide band of its eyes (the Talking Heads art field vsStrip, else a band cut round the face of its picture); groups keep their ×N and sides their +N.",
   "MTH.Show.Settings.VsLength.Name": "VS length (ms)",
   "MTH.Show.Settings.VsLength.Hint": "How long the VS screen stays, 3500 to 4500 ms.",
   "MTH.Show.Settings.IntroLength.Name": "Intro length (ms)",

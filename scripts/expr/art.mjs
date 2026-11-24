@@ -119,6 +119,9 @@ export function normalizeArt(raw) {
   if (name) art.displayName = name;
   for (const k of ["heightMul", "offsetY"]) if (typeof raw[k] === "number" && Number.isFinite(raw[k])) art[k] = raw[k];
   if (typeof raw.flip === "boolean") art.flip = raw.flip;
+  // VS eye strip (the no-names VS screen): a wide band of the eyes, about 4 : 1 (dev/vs-screen-plan.md, phase 2)
+  const strip = cleanPath(raw.vsStrip);
+  if (strip) art.vsStrip = strip;
   if (raw.v === ART_VERSION && isObj(raw.sets)) {
     art.sets[SET] = cleanSet(own(raw.sets, SET));
     return art;

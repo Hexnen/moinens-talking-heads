@@ -13,14 +13,16 @@ import { registerShowWriter, showOp, vsFlag } from "./show-writer.mjs";
 import { recordsOf, recordOf, seenHere, sidesApi } from "./adapter.mjs";
 import * as P from "./player.mjs";
 import { placeholderVs, placeholderIntro } from "./look-placeholder.mjs";
+import { comicVs } from "./look-vs.mjs";
 import { registerVsControls } from "./vs-controls.mjs";
 import { openIntroConfig, previewIntro } from "./intro-config.mjs";
-import { pictureOf } from "./cast-pure.mjs";
+import { pictureOf, stripOf } from "./cast-pure.mjs";
 
 function registerSettings() {
   const f = foundry.data.fields;
-  game.settings.register(MODULE_ID, P.SHOW_SETTING, { scope: "world", config: false, type: Object, default: {}, onChange: () => P.syncFromSetting() });
+  game.settings.register(MODULE_ID, P.SHOW_SETTING, { scope: "world", config: false, type: Object, default: {}, onChange: () => { P.syncFromSetting(); prepareLook(); } });
   game.settings.register(MODULE_ID, "vsAuto", { name: "MTH.Show.Settings.VsAuto.Name", hint: "MTH.Show.Settings.VsAuto.Hint", scope: "world", config: true, type: new f.BooleanField({ initial: true }) });
+  game.settings.register(MODULE_ID, "vsNames", { name: "MTH.Show.Settings.VsNames.Name", hint: "MTH.Show.Settings.VsNames.Hint", scope: "world", config: true, type: new f.BooleanField({ initial: true }) });
   game.settings.register(MODULE_ID, "vsLength", { name: "MTH.Show.Settings.VsLength.Name", hint: "MTH.Show.Settings.VsLength.Hint", scope: "world", config: true,
     type: new f.NumberField({ initial: LENGTH.vs.def, min: LENGTH.vs.min, max: LENGTH.vs.max, step: 100, integer: true }) });
   game.settings.register(MODULE_ID, "introLength", { name: "MTH.Show.Settings.IntroLength.Name", hint: "MTH.Show.Settings.IntroLength.Hint", scope: "world", config: true,
@@ -34,6 +36,15 @@ function registerSettings() {
   game.settings.register(MODULE_ID, "spectacleMode", { name: "MTH.Show.Settings.Mode.Name", hint: "MTH.Show.Settings.Mode.Hint", scope: "client", config: true,
     type: new f.StringField({ initial: "full", choices: { full: "MTH.Show.Settings.Mode.full", static: "MTH.Show.Settings.Mode.static", off: "MTH.Show.Settings.Mode.off" } }),
     onChange: (v) => { if (v === "off") P.skipLocal(); } });
+}
+
+/** A show just arrived: let its look bake ahead during the lead (optional look.prepare; never blocks the start). */
+function prepareLook() {
+  try {
+    const show = P.readShow();
+    if (!show?.kind || show.stop || show.skip || P.seatMode() === "off" || P.tableNow() > show.at) return;
+    P.lookOf(show.kind)?.prepare?.(show.payload, { warm: P.warm, startPage: P.toPage(show.at) })?.catch?.(() => {});
+  } catch (e) { console.warn(`${MODULE_ID} | spectacle prepare`, e); }
 }
 
 /* ---------------- expect(): will a VS come for this combat, here? (plan §2.4, §3.1) ---------------- */
@@ -64,7 +75,7 @@ function warmSoon() {
       for (const c of game.combats.contents) {
         if (c.round > 0 || (c.scene && c.scene.id !== canvas?.scene?.id)) continue;
         if (vsFlag(c).off === true || Number(vsFlag(c).playedAt) > 0) continue;
-        for (const cb of c.combatants) if (seenHere(cb)) { const url = pictureOf(recordOf(cb, sides)); if (url) P.warm(url); }
+        for (const cb of c.combatants) if (seenHere(cb)) { const r = recordOf(cb, sides); for (const url of [pictureOf(r), stripOf(r)]) if (url) P.warm(url); }
       }
     } catch (e) { console.warn(`${MODULE_ID} | spectacle warm-up`, e); }
   }, 600);
@@ -128,7 +139,7 @@ export function spectacleApi() {
 export function registerSpectacle() {
   registerSettings();
   registerShowWriter();
-  P.registerLook("vs", placeholderVs);
+  P.registerLook("vs", comicVs);
   P.registerLook("intro", placeholderIntro);
   registerVsControls();
   Hooks.once("ready", async () => {

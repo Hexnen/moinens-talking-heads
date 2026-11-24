@@ -451,3 +451,12 @@ Każde znalezisko sprawdzone w kodzie przed decyzją.
 ## Decyzje użytkownika (2026-11-24)
 - **P1–P10:** przyjęte rekomendacje, bez zmian.
 - **P11 (napis „VS”) i P12 (zakres v1):** bez odpowiedzi. Na razie obowiązują rekomendacje: napis „VS”, a w v1 automatyczny VS i prezentacja postaci odpalana ręcznie.
+
+## Faza 2: stan (2026-11-24, look VS)
+
+- Look `comic-vs` (`scripts/spectacle/look-vs.mjs`, czysta część `vs-layout.mjs` z testami) zastąpił placeholder tylko dla "vs"; intro nadal placeholder.
+- Dwa warianty, ustawienie świata `vsNames` (MG, domyślnie włączone): z imionami = dwa panele z postaciami i podpisami; bez imion = paski oczu (pole `art.vsStrip` w fladze grafiki Talking Heads, w payloadzie karta ma `strip`; brak paska = pas wycięty wokół twarzy z obrazu; ikona svg = sylwetka). ×N zostaje jako plakietka, "+N" w rogu strony.
+- Mały skład (do 2 na stronę) = pełnoszerokie pasy (bohaterowie nad, wrogowie pod linią starcia); większy = kolumny pasów po obu stronach rozdarcia, do 5 na stronę.
+- Opcjonalne `look.prepare(payload, { warm, startPage })`: przy nadejściu pokazu look piecze postacie w wolnych chwilach, przerywa 250 ms przed startem.
+- Demo paski: 5 postaci w `Data/moinens-talking-heads/strips/` (Invincible odrzucony przez moderację OpenAI, ma pas zastępczy).
+- Niezweryfikowane: pole `vsStrip` ustawione na prawdziwym aktorze (sprawdzone testami jednostkowymi i payloadem ręcznym), 4K, pierwszy (zimny) pokaz na wolnym stanowisku może się spóźnić o długą pierwszą klatkę.

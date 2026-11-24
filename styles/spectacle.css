@@ -1,5 +1,5 @@
 /* Moinen's Talking Heads: spectacle (VS screen / character intro). Framework rules + the PLACEHOLDER look
-   (scripts/spectacle/look-placeholder.mjs). The real look (phase 2) replaces the .mth-sp-* rules. Plan:
+   (scripts/spectacle/look-placeholder.mjs, still the intro look) and the COMIC VS look (.mth-vs-*, look-vs.mjs). Plan:
    dev/vs-screen-plan.md. Loaded through @import at the top of module.css (module.json lists only module.css). */
 
 /* framework: one fixed full-window root per show; the look owns its children; removed at the end */
@@ -46,3 +46,90 @@
 .mth-hud-vsout.active { box-shadow: 0 0 6px var(--color-warm-2, #ff6400) inset; }
 .mth-intro-form .form-group { margin-bottom: 6px; }
 .mth-intro-form textarea { min-height: 4em; resize: vertical; }
+
+/* ---------------- COMIC VS look (scripts/spectacle/look-vs.mjs, phase 2) ---------------- */
+/* every layer is absolutely placed in window px by the look; motion is WAAPI transform/opacity only */
+.mth-spectacle.mth-vs { cursor: pointer; }
+.mth-vs-dim, .mth-vs-stage, .mth-vs-fx, .mth-vs-letters, .mth-vs-panel, .mth-vs-bg, .mth-vs-drift, .mth-vs-caps, .mth-vs-rowset { position: absolute; inset: 0; }
+.mth-vs-dim { background: rgb(6 7 12 / .9); }
+.mth-vs-stage { will-change: transform; }
+.mth-vs-fx { pointer-events: none; z-index: 3; }
+.mth-vs-letters { pointer-events: none; z-index: 4; }
+.mth-vs-anchor { position: absolute; pointer-events: none; }
+.mth-vs-probe { position: absolute; left: 4px; top: 4px; width: 12px; height: 12px; background: #ff00ff; z-index: 9; }
+
+/* panels: flat colour, sunburst rays from the lead, halftone dots fading toward the outer edge */
+.mth-vs-panel { will-change: transform; background: var(--vs-base); }
+.mth-vs-bg {
+  background:
+    radial-gradient(circle at var(--vs-fx) var(--vs-fy), transparent 0 18%, rgb(0 0 0 / .42) 78%),
+    radial-gradient(circle, var(--vs-dot) 0 30%, transparent 33%) 0 0 / var(--vs-pitch) var(--vs-pitch),
+    repeating-conic-gradient(from 3deg at var(--vs-fx) var(--vs-fy), var(--vs-ray) 0 5deg, var(--vs-base) 5deg 12deg);
+}
+.mth-vs-foes .mth-vs-bg {
+  background:
+    radial-gradient(circle at var(--vs-fx) var(--vs-fy), transparent 0 18%, rgb(0 0 0 / .5) 78%),
+    radial-gradient(circle, var(--vs-dot) 0 26%, transparent 29%) 0 0 / var(--vs-pitch) var(--vs-pitch),
+    repeating-conic-gradient(from -4deg at var(--vs-fx) var(--vs-fy), var(--vs-ray) 0 4deg, var(--vs-base) 4deg 13deg);
+}
+.mth-vs-drift { will-change: transform; transform-origin: 50% 100%; }
+.mth-vs-fig { position: absolute; will-change: transform; }
+.mth-vs-fig canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mth-vs-echo { transform-origin: 50% 100%; }
+.mth-vs-tear { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: visible; }
+
+/* captions: a lettered caption box slapped on after the clash; text only, never markup */
+.mth-vs-caps { z-index: 30; pointer-events: none; }
+.mth-vs-cap {
+  position: absolute; display: inline-flex; align-items: baseline; gap: .3em; flex-wrap: wrap;
+  padding: .12em .42em .06em; line-height: 1; text-transform: uppercase; letter-spacing: .02em;
+  font-family: Titles, Comic, "Arial Narrow", sans-serif; overflow-wrap: anywhere;
+  border: max(3px, .07em) solid; transform: rotate(var(--vs-tilt));
+  box-shadow: max(4px, .1em) max(4px, .1em) 0 #0b0d16;
+}
+.mth-vs-cap.mth-vs-heroes { background: #ffe72a; color: #0b0d16; border-color: #0b0d16; }
+.mth-vs-cap.mth-vs-foes { background: #0b0d16; color: #fff3df; border-color: #ff7a2e; box-shadow: max(4px, .1em) max(4px, .1em) 0 #ff7a2e; }
+.mth-vs-cap.is-back { box-shadow: max(3px, .08em) max(3px, .08em) 0 #0b0d16; }
+.mth-vs-count { font-family: Comic, Titles, sans-serif; font-weight: bold; font-size: .78em; white-space: nowrap; }
+.mth-vs-heroes .mth-vs-count { color: #1c4c9c; }
+.mth-vs-foes .mth-vs-count { color: #ff7a2e; }
+.mth-vs-count.is-badge {
+  position: absolute; z-index: 3; padding: .08em .3em 0; line-height: 1; transform: rotate(var(--vs-tilt));
+  border: max(3px, .08em) solid #0b0d16; box-shadow: max(3px, .08em) max(3px, .08em) 0 #0b0d16;
+}
+.mth-vs-count.is-badge.mth-vs-heroes { background: #ffe72a; color: #0b0d16; }
+.mth-vs-count.is-badge.mth-vs-foes { background: #0b0d16; color: #ff7a2e; border-color: #ff7a2e; }
+.mth-vs-more {
+  position: absolute; z-index: 31; padding: .16em .4em .06em; line-height: 1;
+  font-family: Titles, Comic, sans-serif; color: #0b0d16; background: #fffdf3;
+  border: max(3px, .06em) solid #0b0d16; box-shadow: max(4px, .08em) max(4px, .08em) 0 #0b0d16;
+  clip-path: polygon(0 12%, 14% 0, 30% 9%, 50% 0, 68% 8%, 86% 0, 100% 14%, 94% 50%, 100% 86%, 84% 100%, 62% 91%, 42% 100%, 22% 92%, 6% 100%, 0 84%, 6% 50%);
+  transform: rotate(var(--vs-tilt));
+}
+
+/* the LETR-less fallback "VS" */
+.mth-vs-word {
+  position: absolute; transform: translate(-50%, -50%) rotate(-4deg); line-height: 1;
+  font-family: Titles, Comic, sans-serif; color: #ffe72a; letter-spacing: .02em;
+  -webkit-text-stroke: max(4px, .05em) #0b0d16; paint-order: stroke fill;
+  text-shadow: .06em .06em 0 #b3261e, .1em .1em 0 #0b0d16;
+}
+
+/* eye strips (vsNames off) */
+.mth-vs-rowset { pointer-events: none; }
+.mth-vs-band {
+  position: absolute; overflow: hidden; will-change: transform; background: #0b0d16;
+  border-block: var(--vs-bw) solid #0b0d16;
+  box-shadow: 0 0 0 var(--vs-bw) var(--vs-accent), 0 calc(var(--vs-bw) * 2.4) 0 var(--vs-bw) #0b0d16;
+}
+.is-cols .mth-vs-band { box-shadow: none; border-block: calc(var(--vs-bw) * 1.4) solid #0b0d16; }
+.mth-vs-push { position: absolute; inset: 0; will-change: transform; }
+.mth-vs-push canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mth-vs-tint { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; }
+.mth-vs-band.mth-vs-heroes .mth-vs-tint { background: linear-gradient(90deg, rgb(28 76 156 / .55), transparent 38%); }
+.mth-vs-band.mth-vs-foes .mth-vs-tint { background: linear-gradient(270deg, rgb(110 20 40 / .6), transparent 38%); }
+.is-strips .mth-vs-more { z-index: 40; }
+.mth-vs-clashband {
+  position: absolute; left: 0; right: 0; transform-origin: 50% 50%; background: #0b0d16;
+  border-top: max(3px, .5vh) solid #ffe72a; border-bottom: max(3px, .5vh) solid #ff7a2e;
+}
