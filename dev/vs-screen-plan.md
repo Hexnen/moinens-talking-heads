@@ -460,3 +460,10 @@ Każde znalezisko sprawdzone w kodzie przed decyzją.
 - Opcjonalne `look.prepare(payload, { warm, startPage })`: przy nadejściu pokazu look piecze postacie w wolnych chwilach, przerywa 250 ms przed startem.
 - Demo paski: 5 postaci w `Data/moinens-talking-heads/strips/` (Invincible odrzucony przez moderację OpenAI, ma pas zastępczy).
 - Niezweryfikowane: pole `vsStrip` ustawione na prawdziwym aktorze (sprawdzone testami jednostkowymi i payloadem ręcznym), 4K, pierwszy (zimny) pokaz na wolnym stanowisku może się spóźnić o długą pierwszą klatkę.
+
+## Pozy do intro: test i otwarte sprawy (2026-11-25)
+
+- Test 2.5 Sunburst, pozy w stylu JoJo, 1024x1536, chroma + wycięcie: Omni-Man i Szara w low/medium/high, razem $0.172 (sync). Batch to połowa ceny: low ~$0.006–0.009, medium ~$0.009–0.011, high ~$0.024–0.027.
+- Użytkownik: Omni-Man wyszedł dobrze.
+- **Na potem (użytkownik):** Szara ma we wszystkich trzech jakościach trzy nogi. To błąd anatomii modelu, nie jakości. Do rozwiązania później: sprawdzanie anatomii, poprawka promptu albo ponowna generacja.
+- Domyślna jakość póz: medium (tymczasowo, tak jak przy minach; użytkownik nie wybrał).
