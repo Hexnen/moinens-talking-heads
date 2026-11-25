@@ -469,3 +469,5 @@ Każde znalezisko sprawdzone w kodzie przed decyzją.
 - Domyślnie pozy: 2.6 Sunburst medium, od razu (2.6 nie ma batcha); decyzja użytkownika 2026-11-25 (najpierw 2.5 medium, potem 2.6 low, ostatecznie 2.6 medium). Kadr: cała postać od głowy do stóp.
 - Test promptu (Szara, medium): dopisek o wiernym stroju i anatomii usunął trzecią nogę na 2.5 ($0.023), 2.6 też poprawny ($0.047), ale portret Szarej to biust, więc dół stroju model zgaduje (body / spodnie / kozaki zmieniają się co generację). Dopisek trafia do promptu póz.
 - **Plan użytkownika:** później powstanie *character reference sheet* każdej postaci (cała sylwetka). Pozy biorą go jako drugą referencję, gdy istnieje (pole w fladze grafiki); do tego czasu dół stroju u postaci z portretem-biustem pozostaje zgadywany.
+
+- 2026-11-25 decision (user): a renamed (not disguised) enemy keeps its real portrait, eye strip and eye frame in the VS; "przemianowany i tak ma swój token" (the token on the map shows it anyway). Only the name/title/quote/colour are masked. Title plate size in the intro stays as is.
