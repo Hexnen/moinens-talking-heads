@@ -96,6 +96,21 @@ export class ExpressionWorkshop extends ApplicationV2 {
   };
 
   static #open = new Map();
+
+  /**
+   * The per-run cap can also be edited in Moinens AI Gen's settings hub (it writes this same client setting). Open
+   * workshops take the stored cap at once, so their next whole-prefs save cannot put back a stale value.
+   */
+  static syncCap(stored) {
+    const cap = Number(stored?.cap);
+    if (!Number.isFinite(cap)) return;
+    for (const app of ExpressionWorkshop.#open.values()) {
+      if (!app.prefs || Number(app.prefs.cap) === cap) continue;
+      app.prefs.cap = Math.max(0, cap);
+      const input = app.element?.querySelector?.("input[name=cap]");
+      if (input && input.ownerDocument.activeElement !== input) input.value = String(app.prefs.cap);
+    }
+  }
   // busy / inFlight belong to the ACTOR, not to one window (wave-2 M1): a run keeps going when its window is closed, and
   // a window opened again for the same actor must not start a second, paid run of the same pictures
   static #runs = new Map();   // actorUuid -> {busy, inFlight}
@@ -996,7 +1011,10 @@ function onActorContext(_app, options) {
 }
 
 export function registerWorkshop() {
-  game.settings.register(MODULE_ID, PREFS, { scope: "client", config: false, type: Object, default: { ...DEFAULT_PREFS } });
+  game.settings.register(MODULE_ID, PREFS, {
+    scope: "client", config: false, type: Object, default: { ...DEFAULT_PREFS },
+    onChange: (v) => ExpressionWorkshop.syncCap(v)   // the cap set in the ai-gen hub reaches open workshops
+  });
   // depth through the API: the style example of a character that has no depth map yet (Szara Wampirzyca's map by default)
   game.settings.register(MODULE_ID, STYLE_SETTING, {
     name: "MTH.Gen.DepthStyleSetting.Name", hint: "MTH.Gen.DepthStyleSetting.Hint",
