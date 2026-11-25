@@ -17,10 +17,10 @@ export const POSE_KEY = "pose";
 export const POSE_GEN = Object.freeze({ w: 1024, h: 1536 });
 export const POSE_DIR = "moinens-talking-heads/poses";
 /**
- * Default model of a pose (user 2026-11-25, second decision): GPT Image 2.6 Sunburst, low. 2.6 has no Batch API, so a pose
+ * Default model of a pose (user 2026-11-25, second decision): GPT Image 2.6 Sunburst, medium (third decision 2026-11-25; was low). 2.6 has no Batch API, so a pose
  * is made Now by default; with a batch-capable model the workshop's mode (Batch / Now) applies again.
  */
-export const POSE_DEFAULTS = Object.freeze({ provider: "openai", model: "gpt-image-2.6-sunburst", quality: "low" });
+export const POSE_DEFAULTS = Object.freeze({ provider: "openai", model: "gpt-image-2.6-sunburst", quality: "medium" });
 /** The reference is sent at most this big (the prototype sent the anchor's keyed picture at full size, 864x1536). */
 export const POSE_REF_MAX_EDGE = 1536;
 /** Versions kept behind the current pose (more than the strip's 3: the GM picks among tries, see the flaw above). */

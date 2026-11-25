@@ -267,7 +267,7 @@
   "MTH.Gen.Pose.Short": "poza intro",
   "MTH.Gen.Pose.About": "Obraz, który pokazuje intro postaci: cała sylwetka w dramatycznej pozie, rysowana we własnym komiksowym stylu postaci na podstawie wzorca (inaczej portretu) na kolorze kluczującym i wycinana tutaj. Bez niej intro pokazuje portret. Model czasem dodaje dodatkową rękę lub nogę: wygeneruj ponownie i wybierz dobrą z historii.",
   "MTH.Gen.Pose.Model": "Model pozy intro",
-  "MTH.Gen.Pose.ModelHint": "Model i jakość pozy intro (domyślnie GPT Image 2.6 Sunburst, low; bez batcha, więc Teraz). Z modelem z batchem: Batch lub Teraz według trybu powyżej; kolor kluczujący jest wzorca (inaczej ten powyżej).",
+  "MTH.Gen.Pose.ModelHint": "Model i jakość pozy intro (domyślnie GPT Image 2.6 Sunburst, medium; bez batcha, więc Teraz). Z modelem z batchem: Batch lub Teraz według trybu powyżej; kolor kluczujący jest wzorca (inaczej ten powyżej).",
   "MTH.Gen.Pose.Regen": "Wygeneruj pozę intro ponownie (płatne, najpierw pyta; stara zostaje w historii)",
   "MTH.Gen.Pose.Clear": "Nie używaj pozy: intro pokazuje portret (poza zostaje w historii)",
   "MTH.Gen.Pose.History": "Wcześniejsze wersje (kliknij, by użyć, za darmo):",

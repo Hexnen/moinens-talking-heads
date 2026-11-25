@@ -22,7 +22,7 @@ test("constants: the prototype's size, folder and the user's defaults (2.6 Sunbu
   assert.equal(POSE_KEY, "pose");
   assert.deepEqual({ ...POSE_GEN }, { w: 1024, h: 1536 });
   assert.equal(POSE_DIR, "moinens-talking-heads/poses");
-  assert.deepEqual({ ...POSE_DEFAULTS }, { provider: "openai", model: "gpt-image-2.6-sunburst", quality: "low" });
+  assert.deepEqual({ ...POSE_DEFAULTS }, { provider: "openai", model: "gpt-image-2.6-sunburst", quality: "medium" });
   assert.ok(POSE_HISTORY >= 3);
   assert.ok(POSE_REF_MAX_EDGE >= 1536, "the prototype sent the 864x1536 anchor at full size");
 });
