@@ -5,12 +5,15 @@
 //
 // Record (one per combatant, built by the adapter on the WRITER's client, a GM, who sees everything):
 //   { id, type, side?, owned, disposition, hidden, tokenHidden, vsOut,
-//     displayName, combatantName, tokenName, actorName, civilianName,      (the last two are never shown: see nameOf)
+//     displayName, combatantName, tokenName, protoName, actorName, civilianName,      (the last two are never shown: see nameOf)
 //     initiative, groupKey, members, art, tokenSrc, protoSrc, actorImg, color, ownColor }
 //   color: the base actor's intro colour with an unlinked token's own over it; ownColor: the unlinked token's own only
 //          (the only colour a masked character may show, see masked()).
 //   side: "heroes" | "gm" | null from plus-ultra's api.sides.sideOf (null = a thing without a side); undefined = ask
 //         the fallback rule here.
+//   protoName: the base actor's prototype token name (a token renamed away from it is masked: tokenRenamed).
+//   combatantName: for a token outside the record of a combatant (an intro), the name of its combatant the GM renamed in
+//                  the tracker (trackerName), else "".
 //   members: how many a minion group holds (system.derived.health.value); 1 for anyone else.
 //   groupKey: the base actor's id (an unlinked token's base actor, a linked token's actor).
 //   art: the picture of Talking Heads' art flag (its default expression), "" when none.
@@ -98,13 +101,37 @@ export function renamed(r) {
   return !!(c && t && c !== t);
 }
 
-/** A character whose identity the GM hides (review S1): a disguised token or a renamed combatant. Then only the
- *  token-side identity may show: the combatant / token name, never the art's display name, never the base actor's
- *  intro title, quote or colour (the unlinked token's own intro flag still counts). */
-export const masked = (r) => disguised(r) || renamed(r);
+/** A name without Foundry's number suffix for several tokens of one actor ("Thug (2)" -> "Thug"). */
+const unnumbered = (s) => cleanText(s, PAYLOAD_LIMITS.name).replace(/\s*\(\d+\)$/, "");
+
+/** The GM renamed the TOKEN (Token Config) away from its actor's prototype token name, the usual place to hide who it is
+ *  (wave 2 T1). Core copies the token's name into the combatant's (Combatant#prepareBaseData: name ||= token.name), so
+ *  renamed() cannot see this one. Foundry's number suffix does not count (numbered minions keep their art name), and a
+ *  player's own character is exempt (its player names its token as they like; nothing is hidden from that table). */
+export function tokenRenamed(r) {
+  if (!r || r.owned === true) return false;
+  const t = unnumbered(r.tokenName), p = unnumbered(r.protoName);
+  return !!(t && p && t !== p);
+}
+
+/** For an intro of a TOKEN (not a combatant): the first name of its combatants that differs from the token's, i.e. the
+ *  name the GM gave it in the tracker; "" when none (wave 2 T1: the intro from the token HUD then masks it like the VS). */
+export function trackerName(tokenName, combatantNames) {
+  const t = cleanText(tokenName, PAYLOAD_LIMITS.name);
+  for (const n of Array.isArray(combatantNames) ? combatantNames : []) {
+    const c = cleanText(n, PAYLOAD_LIMITS.name);
+    if (c && t && c !== t) return c;
+  }
+  return "";
+}
+
+/** A character whose identity the GM hides (review S1, wave 2 T1): a disguised token, a renamed combatant or a renamed
+ *  token. Then only the token-side identity may show: the combatant / token name, never the art's display name, never
+ *  the base actor's intro title, quote or colour (the unlinked token's own intro flag still counts). */
+export const masked = (r) => disguised(r) || renamed(r) || tokenRenamed(r);
 
 /** The card's name: the art's display name, else the combatant's name (the GM may change it in the tracker), else the
- *  token's; for a masked character (disguise, renamed combatant) only the combatant's, else the token's. Never the
+ *  token's; for a masked character (disguise, renamed combatant or token) only the combatant's, else the token's. Never the
  *  actor's name behind the token and never a civilian name (a secret identity). */
 export function nameOf(r) {
   for (const n of masked(r) ? [r?.combatantName, r?.tokenName] : [r?.displayName, r?.combatantName, r?.tokenName]) {
@@ -133,15 +160,21 @@ const members = (r) => (r?.type !== "minions" ? 1 : typeof r.members === "number
 export function buildCast(records) {
   const out = { heroes: [], foes: [] };
   const groups = new Map();
-  for (const r of Array.isArray(records) ? records : []) {
-    if (!isObj(r) || !visibleInVs(r)) continue;
+  // wave 2 T5: a masked character (a disguise, a renamed token or combatant) groups by its PUBLIC identity (side, name,
+  // picture) and joins the card of the people it is dressed as, taking that card's tier: its base actor id must not split
+  // "Guard ×3" into "Guard ×1" + "Guard ×2". So the unmasked records go first and the masked ones look up `pub`.
+  const pub = new Map();   // side|name|img -> the first unmasked group with that public identity
+  const list = (Array.isArray(records) ? records : []).filter((r) => isObj(r) && visibleInVs(r));
+  for (const pass of [false, true]) for (const r of list) {
+    if (masked(r) !== pass) continue;
     const side = sideOfRecord(r);
     if (!side) continue;
     const n = members(r);
     if (r.type === "minions" && n <= 0) continue; // a group with nobody left
     const card = { name: nameOf(r), img: pictureOf(r), strip: stripOf(r), count: n, color: colorOf(r), tier: tierOf(r) };
-    const key = `${side}|${r.groupKey ?? r.id ?? ""}|${card.name}|${card.img}|${card.tier}`;
-    const had = groups.get(key);
+    const pubKey = `${side}|${card.name}|${card.img}`;
+    const key = pass ? `${side}|~masked|${pubKey}` : `${side}|${r.groupKey ?? r.id ?? ""}|${card.name}|${card.img}|${card.tier}`;
+    const had = groups.get(key) ?? (pass ? pub.get(pubKey) : null);
     if (had) {
       had.card.count += n; had.card.tier = had.card.tier === "pc" ? "pc" : "group";
       had.init = Math.max(had.init, initOf(r.initiative)); had.id = String(r.id ?? "") < had.id ? String(r.id ?? "") : had.id;
@@ -150,6 +183,7 @@ export function buildCast(records) {
     }
     const g = { side, card, init: initOf(r.initiative), id: String(r.id ?? "") };
     groups.set(key, g);
+    if (!pass && !pub.has(pubKey)) pub.set(pubKey, g);
   }
   const all = [...groups.values()];
   all.sort((a, b) => (TIER_RANK[a.card.tier] - TIER_RANK[b.card.tier]) || (b.init - a.init)

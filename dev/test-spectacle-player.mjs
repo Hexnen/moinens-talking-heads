@@ -178,7 +178,7 @@ await test("S8: a skipped show does not come back on a canvas redraw; a show lef
   clean();
 });
 
-await test("S6: a muted interface plays no show sound; a set volume plays it at that volume", () => {
+await test("S6 / wave 2 T4: a muted interface plays no show sound; a set volume plays at 1 on the interface channel (its gain is that volume)", () => {
   settings.set("core.globalInterfaceVolume", 0);
   write({ kind: "vs", sceneId: "S1", combatId: "C1", payload: vsPl });
   advance(6000);
@@ -186,7 +186,8 @@ await test("S6: a muted interface plays no show sound; a set volume plays it at 
   settings.set("core.globalInterfaceVolume", 0.3);
   write({ kind: "vs", sceneId: "S1", combatId: "C1", payload: vsPl });
   advance(6000);
-  assert.equal(played.length, 1); assert.equal(played[0].volume, 0.3);
+  assert.equal(played.length, 1); assert.equal(played[0].volume, 1, "not squared: the channel applies 0.3");
+  assert.equal(played[0].channel ?? "interface", "interface");
   settings.set("core.globalInterfaceVolume", 0.5);
   clean();
 });
@@ -259,6 +260,41 @@ await test("S1: through the real adapter and writer, a disguised combatant's art
   clean();
 });
 
+await test("wave 2 T1: a renamed TOKEN (same texture) masks the VS card; an intro from the token HUD of a combatant renamed in the tracker is masked", async () => {
+  const { Combatant: Ct, TokenDocument: Td } = foundry.documents;
+  const actorFlags = { art: { displayName: "Omni-Man" }, intro: { title: "Viltrumite Envoy", quote: "Think, Mark!", color: "#aa0000" } };
+  const actor = { id: "aOm2", type: "superhero", hasPlayerOwner: false, img: "actors/omni.webp", prototypeToken: { texture: { src: "tokens/omni.webp" }, name: "Omni-Man", disposition: -1 },
+    getFlag: (m, k) => actorFlags[k] ?? null };
+  // A: Token Config rename; core copies the token's name into the combatant's, so both say "Mysterious Stranger"
+  const token = Object.assign(Object.create(Td.prototype), { id: "tR", name: "Mysterious Stranger", disposition: -1, hidden: false, texture: { src: "tokens/omni.webp" }, actorLink: false,
+    actor, baseActor: actor, parent: { id: "S1" }, uuid: "Scene.S1.Token.tR", getFlag: () => null });
+  const foe = Object.assign(Object.create(Ct.prototype), { id: "cbR", name: "Mysterious Stranger", tokenId: "tR", hidden: false, initiative: 1, token, actor, getFlag: () => null });
+  const hero = Object.assign(Object.create(Ct.prototype), { id: "cbH2", name: "Mark", tokenId: "tH2", hidden: false, initiative: 2,
+    token: { id: "tH2", name: "Mark", disposition: 1, hidden: false, texture: { src: "t/m.webp" }, actorLink: true, getFlag: () => null },
+    actor: { id: "aH2", type: "superhero", hasPlayerOwner: true, img: "", prototypeToken: { texture: { src: "t/m.webp" }, name: "Mark" }, getFlag: () => null }, getFlag: () => null });
+  const flags = {};
+  combats.set("C10", { id: "C10", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [hero, foe] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } });
+  await W.showOp({ type: "vs", combatId: "C10", force: true });
+  const vsJson = JSON.stringify(settings.get(KEY).payload);
+  assert.ok(vsJson.includes("Mysterious Stranger"), vsJson);
+  assert.ok(!/Omni-Man|aa0000/.test(vsJson), vsJson);
+  // B: the token keeps its name, the GM renamed the COMBATANT in the tracker; the intro is played from the token HUD
+  token.name = "Omni-Man"; foe.name = "Mysterious Stranger";
+  globalThis.fromUuid = async (u) => (u === token.uuid ? token : null);
+  advance(20000);
+  await W.showOp({ type: "intro", uuid: token.uuid });
+  const inJson = JSON.stringify(settings.get(KEY).payload);
+  assert.ok(!/Omni|Viltrum|Think|aa0000/.test(inJson), inJson);
+  assert.equal(settings.get(KEY).payload.name, "Mysterious Stranger");
+  // a numbered copy of an unrenamed token ("Omni-Man (2)") is not masked: its art name and intro stay
+  foe.name = token.name = "Omni-Man (2)";
+  advance(20000);
+  await W.showOp({ type: "intro", uuid: token.uuid });
+  assert.equal(settings.get(KEY).payload.title, "Viltrumite Envoy");
+  combats.delete("C10");
+  clean();
+});
+
 await test("S7: a show for another scene is not prepared (no download of its cast) on this seat", async () => {
   const idx = await import("../scripts/spectacle/index.mjs");
   void idx;
@@ -301,6 +337,25 @@ await test("perf P1: warm() decodes from a fetched Blob (off the main thread) wi
     await P.warm("blob/missing.png");
     assert.equal(imgs, 1, "a picture the fetch cannot read falls back to <img>");
   } finally { globalThis.Image = OldImage; globalThis.createImageBitmap = oldBitmap; globalThis.fetch = oldFetch; }
+});
+
+await test("wave 2 T6: a JPEG turned 90 degrees by EXIF (orientation 6) over 1728 px decodes whole and is scaled from the turned bitmap", async () => {
+  // APP1 Exif (MM, IFD0: Orientation = 6) then SOF0 4032 x 3024 (the STORED size; the upright photo is 3024 x 4032)
+  const tiff = [77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
+  const app1 = [69, 120, 105, 102, 0, 0, ...tiff];
+  const b = new Uint8Array(200);
+  b.set([0xff, 0xd8, 0xff, 0xe1, 0, app1.length + 2, ...app1, 0xff, 0xc0, 0, 17, 8, 3024 >> 8, 3024 & 255, 4032 >> 8, 4032 & 255, 3]);
+  const calls = [];
+  const oldBitmap = globalThis.createImageBitmap, oldFetch = globalThis.fetch;
+  globalThis.fetch = async (u) => (String(u).endsWith("photo.jpg") ? { ok: true, blob: async () => new Blob([b]) } : { ok: false });
+  // the browser turns the picture: the whole decode is 3024 x 4032 (portrait)
+  globalThis.createImageBitmap = async (src, o = {}) => { calls.push({ blob: src instanceof Blob, o }); return { width: o.resizeWidth ?? 3024, height: o.resizeHeight ?? 4032, close() {} }; };
+  try {
+    const p = await P.warm("blob/photo.jpg");
+    assert.deepEqual(calls[0], { blob: true, o: {} }, "no resize box from the stored (sideways) size");
+    assert.deepEqual(calls[1].o, { resizeWidth: 1152, resizeHeight: 1536, resizeQuality: "high" }, "scaled from the turned bitmap");
+    assert.deepEqual([p.w, p.h], [1152, 1536], "portrait, not stretched");
+  } finally { globalThis.createImageBitmap = oldBitmap; globalThis.fetch = oldFetch; }
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

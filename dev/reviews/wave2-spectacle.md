@@ -77,3 +77,57 @@ Wave 1 fixes attacked: the queue / stopped / rejoin state, the disguise (masked)
 - **Clock.** Prepare and mount both use `toPage(show.at)`. A clock re-sync over 6 ms between them only makes the mount play a fresh impact (perf, not sync).
 - **Info leaks.** The queue entries carry only id, at and until. A skip carries no payload. Counts are only of visible cards.
 - **Tests.** `dev/test-spectacle.mjs` OK 38, `dev/test-spectacle-player.mjs` OK 11, `dev/test-spectacle-perf.mjs` OK 11, `dev/test-state.mjs` 17 passed. plus-ultra `scripts/check-everything.mjs`: 85 scripts passed, including `combat/check-gate.mjs` (20 checks). `sweep-checks/letters.mjs` was killed (exit 143) when my own 590 s `timeout` ended the run (exit 124). That was the limit of my run, not a test failure, and the script is unrelated to spectacle. The scripts after it did not run.
+
+---
+
+## Fixes
+
+Uncommitted, on top of 435499e (TH) and 7d1dd1d (plus-ultra, version bumped to 0.20.14). Node only: no Foundry, no browser.
+New test file `dev/test-spectacle-wave2.mjs` (T3, T7, T8 on a mocked DOM against the real looks); the rest went into the existing suites. The T3 and T7 tests were checked to fail with the old lines put back temporarily; the gate tests 6b/6c fail with the old fixed 15 s SAFETY; the cast tests are the repros above.
+
+### T1 (fixed)
+- `cast-pure.mjs`: new `tokenRenamed(r)`. A token whose name differs from its base actor's prototype token name (`protoName`, a new record field) is masked. Foundry's " (N)" suffix is stripped first, so numbered minions keep their art name. A player's own character (`owned`) is exempt: its player may name the token freely, and nothing is hidden from that table. `masked = disguised || renamed || tokenRenamed`.
+- `cast-pure.mjs` `trackerName(tokenName, names)` and `adapter.mjs` `combatantsOfToken(td)`: `recordOf(token)` (an intro from the token HUD or the api) fills `combatantName` with the name of the token's combatant that the GM renamed in the tracker (the viewed combat first). `renamed()` then masks the intro the same way as the VS.
+- Tests: `test-spectacle.mjs` "wave 2 T1" x2 (renamed token, number suffix, owned, no prototype name; intro of a combatant renamed in the tracker). `test-spectacle-player.mjs` "wave 2 T1" goes through the real adapter and writer: neither the VS payload nor the intro payload carries "Omni-Man", the title, the quote or the colour, and an "Omni-Man (2)" copy keeps the base intro.
+- Not live: a real Token Config or tracker rename in Foundry. The picture rule is unchanged: only a texture disguise hides the art.
+
+### T2 (fixed)
+- `show-state.mjs`: `QUEUE_MAX` 4 -> 5, now the most shows live at once (on screen plus waiting; the same capacity as before). `startShow` refuses a sixth with `error: "queueFull"` instead of trimming, because the trim dropped the show on screen. A skip adds no live show and is never refused. "Skip for everyone" therefore always finds the show on screen.
+- `show-writer.mjs`, `vs-controls.mjs`, `lang/{en,pl}.json`: the GM sees `MTH.Show.Err.queueFull` when an intro or a manual VS is refused. A refused AUTOMATIC VS is not used up (playedAt stays unset), and the writer GM gets `MTH.Show.Err.queueFullVs` (play it from the tracker). Seats waiting for it give up at their deadline.
+- plus-ultra `scripts/combat/spectacle-gate.mjs`: `SAFETY` is now a floor. `safetyMs(busy, exp)` = max(busy, the VS's start deadline, which already counts the queue) + `VS_MAX` (4500) + `PAD`, at least 15 s and at most `SAFETY_MAX` (60 s). This combat's VS "start" hook re-arms the cap to the VS's end + PAD + 3 s. The re-arm never shortens the cap and never passes 60 s from the turn change. The clock is `performance.now()`.
+- Tests: `test-spectacle.mjs` "wave 2 T2" (the queue6 repro): the sixth show is refused, a stop at 102000 stops show1, a skip still carries all five, and there is room again once show1 has ended. plus-ultra `check-gate.mjs` 6/6b/6c: with four 3 s intros and the VS, nothing is released at 15 s and the release comes at the queue-aware cap; the VS start re-arms the cap; SAFETY_MAX caps a busy that never ends.
+- Not live: the notification wording; the gate with a real queue on a player seat.
+
+### T3 (fixed)
+- `look-vs.mjs` `figure` and `look-intro.mjs` `figureCanvas`: `if (hit && !used) return box(hit)`. prepare() only warms the cache. Mounts always pass `used`, so their path is unchanged. The crowd roster cells are covered too (they go through the same `figure` with the cell's own height).
+- Tests: `test-spectacle-wave2.mjs` T3 x3 (VS with 1 foe, VS crowd roster with 5 foes, intro): the second prepare makes no figure canvas and no offscreen bake. With the old code they fail (two 704x1170 copies, and so on).
+
+### T4 (fixed, both modules)
+- TH `player.mjs playSound` and plus-ultra `scripts/turn/main.mjs`: `AudioHelper.play({ src, volume: 1, channel: "interface", ... })`, as core does. The interface channel's gain is the interface volume. `uiVolume(...) > 0` stays only as the "muted: do not even load it" check.
+- Tests: `test-spectacle-player.mjs` S6/T4 (volume 1, interface channel); `check-gate.mjs` T4 (a source check of the turn notice). The `uiVolume` unit tests are unchanged, since the helper still decides whether the sound is muted.
+- Not live: the audible level at the table.
+
+### T5 (fixed)
+- `cast-pure.mjs buildCast`: unmasked records are grouped first. A masked record groups by its public identity (side | name | picture) and joins the first unmasked card with that identity. It takes that card's tier through the existing merge rule ("named" + "named" -> "group", as for real guards). Masked records with no match share one card among themselves.
+- Tests: `test-spectacle.mjs` "wave 2 T5" (the group.mjs repro): "Guard x3" with the villain in any record order; alone it is "Guard x1"; two impostors give "Guard x2".
+
+### T6 (fixed in player.mjs; image-size.mjs not touched)
+- New pure `scripts/spectacle/exif-orient.mjs` (`jpegOrientation`, `swapsSides`) reads the Orientation tag from the APP1 Exif IFD0 in both byte orders. In `player.mjs decodeBlob`, a JPEG with orientation 5-8 ignores the header size and takes the existing "decode whole, scale from the bitmap" path, where the size is the turned one. Orientations 1-4 and other formats are unchanged.
+- Tests: `test-spectacle-perf.mjs` "wave 2 T6" (all 8 values in II and MM, no EXIF, PNG, cut short, out of range). `test-spectacle-player.mjs` "wave 2 T6": a 4032x3024 stored JPEG with orientation 6 gets no resize box from the header and is scaled to 1152x1536 from the turned bitmap.
+- Not live: how Chromium's createImageBitmap orients the picture. The fix depends only on the bitmap's own width and height, not on whether the browser applies the resize box before or after the turn.
+
+### T7 (fixed: VS including the roster panels, and the intro)
+- `bake-budget.mjs bakeOwners()` records which show ids baked which panel key. Both looks `claim` a key in prepare and `forget` it when the mount takes the panel or the cap evicts it. `release(showId)` (player.mjs already calls it for every show, mounted or not) now shrinks and deletes the panels that no other show still wants.
+- Tests: `test-spectacle-wave2.mjs` T7 x3. VS normal and crowd: the panels survive while a second show with the same key still wants them, and shrink to 0x0 after both shows release. The intro panel shrinks on release. Plus a bakeOwners unit test. The existing P5 source check was updated for the new `panelOwners.forget(key)` line.
+- Not live: a window resize between prepare and mount. The mount bakes its own key, and the prepared panel now goes on release.
+
+### T8 (mitigated; needs a live measurement)
+- `bake-budget.mjs bakeIdle()` replaces `requestIdleCallback(..., { timeout: 100 })` in both looks' prepare. With nothing on screen it behaves as before (100 ms timeout). With a show on screen (`.mth-spectacle` in the DOM) there is no timeout, and a bake step runs only in an idle slot with at least 8 ms left. If the show leaves no such slot, the queued show's bakes wait for its end. `late()` then stops them and the mount bakes the rest, which is the old behaviour when the lead runs out.
+- Tests: `test-spectacle-wave2.mjs` T8 x2: the timeout applies only when nothing is on screen; a 3 ms slot is skipped and a 12 ms one used; the end of the show releases the wait; both looks use it.
+- Live QA still needed: "intro then VS" and "two intros" on a 60 Hz and a 165 Hz seat. Measure the first show's frame times while the second one prepares, and whether the second show's first frame now pays for bakes its lead could not do.
+
+### Verification
+- TH: every `dev/test-*.mjs` passes: test-spectacle 48, test-spectacle-player 13, test-spectacle-perf 12, test-spectacle-wave2 8, test-state 17. The expr, stage, voice and speaker suites (not touched by this fix) also pass.
+- plus-ultra: `combat/check-gate.mjs` 26 checks, 0 failed; `combat/check-sides.mjs` 39; `combat/check-lang.mjs` and `turn/check-lang.mjs` OK. Full `scripts/check-everything.mjs`: 85 scripts passed (all suites before `sweep-checks/letters.mjs`, including check-gate). `letters.mjs` was killed (exit 143) when my 590 s `timeout` ended the run, the same place the reviewer's run stopped. It is the LETR sweep, unrelated to spectacle; it and the scripts after it did not run.
+- Line endings kept: CRLF in look-vs, look-intro and test-spectacle; LF elsewhere.
+- Files TH: scripts/spectacle/{cast-pure,adapter,intro-data,show-state,show-writer,vs-controls,player,look-vs,look-intro,bake-budget}.mjs, new scripts/spectacle/exif-orient.mjs, lang/{en,pl}.json, dev/test-spectacle{,-player,-perf}.mjs, new dev/test-spectacle-wave2.mjs. Files plus-ultra: module.json (0.20.14), scripts/combat/{spectacle-gate,check-gate}.mjs, scripts/turn/main.mjs.

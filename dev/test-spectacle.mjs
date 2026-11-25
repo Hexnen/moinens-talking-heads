@@ -555,9 +555,66 @@ test("S11: baked figures share a byte budget (LRU across bitmaps), a per-bitmap 
   for (const src of [vs, intro]) { assert.match(src, /bakes\.put\(cache, key, out\)/); assert.match(src, /bakes\.get\(cache, key\)/); assert.doesNotMatch(src, /cache\.set\(key, (keep|out)\)/); }
   // window-sized panels (perf P2/P5): at most two baked ahead, the mount takes its own out of the map, destroy() shrinks it
   assert.match(intro, /while \(panels\.size > 2\)/, "window-sized panels baked ahead are bounded");
-  assert.match(intro, /panels\.delete\(key\);\s*return b\.canvas;/, "the mount takes its panel (the show owns it)");
+  assert.match(intro, /panels\.delete\(key\);( panelOwners\.forget\(key\);)?\s*return b\.canvas;/, "the mount takes its panel (the show owns it)");
   assert.match(intro, /querySelectorAll\?\.\("\.mth-in-stage canvas"\)[^]*?drop\(c\)/, "its canvases released when the show ends");
   assert.match(vs, /querySelectorAll\?\.\("\.mth-vs-stage canvas"\)[^]*?drop\(c\)/, "VS canvases released when the show ends");
+});
+
+/* ---------------- wave 2 (dev/reviews/wave2-spectacle.md) ---------------- */
+test("wave 2 T1: a token renamed away from its prototype name is masked (VS card); Foundry's \"(N)\" suffix and a player's own token are not", () => {
+  const base = { type: "npc", disposition: D.HOSTILE, displayName: "Omni-Man", combatantName: "Mysterious Stranger", tokenName: "Mysterious Stranger", protoName: "Omni-Man",
+    art: "art/omni.webp", tokenSrc: "tokens/omni.webp", protoSrc: "tokens/omni.webp", color: "#aa0000", ownColor: "" };
+  const r = rec(base);
+  assert.equal(C.tokenRenamed(r), true); assert.equal(C.masked(r), true);
+  const card = C.vsPayload([rec({ owned: true, disposition: D.FRIENDLY, combatantName: "Mark" }), r]).sides.foes[0];
+  assert.equal(card.name, "Mysterious Stranger"); assert.equal(card.color, "");
+  const thug = rec({ ...base, combatantName: "Omni-Man (2)", tokenName: "Omni-Man (2)" });
+  assert.equal(C.masked(thug), false, "numbered copy keeps its art name");
+  assert.equal(C.nameOf(thug), "Omni-Man");
+  assert.equal(C.masked(rec({ ...base, owned: true })), false, "a player's own token named as they like");
+  assert.equal(C.masked(rec({ ...base, protoName: undefined })), false, "no prototype name known: unchanged");
+});
+
+test("wave 2 T1: intro of a token whose combatant the GM renamed in the tracker shows only the token-side identity", () => {
+  assert.equal(C.trackerName("Omni-Man", ["Omni-Man", "Mysterious Stranger"]), "Mysterious Stranger");
+  assert.equal(C.trackerName("Omni-Man", ["Omni-Man"]), "");
+  assert.equal(C.trackerName("Omni-Man", null), "");
+  const tokRec = rec({ displayName: "Omni-Man", combatantName: C.trackerName("Omni-Man", ["Mysterious Stranger"]), tokenName: "Omni-Man", protoName: "Omni-Man",
+    art: "art/omni.webp", tokenSrc: "tokens/omni.webp", protoSrc: "tokens/omni.webp", color: "#aa0000", ownColor: "" });
+  const p = I.introPayload(tokRec, { title: "Viltrumite Envoy", quote: "Think, Mark!", color: "#aa0000" }, { title: "", quote: "", color: "" });
+  assert.equal(p.name, "Mysterious Stranger"); assert.equal(p.title, "Mysterious Stranger");
+  assert.equal(p.quote, ""); assert.equal(p.color, "");
+});
+
+test("wave 2 T2: a sixth show while five are live is refused (queueFull); skip for everyone then still hits the show on screen", () => {
+  let show = null;
+  for (let i = 1; i <= 5; i++) {
+    const r = S.startShow(show, { kind: "intro", payload: pl, tableMs: 3000 }, { now: 100000 + i * 10, lead: 1200, newId: () => `show${i}` });
+    assert.equal(r.error, null, `show ${i}`); show = r.show;
+  }
+  assert.deepEqual(show.queue.map((e) => e.id), ["show1", "show2", "show3", "show4"]);
+  const six = S.startShow(show, { kind: "intro", payload: pl, tableMs: 3000 }, { now: 100060, lead: 1200, newId: () => "show6" });
+  assert.equal(six.error, "queueFull"); assert.equal(six.show.id, "show5", "the setting stays as it was");
+  assert.deepEqual(S.normalizeShow(S.stopShow(show, 102000)).stopped, ["show1"], "show1 is on screen and is the one stopped");
+  // a skip adds no live show: it is written and carries all five on
+  const k = S.startShow(show, { kind: "vs", combatId: "C1", skip: true }, { now: 100070, lead: 1200, newId: () => "skip1" });
+  assert.equal(k.error, null); assert.deepEqual(S.normalizeShow(k.show).queue.map((e) => e.id), ["show1", "show2", "show3", "show4", "show5"]);
+  // once show1 has ended there is room again
+  assert.equal(S.startShow(show, { kind: "intro", payload: pl, tableMs: 3000 }, { now: 104300, lead: 1200, newId: () => "show6" }).error, null);
+});
+
+test("wave 2 T5: a disguised character joins the card of the people it is dressed as (public identity), not its base actor's", () => {
+  const guard = (o = {}) => rec({ combatantName: "Guard", tokenName: "Guard", protoName: "Guard", tokenSrc: "tokens/guard.webp", protoSrc: "tokens/guard.webp", groupKey: "guardActor", initiative: 5, ...o });
+  const hero = rec({ owned: true, disposition: D.FRIENDLY, combatantName: "Mark" });
+  const cards = (rs) => C.vsPayload([hero, ...rs]).sides.foes.map((c) => `${c.name} x${c.count} ${c.tier}`);
+  assert.deepEqual(cards([guard(), guard(), guard()]), ["Guard x3 group"]);
+  const villain = guard({ groupKey: "omniActor", displayName: "Omni-Man", art: "art/omni.webp", protoSrc: "tokens/omni.webp", protoName: "Omni-Man", initiative: 9, type: "superhero" });
+  assert.equal(C.masked(villain), true);
+  assert.deepEqual(cards([guard(), guard(), villain]), ["Guard x3 group"]);
+  assert.deepEqual(cards([villain, guard(), guard()]), ["Guard x3 group"], "order of the records does not matter");
+  // dressed as nobody else on the field: its own card; two such impostors share one
+  assert.deepEqual(cards([villain]), ["Guard x1 named"]);
+  assert.deepEqual(cards([villain, { ...villain, id: "v2" }]), ["Guard x2 group"]);
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

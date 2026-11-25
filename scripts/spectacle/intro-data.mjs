@@ -29,7 +29,7 @@ export const isEmptyIntro = (i) => !i || (!i.title && !i.quote && !i.color);
 /**
  * The intro payload from a record (the same record shape as the VS, cast-pure.mjs) and its intro data: the banner title
  * defaults to the name the VS would show; the picture follows the same disguise rule. A masked character (disguise,
- * renamed combatant: cast-pure masked) shows only `ownIntro`, the unlinked token's own intro flag: never the base
+ * renamed combatant or token: cast-pure masked) shows only `ownIntro`, the unlinked token's own intro flag: never the base
  * actor's title, quote or colour (review S1).
  */
 export function introPayload(record, intro, ownIntro = null) {

@@ -6,6 +6,7 @@ import { MODULE_ID } from "../constants.mjs";
 import { artOf } from "../expr/expressions.mjs";
 import { resolveExpression } from "../expr/art.mjs";
 import { mergeIntro, cleanIntro } from "./intro-data.mjs";
+import { trackerName } from "./cast-pure.mjs";
 
 const PU = "invincible-plus-ultra";
 export const SIDES_MIN_VERSION = 1;
@@ -50,6 +51,14 @@ function artPicture(base) {
   } catch { return { img: "", displayName: "", strip: "", pose: "" }; }
 }
 
+/** The combatants of a token in every combat of its scene (or of no scene), the viewed combat's first. */
+export function combatantsOfToken(td) {
+  if (!td?.id) return [];
+  const all = (game.combats?.contents ?? []).filter((c) => !c.scene || c.scene.id === td.parent?.id);
+  all.sort((a, b) => (b === game.combat) - (a === game.combat));
+  return all.flatMap((c) => (c.combatants?.contents ?? []).filter((x) => x?.tokenId === td.id));
+}
+
 /**
  * One record (cast-pure.mjs header) for a Combatant, or for a token / actor outside a combat (intro).
  * sides: the api from sidesApi() (only for combatants).
@@ -70,8 +79,10 @@ export function recordOf(target, sides = null) {
     tokenHidden: token?.hidden === true,
     vsOut: isCombatant ? target.getFlag?.(MODULE_ID, "vsOut") === true : false,
     displayName: art.displayName,
-    combatantName: isCombatant ? (target.name ?? "") : "",
+    // a token's intro (not a combatant): the name the GM gave its combatant in the tracker masks it too (wave 2 T1)
+    combatantName: isCombatant ? (target.name ?? "") : token ? trackerName(token.name, combatantsOfToken(token).map((c) => c.name)) : "",
     tokenName: token?.name ?? proto?.name ?? "",
+    protoName: proto?.name ?? "",
     initiative: isCombatant && Number.isFinite(target.initiative) ? target.initiative : null,
     groupKey: base?.id ?? (isCombatant ? target.id : ""),
     members: actor?.type === "minions" ? Number(actor.system?.derived?.health?.value) : 1,

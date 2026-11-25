@@ -15,7 +15,7 @@
 // (dev/spectacle-sync.mjs reads x 10, y 10). Off by default: it is a test mark, not part of the look.
 import { MODULE_ID, EDGE } from "../constants.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
-import { bakeBudget } from "./bake-budget.mjs";
+import { bakeBudget, bakeOwners, bakeIdle } from "./bake-budget.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
 import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX, isCrowd, cellFit, cellNameSize } from "./vs-layout.mjs";
 
@@ -128,6 +128,7 @@ function figure(pic, boxH, side, back, dpr, used = null) {
   const box = (canvas) => ({ canvas, w: w + padX * 2, h: h + padT * 2, padL: padX, padT, kind });
   // wave 1 perf P5: the cached canvas is the one shown (no copy per show); a copy only when this mount shows it already
   if (hit && used && !used.has(hit) && !hit.isConnected) { used.add(hit); return box(hit); }
+  if (hit && !used) return box(hit);   // prepare only warms the cache: no throwaway copy of a baked figure (wave 2 T3)
   const out = document.createElement("canvas");
   out.width = cw; out.height = ch;
   const ox = out.getContext("2d");
@@ -518,6 +519,8 @@ export function paintPanel(x, spec, layer, makeCanvas = (w, h) => new OffscreenC
 }
 const PANEL_LAYERS = 3;
 const panelBakes = new Map(); // key -> { canvas, layers } baked ahead for the next show (taken by its mount; at most 4)
+const panelOwners = bakeOwners(); // which shows baked which panel key: release(showId) frees one its mount never took (wave 2 T7)
+const freePanel = (key) => { const o = panelBakes.get(key); if (!o) return; panelBakes.delete(key); o.canvas.width = 0; o.canvas.height = 0; };
 function newPanel(spec) {
   const c = document.createElement("canvas");
   c.width = Math.max(2, Math.round((spec.x1 - spec.x0) * spec.k)); c.height = Math.max(2, Math.round(spec.H * spec.k));
@@ -529,7 +532,7 @@ function bakePanelStep(spec) {
   let b = panelBakes.get(spec.key);
   if (!b) {
     b = newPanel(spec); panelBakes.set(spec.key, b);
-    while (panelBakes.size > 4) { const [k0, o] = panelBakes.entries().next().value; panelBakes.delete(k0); o.canvas.width = 0; o.canvas.height = 0; }
+    while (panelBakes.size > 4) { const k0 = panelBakes.keys().next().value; freePanel(k0); panelOwners.forget(k0); }
   }
   if (b.layers < PANEL_LAYERS) { paintPanel(b.ctx, spec, b.layers++); b.ctx.getImageData(0, 0, 1, 1); }   // raster it now, not in the show's frame
   return b.layers >= PANEL_LAYERS;
@@ -539,7 +542,7 @@ function bakePanelStep(spec) {
 function takePanel(spec) {
   while (!bakePanelStep(spec)) { /* finish what the lead left */ }
   const b = panelBakes.get(spec.key);
-  panelBakes.delete(spec.key);
+  panelBakes.delete(spec.key); panelOwners.forget(spec.key);
   return b.canvas;
 }
 
@@ -770,7 +773,8 @@ function mountStrips(ctx, W, H, dpr, seed) {
   return clashVs(ctx, fx, letters, place, seed);
 }
 
-const idle = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 100 }) : setTimeout(r, 16)));
+// one bake step per idle slot; while another show is on screen only a slot it leaves free, never forced (wave 2 T8)
+const idle = bakeIdle();
 /** Bake ahead (the lead between the GM's start and the first frame), one piece per idle slot, so the first frame does not
  *  pay for it: the "VS" word's measure, the impact frame (called here, painted ahead by the engine: wave 1 perf P4), the
  *  panel pictures (perf P2), the figures / face profiles (cold: ~7 ms a figure). opts (index.mjs prepareLook): warm,
@@ -798,7 +802,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
     else if (stripMode(payload.sides.heroes.length, payload.sides.foes.length) === "cols") panelSpecs.push(panelSpec(side, W, H, side === "heroes" ? W * 0.12 : W * 0.88, dpr));
   }
   for (const spec of panelSpecs) {
-    for (let done = false; !done;) { await idle(); if (late()) return; done = bakePanelStep(spec); }
+    for (let done = false; !done;) { await idle(); if (late()) return; done = bakePanelStep(spec); panelOwners.claim(spec.key, showId); }
   }
   for (const side of ["heroes", "foes"]) {
     if (names) {
@@ -827,7 +831,7 @@ export const comicVs = {
   id: "comic-vs",
   prepare,
   /** The show ended or was dropped before its mount: the impact called ahead for it goes (player.mjs finish). */
-  release: (showId) => ahead.drop(showId),
+  release: (showId) => { ahead.drop(showId); for (const k of panelOwners.release(showId)) freePanel(k); },
   timeline: (payload, { tableMs, reduced }) => vsBeats(tableMs, reduced),
   mount(ctx) {
     const { root } = ctx;

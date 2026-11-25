@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { imageSize, decodeSize } from "../scripts/spectacle/image-size.mjs";
+import { jpegOrientation, swapsSides } from "../scripts/spectacle/exif-orient.mjs";
 import { impactAhead, adoptLayer } from "../scripts/spectacle/impact-ahead.mjs";
 import { bakeBudget } from "../scripts/spectacle/bake-budget.mjs";
 import { tearPoints, TEAR } from "../scripts/spectacle/vs-layout.mjs";
@@ -47,6 +48,30 @@ await test("P1: decode size: <= 1.125 x 1536 is kept as it is (no resize: the 94
   const src = readFileSync(new URL("../scripts/spectacle/player.mjs", import.meta.url), "utf8");
   assert.match(src, /createImageBitmap\(blob, resizeOpts\(decodeSize\(/, "the blob is decoded and scaled in one call");
   assert.doesNotMatch(src.slice(src.indexOf("async function decodeBlob"), src.indexOf("async function decodeImg")), /new Image\(\)/, "the main path has no <img>");
+});
+
+/* ---------------- wave 2 T6: EXIF orientation of a JPEG ---------------- */
+/** A JPEG with an APP1 Exif block (orientation o, byte order "II" or "MM") before its SOF0 of w x h. */
+const exifJpeg = (w, h, o, le = false) => {
+  const s16 = (v) => (le ? [v & 255, (v >> 8) & 255] : [(v >> 8) & 255, v & 255]);
+  const s32 = (v) => (le ? [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255] : be32(v));
+  const tiff = [...(le ? asc("II") : asc("MM")), ...s16(42), ...s32(8), ...s16(2),
+    ...s16(0x010f), ...s16(2), ...s32(4), ...asc("Acme"),            // Make, then Orientation (SHORT, 1 value)
+    ...s16(0x0112), ...s16(3), ...s32(1), ...s16(o), 0, 0, ...s32(0)];
+  const app1 = [...asc("Exif"), 0, 0, ...tiff];
+  return bytes([0xff, 0xd8, 0xff, 0xe1, ((app1.length + 2) >> 8) & 255, (app1.length + 2) & 255, ...app1,
+    0xff, 0xc0, 0, 17, 8, (h >> 8) & 255, h & 255, (w >> 8) & 255, w & 255, 3], 200);
+};
+
+await test("wave 2 T6: the EXIF Orientation of a JPEG (both byte orders); none / not a JPEG / garbage = 1; 5-8 swap the sides", () => {
+  for (const o of [1, 2, 3, 4, 5, 6, 7, 8]) for (const le of [false, true]) assert.equal(jpegOrientation(exifJpeg(4032, 3024, o, le)), o, `o ${o} le ${le}`);
+  assert.deepEqual(imageSize(exifJpeg(4032, 3024, 6)), { w: 4032, h: 3024 }, "the header keeps the stored size");
+  assert.equal(jpegOrientation(jpeg(4000, 3000)), 1, "JFIF, no EXIF");
+  assert.equal(jpegOrientation(png(10, 10)), 1);
+  assert.equal(jpegOrientation(exifJpeg(10, 10, 6).subarray(0, 30)), 1, "cut short");
+  assert.equal(jpegOrientation(exifJpeg(10, 10, 9)), 1, "out of range");
+  assert.equal(jpegOrientation(null), 1);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(swapsSides), [false, false, false, false, true, true, true, true]);
 });
 
 /* ---------------- P2: the baked VS panel ---------------- */

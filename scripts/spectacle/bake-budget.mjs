@@ -42,3 +42,47 @@ export function bakeBudget({ maxBytes = 96 * 1024 * 1024, perMap = 6, busy = (c)
     stats: () => ({ count: order.size, bytes: total })
   };
 }
+
+/** Which shows baked which ahead-of-time canvas (the looks' window-sized panels; wave 2 T7). claim(key, showId) when a
+ *  prepare bakes it, forget(key) when a mount takes it or the cap evicts it; release(showId) -> the keys no other show
+ *  still wants, for the look to shrink and delete (a show skipped, stopped, replaced or filtered before its mount). */
+export function bakeOwners() {
+  const owners = new Map();             // key -> Set(showId)
+  return {
+    claim(key, showId) {
+      if (showId == null || key == null) return;
+      let s = owners.get(key);
+      if (!s) { s = new Set(); owners.set(key, s); }
+      s.add(String(showId));
+    },
+    forget(key) { owners.delete(key); },
+    release(showId) {
+      const out = [];
+      for (const [k, s] of owners) if (s.delete(String(showId)) && !s.size) { owners.delete(k); out.push(k); }
+      return out;
+    },
+    size: () => owners.size
+  };
+}
+
+/** The idle slot a prepare waits for before each bake step (wave 2 T8). Nothing on screen: requestIdleCallback with a
+ *  100 ms timeout (the lead is short). A show ON SCREEN (a queued show baking during the one playing): no timeout, and
+ *  only a slot with at least `minMs` left, so a bake step never forces itself into a frame of the show playing; if the
+ *  show leaves no such slot, the bakes wait for its end (and the mount bakes what the lead could not). No
+ *  requestIdleCallback: a 16 ms timer. -> () => Promise<void> */
+export function bakeIdle({ onScreen = () => !!globalThis.document?.querySelector?.(".mth-spectacle"), minMs = 8, timeout = 100 } = {}) {
+  return () => new Promise((resolve) => {
+    const ric = globalThis.requestIdleCallback;
+    if (typeof ric !== "function") { setTimeout(resolve, 16); return; }
+    let busy = false;
+    try { busy = !!onScreen(); } catch { busy = false; }
+    if (!busy) { ric(() => resolve(), { timeout }); return; }
+    const step = (dl) => {
+      let still = true;
+      try { still = !!onScreen(); } catch { still = false; }
+      if (!still || (Number(dl?.timeRemaining?.()) || 0) >= minMs) resolve();
+      else ric(step);
+    };
+    ric(step);
+  });
+}

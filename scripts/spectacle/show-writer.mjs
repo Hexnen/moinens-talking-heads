@@ -112,7 +112,11 @@ function onUpdateCombat(combat, changes) {
   known.set(combat.id, to);
   if (!(from === 0 && to >= 1)) return;
   if (stageWriter()?.id !== game.user.id) return;
-  applyHere({ type: "vs", combatId: combat.id, auto: true }).catch((e) => console.warn(`${MODULE_ID} | auto VS`, e));
+  applyHere({ type: "vs", combatId: combat.id, auto: true }).catch((e) => {
+    console.warn(`${MODULE_ID} | auto VS`, e);
+    // wave 2 T2: too many shows already wait; the VS is not used up (playedAt unset), the GM can play it by hand
+    if (e?.message === "queueFull") ui.notifications?.warn(game.i18n.localize("MTH.Show.Err.queueFullVs"));
+  });
 }
 
 export function registerShowWriter() {

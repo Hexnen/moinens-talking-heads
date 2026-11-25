@@ -26,8 +26,10 @@ export const FUTURE_MAX = 60000;
 export const LATE_TAIL = 250;
 /** How long plus-ultra waits for "start" beyond the lead before it decides that no VS comes (plan §2.4). */
 export const DEADLINE_PAD = 2000;
-/** At most this many earlier live shows ride along in `queue` (and ids in `stopped`). */
-export const QUEUE_MAX = 4;
+/** At most this many shows are live at once (on screen or waiting); `queue` holds the earlier ones, `stopped` at most twice
+ *  this many ids. A new show while QUEUE_MAX are live is refused ("queueFull"): trimming the queue dropped its OLDEST
+ *  entry, the show on screen, so "skip for everyone" stopped a show that had not started (wave 2 T2). */
+export const QUEUE_MAX = 5;
 
 const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
 const fin = (v, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -90,7 +92,8 @@ export const tailOf = (show, now) => liveEntries(show, now).reduce((m, e) => Mat
  * A new show after `prev`: { v, rev, id, kind, combatId, sceneId, at, until, tableMs, payload, stop, skip }.
  * req = { kind, combatId?, sceneId?, payload, tableMs?, skip? }; ctx = { now (table ms), lead (ms), newId() }.
  * at = max(now + lead, the end of every live show); a skip is written at `now` with no length, and it carries the live
- * shows on in `queue`, so the next show still waits for them (review S4).
+ * shows on in `queue`, so the next show still waits for them (review S4). error "queueFull": QUEUE_MAX shows are live
+ * already (`show` is then `prev` unchanged; wave 2 T2), "badKind".
  */
 export function startShow(prev, req, ctx) {
   const p = normalizeShow(prev);
@@ -101,6 +104,7 @@ export function startShow(prev, req, ctx) {
   const payload = skip ? null : sanitizePayload(kind, req.payload);
   const lead = clampLead(ctx?.lead);
   const live = liveEntries(p, now);
+  if (!skip && live.length >= QUEUE_MAX) return { show: p, error: "queueFull" };   // a skip adds no live show
   const at = skip ? now : Math.max(now + lead, live.reduce((m, e) => Math.max(m, e.until), -Infinity));
   const tableMs = skip ? 0 : clampLength(kind, req.tableMs);
   let id = idish(ctx?.newId?.()) ?? "";

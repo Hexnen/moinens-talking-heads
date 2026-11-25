@@ -17,7 +17,7 @@
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square (.mth-intro-probe) cuts in at the
 // show's start, top-left (dev/spectacle-sync.mjs reads x 10, y 10).
 import { MODULE_ID } from "../constants.mjs";
-import { bakeBudget } from "./bake-budget.mjs";
+import { bakeBudget, bakeOwners, bakeIdle } from "./bake-budget.mjs";
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
@@ -129,6 +129,8 @@ function tinted(src, color) {
 // idle slot of the lead and rastered there (a software canvas read back once per layer), so neither the copy nor the raster
 // lands in a frame of the show. The show owns its canvas: destroy() shrinks it.
 const panels = new Map(); // key -> { canvas, ctx, layers } baked ahead for the next show (window-sized: at most two)
+const panelOwners = bakeOwners(); // which shows baked which panel: release(showId) frees one its mount never took (wave 2 T7)
+const freePanel = (key) => { const o = panels.get(key); if (!o) return; panels.delete(key); o.canvas.width = 0; o.canvas.height = 0; };
 const focusOf = (W, H, g) => ({ x: g.head.x, y: Math.max(bandGeom(W, H).top(g.head.x) + 0.1 * H, g.head.y) });
 const panelKey = (W, H, pal, g) => { const f = focusOf(W, H, g); return `${W}x${H}|${pal.base}${pal.ray}${pal.dot}|${Math.round(f.x)},${Math.round(f.y)}`; };
 /** Paint layer `layer` (0 = base + rays, 1 = halftone, 2 = vignette) of the intro panel. */
@@ -171,7 +173,7 @@ function panelStep(W, H, pal, g) {
     c.width = Math.max(2, Math.round(W)); c.height = Math.max(2, Math.round(H));
     b = { canvas: c, ctx: c.getContext("2d", { willReadFrequently: true }), layers: 0 };
     panels.set(key, b);
-    while (panels.size > 2) { const [k0, o] = panels.entries().next().value; panels.delete(k0); o.canvas.width = 0; o.canvas.height = 0; }
+    while (panels.size > 2) { const k0 = panels.keys().next().value; freePanel(k0); panelOwners.forget(k0); }
   }
   if (b.layers < 3) { paintPanel(b.ctx, W, H, pal, g, b.layers++); b.ctx.getImageData(0, 0, 1, 1); }   // raster now, not in the show
   return b.layers >= 3;
@@ -180,7 +182,7 @@ function panelStep(W, H, pal, g) {
 function panelCanvas(W, H, pal, g) {
   while (!panelStep(W, H, pal, g)) { /* finish what the lead left */ }
   const key = panelKey(W, H, pal, g), b = panels.get(key);
-  panels.delete(key);
+  panels.delete(key); panelOwners.forget(key);
   return b.canvas;
 }
 
@@ -205,6 +207,7 @@ function figureCanvas(pic, g, accent, dpr, used = null) {
   const hit = cache ? bakes.get(cache, key) : null;
   // wave 1 perf P5: the cached canvas is the one shown (no copy per show); a copy only when it is on screen already
   if (hit && used && !used.has(hit) && !hit.isConnected) { used.add(hit); return boxOf(hit); }
+  if (hit && !used) return boxOf(hit);   // prepare only warms the cache: no throwaway copy of a baked figure (wave 2 T3)
   const out = document.createElement("canvas");
   out.width = cw; out.height = ch;
   const ox = out.getContext("2d");
@@ -494,7 +497,8 @@ function mountIntro(ctx, W, H, dpr, seed) {
   return hit ? [hit] : [];
 }
 
-const idle = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 100 }) : setTimeout(r, 16)));
+// one bake step per idle slot; while another show is on screen only a slot it leaves free, never forced (wave 2 T8)
+const idle = bakeIdle();
 /** Bake ahead during the lead (never into the start): fonts, the picture, the panel (one layer per idle slot), the figure,
  *  then the title hit's impact frame called with the blow at the clash (wave 1 perf P4). opts (index.mjs prepareLook): warm,
  *  startPage, letters, showId, tableMs, reduced. */
@@ -508,7 +512,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const load = async (url) => (!url || /\.svg([?#]|$)/i.test(url) ? null : await warm(url));
   const pic = (await load(payload.pose)) ?? (await load(payload.img));
   const g = figureGeom(pic, W, H), pal = introPalette(payload.color);
-  for (let done = false; !done;) { await idle(); if (late()) return; done = panelStep(W, H, pal, g); }
+  for (let done = false; !done;) { await idle(); if (late()) return; done = panelStep(W, H, pal, g); panelOwners.claim(panelKey(W, H, pal, g), showId); }
   if (pic) {
     await idle();
     if (late()) return;
@@ -529,7 +533,7 @@ export const comicIntro = {
   id: "comic-intro",
   prepare,
   /** The show ended or was dropped before its mount: the impact called ahead for it goes (player.mjs finish). */
-  release: (showId) => ahead.drop(showId),
+  release: (showId) => { ahead.drop(showId); for (const k of panelOwners.release(showId)) freePanel(k); },
   timeline: (payload, { tableMs, reduced }) => introBeats(tableMs, reduced),
   mount(ctx) {
     const { root } = ctx;

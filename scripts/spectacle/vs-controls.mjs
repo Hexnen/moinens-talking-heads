@@ -13,7 +13,7 @@ export function warnShow(e) {
   console.warn(`${MODULE_ID} | spectacle`, e);
   const m = e?.message;
   if (m === "writerSilent") ui.notifications?.warn(game.i18n.format("MTH.Show.Err.WriterSilent", { name: e.writer ?? "?" }));
-  else ui.notifications?.warn(game.i18n.localize(m === "noWriter" ? "MTH.Err.NoWriter" : ["emptyCast", "notActor", "noCombat"].includes(m) ? `MTH.Show.Err.${m}` : "MTH.Err.Generic"));
+  else ui.notifications?.warn(game.i18n.localize(m === "noWriter" ? "MTH.Err.NoWriter" : ["emptyCast", "notActor", "noCombat", "queueFull"].includes(m) ? `MTH.Show.Err.${m}` : "MTH.Err.Generic"));
 }
 
 function button(cls, icon, label, onClick) {

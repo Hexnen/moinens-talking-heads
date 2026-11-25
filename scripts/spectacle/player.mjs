@@ -39,6 +39,7 @@ import { normalizeShow, joinPlan, showIsMine, isLive, uiVolume } from "./show-st
 import { normalizeTimeline, defaultTimeline, beatsAhead } from "./timeline.mjs";
 import { payloadImages } from "./cast-pure.mjs";
 import { imageSize, decodeSize } from "./image-size.mjs";
+import { jpegOrientation, swapsSides } from "./exif-orient.mjs";
 
 export const HOOK = "moinensTalkingHeads.spectacle";
 export const SHOW_SETTING = "spectacle";
@@ -94,7 +95,10 @@ async function decodeBlob(src) {
   if (typeof fetch !== "function") return null;
   let blob;
   try { const res = await fetch(src); if (!res.ok) return null; blob = await res.blob(); } catch { return null; }
-  const head = imageSize(new Uint8Array(await blob.slice(0, 65536).arrayBuffer()));
+  const first = new Uint8Array(await blob.slice(0, 65536).arrayBuffer());
+  // a JPEG turned 90 / 270 degrees by its EXIF (5-8): the header has the stored size, the bitmap comes out turned, so a
+  // resize box from the header would stretch it; such a picture decodes whole and is scaled from the bitmap (wave 2 T6)
+  const head = swapsSides(jpegOrientation(first)) ? null : imageSize(first);
   if (head) return createImageBitmap(blob, resizeOpts(decodeSize(head.w, head.h, MAX_SIDE)));
   const full = await createImageBitmap(blob);
   const d = decodeSize(full.width, full.height, MAX_SIDE);
@@ -304,9 +308,10 @@ function playSound(kind) {
   const src = get(kind === "vs" ? "vsSound" : "introSound", "");
   if (!src) return;
   try {
-    const volume = uiVolume(game.settings.get("core", "globalInterfaceVolume"));
-    if (!(volume > 0)) return;                             // interface muted: no sound (review S6)
-    foundry.audio.AudioHelper.play({ src, volume, autoplay: true, loop: false }, false);
+    // wave 2 T4: AudioHelper.play uses the "interface" channel, whose gain IS the interface volume already; core plays its
+    // own interface sounds at volume 1 there (passing the volume again squared it). Muted: skip the load (optimisation).
+    if (!(uiVolume(game.settings.get("core", "globalInterfaceVolume")) > 0)) return;
+    foundry.audio.AudioHelper.play({ src, volume: 1, channel: "interface", autoplay: true, loop: false }, false);
   } catch (e) { console.warn(`${MODULE_ID} | spectacle sound`, e); }
 }
 
