@@ -219,3 +219,67 @@ Counts: High 0, Medium 3, Low 5.
 - Two GMs / no GM / reconnect: every write goes through the queue. No GM means `noWriter`, nothing is written, and players
   see the localized error. Ops are absolute, so duplicates after a retry are harmless. A forwarded op is serialised behind
   the old writer's queue (the caller may time out at 8 s while the op still lands, which is acceptable for absolute ops).
+
+---
+
+## Fixes
+
+Fixed in the working tree, not committed. Files: `scripts/stage.mjs`, `scripts/voice.mjs`, `scripts/depth-view.mjs`, new
+tests `dev/test-stage-wave2.mjs` (12) and `dev/test-voice-handover.mjs` (4). No lang keys were needed (no new user-facing
+text). Line endings kept as they were (LF). Existing node tests still pass: test-state 17, test-speaker 12, test-voice 13,
+test-stage-wave1 15, test-expr-swap 10, test-expr-lru 7, test-spectacle 48, test-spectacle-player 12, test-spectacle-perf 11.
+Mutation check: removing each stage fix one at a time (M1, L1a, L1b, L2, L3, and putting back the old count check for L4)
+makes its own test fail. The M2 test fails on the old voice.mjs (2 of 4 tests). No browser or Foundry run.
+
+- **W2-M1 (fixed).** `commitLook` ends with `depth?.wake()`, so a cut (reduced motion, hidden tab) and the end of a crossfade
+  both get a depth frame of the new look. Test: a reduced-motion style commit with the same aspect (no relayout) wakes the
+  view. Not verified live: the redraw of the three cases (flat -> depth, depth -> depth, depth -> flat) on a real canvas.
+- **W2-M2 (fixed).** `voice.mjs`: a new `stopBroadcast()` runs when `recompute()` or `send()` sees that this client is not
+  the writer. It clears the pending send and the keepalive. If a list was still being sent, it sends ONE empty list and
+  clears its own copy. Receivers (`onSocket`) take a voice list only from `stageWriter()`. The one exception is an empty
+  list from the sender whose list they show now, so the old writer can close its list. Test `dev/test-voice-handover.mjs`
+  uses a fake clock and the reviewer's scenario. After B connects, A sends exactly `[]` once and then nothing for 60 s,
+  and no timer stays armed. Receivers ignore A's list, apply B's, ignore A's attempt to clear B's list, and never take a
+  player's list. When B leaves, A reconnects and broadcasts again. Not verified live: two real GM clients with the bot.
+- **W2-M3 (fixed).** `decodeAlpha` now calls `alphaCopy(blob, src)`. Raster pictures keep the off-thread path (header
+  size, then `createImageBitmap` with resize). An SVG never reaches `createImageBitmap`. It is detected by its MIME type,
+  a `.svg` / `.svgz` name, or markup in the first bytes. It goes to an `<img>` path instead: object URL, `img.decode()`,
+  then a 128 px `drawImage` on an OffscreenCanvas. That path also catches any `createImageBitmap` failure. An SVG blob
+  without a MIME type is re-wrapped as `image/svg+xml`, because a blob URL with no type does not load as SVG. An SVG with
+  no intrinsic size still fails the probe as before: default aspect, retried later. Tests: `isSvg` cases; the mystery-man
+  SVG with no MIME type gives aspect 1 and a 128x128 alpha copy, with no `createImageBitmap` call; a PNG stays off-thread
+  (no `<img>`); a PNG whose `createImageBitmap` rejects falls back to `<img>`. Not verified live: Chromium's real
+  `img.decode()` / `drawImage` of `icons/svg/mystery-man.svg`, and the name tag and width that follow from it.
+- **W2-L1 (fixed).** (a) The exit's `done` is now the module function `retire(n)`, which also cancels `n.talk` and resets
+  `talkUntil`. (b) `flushArrivals` starts `talk(n, Infinity)` for entering busts whose id is in `voiceIds`. Tests: a
+  retired talking bust has its talk cancelled and leaves the node map. A waiting bust that was refused a talk starts
+  nodding when it arrives, and one that is not listed does not. Not verified live: the heap retention itself (no heap
+  snapshot was taken).
+- **W2-L2 (fixed).** New `measureHud(hud)` sets `left` / `top` to 0 before measuring both layouts and restores them
+  afterwards. `placeHud` caches its result per content key as before. Test: a fake shrink-to-fit bar at `left: 700px` in
+  an 800 px block measures as the full 360 px row, one row high, and keeps its position. Not verified live: the real CSS
+  layout of the bar near the right edge.
+- **W2-L3 (fixed).** New `pickExpression(strip, b, run)` lights the clicked button. If the change fails, it lights the
+  previously lit button again, sets `stripFor = null` (the `syncHud()` after the handler rebuilds the strip from
+  `listExpressions`) and rethrows, so the toast still shows. Test: a rejection lights the old button again, clears the
+  key and rethrows; a success keeps the new button lit.
+- **W2-L4 (fixed).** `shownOrder` no longer drops `pendingOrder` when the entry count differs. New pure
+  `pendingShown(pending, stateOrder)` reconciles it with `reconcileOrder`. It returns null once the state's relative order
+  of the dropped ids matches the dropped arrangement, which means the write landed. It also handles a bust added at
+  index 0, where `reorder` puts unknown ids at the end. The 3 s expiry stays. Tests: show / hide before the write keeps the
+  arrangement, a landed write releases it, and an expired one is dropped. Not verified live: the glide during the write
+  latency.
+- **W2-L5 (fixed).** `depth-view.mjs` has a new `decodePicture(url, {colour})` that uses `fetch` and then
+  `createImageBitmap(blob)`, off the main thread. A colour picture is decoded premultiplied with the browser's colour
+  conversion, like the old `<img>` upload: `texImage2D` ignores the `UNPACK_*` flags for an ImageBitmap. A depth map is
+  decoded straight with `colorSpaceConversion: "none"`. This is a small deliberate change: the old `<img>` path let the
+  browser colour-convert map data that carries an ICC profile. If the blob cannot be decoded this way, the code falls
+  back to an `<img>`, whose upload still follows the `pixelStorei` flags. The colour picture is decoded once. A
+  ref-counted lease (`#lease`, `this.decoding`) is taken before the first await, so the colour texture and the normalise
+  step of its depth map share it, and it is closed after its last user. `normalise(depthIm, cutIm)` scales both pictures
+  to 256 px with `createImageBitmap(bitmap, {resize})` before the small `drawImage`, so the full picture is not decoded
+  again. Tests: decode options; the `<img>` fallback; HTTP 404 rejects. One `preload` of a look gives one fetch and one
+  decode per file, two in total (the old path decoded the colour picture twice), and no `<img>`. Both uploads are
+  ImageBitmaps, normalise draws only scaled-down copies, the full bitmaps are closed once, and the depth range and size
+  are set. Not verified live: the frame time of the fallback renderer in Chromium (it only runs with ai-gen inactive),
+  and that the premultiplied bitmap upload looks the same as before at the alpha edge.

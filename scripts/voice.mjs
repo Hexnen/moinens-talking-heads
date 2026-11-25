@@ -223,7 +223,7 @@ function mapContext() {
 function recompute() {
   if (!isReady) return;
   clearTimeout(out.hold); out.hold = null;
-  if (!amWriter()) return;
+  if (!amWriter()) { stopBroadcast(); return; }
   const now = Date.now();
   const ids = bridge.status === "on" ? voiceEntries(activity.active(now), mapContext()) : [];
   const next = activity.nextChangeAt();
@@ -235,12 +235,28 @@ function recompute() {
 }
 
 function send() {
+  if (!amWriter()) { stopBroadcast(); return; } // the role moved while a send / keepalive was pending (wave-2 M2)
   out.lastSent = Date.now();
   const ids = [...out.ids];
   game.socket.emit(SOCKET, { t: "voice", ids });
   applyVoice(ids, game.user.id);
   clearTimeout(out.keepalive); out.keepalive = null;
   if (ids.length) out.keepalive = setTimeout(send, KEEPALIVE_MS);
+}
+
+/**
+ * This client is not (or no longer) the stage writer: nothing of its own may go out any more (wave-2 M2: a GM who lost
+ * the role kept re-sending its last list every 5 s, forever). Pending send and keepalive are dropped; a list it was
+ * still broadcasting is closed with ONE empty list (receivers accept that from the sender whose list they show), and
+ * its own copy is cleared, so the new writer's list (or none) takes over.
+ */
+function stopBroadcast() {
+  clearTimeout(out.timer); out.timer = null;
+  clearTimeout(out.keepalive); out.keepalive = null;
+  if (!out.ids.length) return;
+  out.ids = [];
+  game.socket.emit(SOCKET, { t: "voice", ids: [] });
+  if (recv.from === game.user.id) applyVoice([], null);
 }
 
 // ------------------------------------------------------------------------------------------------ every client: apply
@@ -267,7 +283,10 @@ function onSocket(payload, senderId) {
   const sender = game.users.get(senderId);
   if (payload.t === "voice") {
     if (!sender?.isGM) return; // sender comes from the server, never from the payload
-    applyVoice(cleanVoiceIds(payload), senderId);
+    const ids = cleanVoiceIds(payload);
+    // only the stage writer's list counts; a GM that lost the role may still close the list it was showing (M2)
+    if (senderId !== stageWriter()?.id && !(ids.length === 0 && senderId === recv.from)) return;
+    applyVoice(ids, senderId);
   } else if (payload.t === "speakAs") {
     if (!sender?.isGM || !amWriter()) return;
     speakAsByUser.set(senderId, typeof payload.id === "string" && ENTRY_ID.test(payload.id) ? payload.id : null);

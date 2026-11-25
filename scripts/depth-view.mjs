@@ -81,6 +81,27 @@ export const stageHidden = (stage) => !stage?.isConnected || !!stage.classList?.
 
 const loadImage = (src) => new Promise((res, rej) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = rej; im.src = src; });
 
+/**
+ * Decode a picture OFF the main thread (wave-2 L5, like wave-1 P1 did for the probe): fetch -> createImageBitmap on the
+ * blob. `colour`: premultiplied (texImage2D ignores UNPACK_PREMULTIPLY_ALPHA for an ImageBitmap: the bitmap carries it)
+ * with the browser's colour conversion, like the old <img> upload; a depth map: straight, no colour conversion (data).
+ * A blob createImageBitmap cannot decode falls back to an <img> (whose upload honours the pixelStorei flags).
+ * @returns {Promise<ImageBitmap|HTMLImageElement>}
+ */
+export async function decodePicture(url, { colour = true } = {}) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  try {
+    return await createImageBitmap(blob, colour ? { premultiplyAlpha: "premultiply", colorSpaceConversion: "default" } : { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+  } catch (err) {
+    console.debug("moinens-talking-heads | depth: off-thread decode failed, <img> decode instead", url, err);
+    const u = URL.createObjectURL(blob);
+    try { return await loadImage(u); } finally { URL.revokeObjectURL(u); }
+  }
+}
+const sizeOf = (im) => ({ w: im.naturalWidth || im.width, h: im.naturalHeight || im.height });
+
 export class DepthView {
   static create(stage, getNodes) {
     try { return new DepthView(stage, getNodes); } catch (e) { console.warn("moinens-talking-heads | depth off", e); return null; }
@@ -97,6 +118,7 @@ export class DepthView {
     // key -> {status: loading|ready|error|evicted, promise, tex, w, h, dn?, failedAt?}
     this.tex = new SizedLru({ budget: GPU_BUDGET, onEvict: (_k, r) => { if (r.tex && !this.lost && !gl.isContextLost()) gl.deleteTexture(r.tex); r.status = "evicted"; } });
     this.looks = new Map(); // entry id -> {x, y}
+    this.decoding = new Map(); // colour picture -> {refs, p}: ONE decode shared by its texture and its map's normalise
     this.focus = false; this.last = 0; this.raf = 0; this.active = false;
     this.pointer = null;
     this.ticker = new PostLayoutTicker(stage, (nodes, time, dt) => this.draw(nodes, time, dt));
@@ -159,27 +181,48 @@ export class DepthView {
     const gl = this.gl;
     const rec = { status: "loading", promise: null, tex: null, w: 0, h: 0 };
     this.tex.set(key, rec, 0);
+    // the colour picture is decoded once for both users: its own texture, and the figure mask of its depth map's
+    // range (leased now, before any await, so a texture + map load started together share it)
+    const cut = this.#lease(depthOf ?? src);
     rec.promise = (async () => {
-      const im = await loadImage(urlFor(src));
-      if (this.tex.peek(key) !== rec || this.lost || gl.isContextLost()) return; // evicted / context lost meanwhile
-      const t = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !depthOf);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.CLAMP_TO_EDGE);
-      Object.assign(rec, { tex: t, w: im.naturalWidth, h: im.naturalHeight });
-      this.tex.resize(key, rgba8MipBytes(rec.w, rec.h));
-      if (depthOf) rec.dn = await this.normalise(im, depthOf);
-      if (rec.status !== "loading") return; // evicted while normalising (its texture is freed)
-      rec.status = "ready";
-      this.trim();
-      this.wake();
-    })().catch((e) => { if (rec.status === "loading") { rec.status = "error"; rec.failedAt = performance.now(); } console.warn("moinens-talking-heads | depth texture", src, e); });
+      const im = depthOf ? await decodePicture(urlFor(src), { colour: false }) : await cut.p;
+      try {
+        if (this.tex.peek(key) !== rec || this.lost || gl.isContextLost()) return; // evicted / context lost meanwhile
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !depthOf);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.CLAMP_TO_EDGE);
+        const sz = sizeOf(im);
+        Object.assign(rec, { tex: t, w: sz.w, h: sz.h });
+        this.tex.resize(key, rgba8MipBytes(rec.w, rec.h));
+        if (depthOf) rec.dn = await this.normalise(im, await cut.p);
+        if (rec.status !== "loading") return; // evicted while normalising (its texture is freed)
+        rec.status = "ready";
+        this.trim();
+        this.wake();
+      } finally { if (depthOf) im.close?.(); }
+    })().catch((e) => { if (rec.status === "loading") { rec.status = "error"; rec.failedAt = performance.now(); } console.warn("moinens-talking-heads | depth texture", src, e); })
+      .finally(() => cut.done());
     return null;
+  }
+
+  /** A shared decode of colour picture `src` ({p, done}); the bitmap is closed when its last user is done. */
+  #lease(src) {
+    let e = this.decoding.get(src);
+    if (!e) { e = { refs: 0, p: decodePicture(urlFor(src)) }; e.p.catch(() => {}); this.decoding.set(src, e); }
+    e.refs++;
+    let open = true;
+    return { p: e.p, done: () => {
+      if (!open) return; open = false;
+      if (--e.refs > 0) return;
+      if (this.decoding.get(src) === e) this.decoding.delete(src);
+      e.p.then((b) => b.close?.(), () => {});
+    } };
   }
 
   /** Evict the coldest textures beyond the budget; what the busts show / fade to / load is kept. */
@@ -196,12 +239,17 @@ export class DepthView {
       images: keys.filter((k) => k.startsWith("c:")).length, maps: keys.filter((k) => k.startsWith("d:")).length };
   }
 
-  /** Depth range over the FIGURE (cutout alpha > .5): 2nd..98th percentile, on a 256 px copy. */
-  async normalise(depthIm, cutSrc) {
-    const S = 256, h = S, w = Math.max(1, Math.round(S * depthIm.naturalWidth / depthIm.naturalHeight));
+  /** Depth range over the FIGURE (cutout alpha > .5): 2nd..98th percentile, on a 256 px copy. `cutIm` is the decoded
+   *  colour picture (shared with its texture: no second decode); bitmaps are scaled down off-thread first. */
+  async normalise(depthIm, cutIm) {
+    const sz = sizeOf(depthIm);
+    const S = 256, h = S, w = Math.max(1, Math.round(S * sz.w / sz.h));
+    const small = async (im) => (typeof ImageBitmap === "function" && im instanceof ImageBitmap
+      ? createImageBitmap(im, { resizeWidth: w, resizeHeight: h, resizeQuality: "medium" }) : im);
     const g = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
-    g.drawImage(depthIm, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data;
-    g.clearRect(0, 0, w, h); g.drawImage(await loadImage(urlFor(cutSrc)), 0, 0, w, h); const a = g.getImageData(0, 0, w, h).data;
+    const draw = async (im) => { const x = await small(im); g.clearRect(0, 0, w, h); g.drawImage(x, 0, 0, w, h); if (x !== im) x.close?.(); return g.getImageData(0, 0, w, h).data; };
+    const d = await draw(depthIm);
+    const a = await draw(cutIm);
     const v = [];
     for (let i = 0; i < w * h; i++) if (a[i * 4 + 3] > 128) v.push(d[i * 4] / 255);
     if (v.length < 50) return [0, 1];

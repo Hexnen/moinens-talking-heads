@@ -248,20 +248,66 @@ async function decodeAlpha(src) {
   const u = urlFor(src);
   const res = await fetch(u.startsWith("blob:") ? u : routeOf(src));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const blob = await res.blob();
-  let size = imageSize(new Uint8Array(await blob.slice(0, 4096).arrayBuffer()));
+  return alphaCopy(await res.blob(), src);
+}
+
+/** An SVG picture (MIME type, file name, or markup in the first bytes). */
+export function isSvg(blob, src, head) {
+  if (/svg/i.test(blob?.type ?? "") || /\.svgz?(?:[?#]|$)/i.test(String(src ?? ""))) return true;
+  const t = new TextDecoder().decode((head ?? new Uint8Array(0)).subarray(0, 256));
+  return /^\uFEFF?\s*<(?:\?xml|svg|!--|!DOCTYPE svg)/i.test(t);
+}
+
+/**
+ * The 128 px alpha copy of a picture blob: {aspect, w, h, a}. Raster pictures are decoded off the main thread
+ * (createImageBitmap). SVG cannot be (Chromium's createImageBitmap rejects SVG blobs: wave-2 M3, Foundry's default
+ * icons/svg/mystery-man.svg), and neither can anything createImageBitmap fails on: those go through an <img> decode
+ * (img.decode() is asynchronous; rasterising an SVG at 128 px is cheap) and a small drawImage.
+ */
+export async function alphaCopy(blob, src) {
+  const head = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
+  const svg = isSvg(blob, src, head);
+  if (!svg) {
+    try { return await alphaOffThread(blob, imageSize(head)); }
+    catch (err) { console.debug(`${MODULE_ID} | probe: off-thread decode failed, <img> decode instead`, src, err); }
+  }
+  // an SVG served without its MIME type would not load as an image from a blob URL
+  return alphaViaImage(svg && !/svg/i.test(blob.type ?? "") ? new Blob([blob], { type: "image/svg+xml" }) : blob);
+}
+
+/** Alpha channel of a 2D context's w x h pixels. */
+function alphaOf(g, w, h) {
+  const d = g.getImageData(0, 0, w, h).data;
+  const a = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
+  return a;
+}
+
+async function alphaOffThread(blob, size) {
   let full = null;
-  if (!size) { full = await createImageBitmap(blob); size = { w: full.width, h: full.height }; }
   try {
+    if (!size) { full = await createImageBitmap(blob); size = { w: full.width, h: full.height }; }
     const h = 128, w = Math.max(1, Math.round(128 * size.w / size.h));
     const bm = await createImageBitmap(full ?? blob, { resizeWidth: w, resizeHeight: h, resizeQuality: "low" });
     const g = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
     g.drawImage(bm, 0, 0); bm.close();
-    const d = g.getImageData(0, 0, w, h).data;
-    const a = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
-    return { aspect: size.w / size.h, w, h, a };
+    return { aspect: size.w / size.h, w, h, a: alphaOf(g, w, h) };
   } finally { full?.close(); }
+}
+
+async function alphaViaImage(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const im = new Image();
+    im.src = url;
+    await im.decode();
+    const W = im.naturalWidth, H = im.naturalHeight;
+    if (!(W > 0 && H > 0)) throw new Error("no intrinsic size");
+    const h = 128, w = Math.max(1, Math.round(128 * W / H));
+    const g = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
+    g.drawImage(im, 0, 0, w, h);
+    return { aspect: W / H, w, h, a: alphaOf(g, w, h) };
+  } finally { URL.revokeObjectURL(url); }
 }
 
 /** First row with alpha > 32 (fraction of the height) and the aspect of an image. Cached per src; a failed probe is
@@ -374,12 +420,7 @@ function exitMany(list) {
   list = list.filter(([, n]) => !n.exiting);
   if (!list.length) return;
   if (list.some(([id]) => drag?.id === id)) cancelDrag();
-  const done = (n) => {
-    n.el.remove(); n.breathAnim?.cancel(); clearTimeout(n.talkTimer);
-    const id = n.el.dataset.entry; if (nodes.get(id) === n) nodes.delete(id);
-    if (hover === id) setHover(null);
-    syncChrome();
-  };
+  const done = retire;
   const first = snapshot();
   const pins = list.map(([, n]) => (n.waiting ? null : n.el.offsetLeft)); // read all, then write
   const bottom = row.style.paddingBottom || "0px";
@@ -402,6 +443,17 @@ function exitMany(list) {
     depth?.wake();
     n.exiting.anims[0].onfinish = () => { if (n.exiting) done(n); };
   }
+}
+
+/** A bust that finished leaving: out of the DOM and the node map. Its endless animations are cancelled: an unfinished
+ *  WAAPI animation with a finish handler (the voice talk, iterations Infinity) would keep the detached subtree alive
+ *  for the session (wave-2 L1a). */
+function retire(n) {
+  n.el.remove(); n.breathAnim?.cancel(); clearTimeout(n.talkTimer);
+  n.talk?.cancel(); n.talk = null; n.talkUntil = 0;
+  const id = n.el.dataset.entry; if (nodes.get(id) === n) nodes.delete(id);
+  if (hover === id) setHover(null);
+  syncChrome();
 }
 
 /** A re-show of someone still sinking gets a NEW entry id from the state: take over the sinking bust (same actor and
@@ -472,6 +524,8 @@ function flushArrivals() {
   }
   layout({ first });
   entering.forEach((n, i) => enter(n, Math.min(420, STAGGER_MS * i)));
+  // the voice list came while it still waited for its picture (talk() refuses waiting busts): nod now (wave-2 L1b)
+  for (const n of entering) if (voiceIds.has(n.el.dataset.entry) && n.talkUntil !== Infinity) talk(n, Infinity);
   syncChrome();
 }
 
@@ -603,6 +657,9 @@ function commitLook(n, want, im, t0) {
   if (depth?.has?.(want)) n.el.classList.add("depth-live");
   if (relayout) layout({ first: snapshot() });
   depth?.trim?.(); // the old look is no longer in use: beyond the budget its textures may go now
+  // with reduced motion (or a hidden tab) the depth canvas has no loop: it draws one frame per wake, and a cut swap has
+  // no crossfade end to wake it (wave-2 M1: the bust vanished, kept the old look, or showed two pictures)
+  depth?.wake();
   notifyLook(n, want, "done", t0);
 }
 
@@ -717,6 +774,20 @@ function hitTest(x, y) {
   return null;
 }
 
+/** Light the clicked expression at once; if the change fails, light the one that was lit again and let the next
+ *  syncHud rebuild the strip from the state (wave-2 L3: the failed pick stayed lit next to the error toast). */
+export async function pickExpression(strip, b, run) {
+  const buttons = [...strip.querySelectorAll("button")];
+  const was = buttons.filter((x) => x.classList.contains("active"));
+  buttons.forEach((x) => x.classList.toggle("active", x === b));
+  try { return await run(); }
+  catch (err) {
+    buttons.forEach((x) => x.classList.toggle("active", was.includes(x)));
+    stripFor = null;
+    throw err;
+  }
+}
+
 /** The i18n key of an error code (setExpression / writer errors), never the raw code (review L6). */
 export const ERR_CODES = Object.freeze(["notOwner", "notPermitted", "noWriter", "notWriter", "noEntry", "noActor", "noSet", "noKey"]);
 export const errKey = (err) => (ERR_CODES.includes(err?.message) ? `MTH.Err.Code.${err.message}` : "MTH.Err.Code.other");
@@ -759,10 +830,7 @@ function mountHud() {
         case "flip": await api.set(id, { flip: !e.flip }); break;
         case "hide": closeMenu(); setHover(null); await api.hide(id); break;
         case "expr": if (menu) menu.expr = !menu.expr; break;
-        case "setExpr":
-          strip.querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
-          await api.setExpression(id, b.dataset.key);
-          break;
+        case "setExpr": await pickExpression(strip, b, () => api.setExpression(id, b.dataset.key)); break;
       }
     } catch (err) {
       console.warn(`${MODULE_ID} | head bar`, err);
@@ -1009,6 +1077,19 @@ export function hudPlace(b, { w, h, wt, ht }, s, cx, cy) {
 const HUD_FOLLOW_MS = 1200;
 let hudFollow = 0, hudFollowUntil = 0, hudSizes = null;
 function kickHud() { hudFollowUntil = performance.now() + HUD_FOLLOW_MS; if (menu && !hudFollow) placeHud(); }
+/** The bar's size as a side column {w, h} and as a row {wt, ht}. Measured at left / top 0: it is absolutely placed
+ *  and shrink-to-fit, so at its last position near the stage's right edge it would come out narrower and taller than
+ *  it is (wave-2 L2; the sizes are cached per content). */
+export function measureHud(hud) {
+  const { left, top } = hud.style;
+  hud.style.translate = "none";
+  hud.style.left = "0px"; hud.style.top = "0px";
+  hud.classList.add("is-side"); const w = hud.offsetWidth, h = hud.offsetHeight;
+  hud.classList.remove("is-side"); const wt = hud.offsetWidth, ht = hud.offsetHeight;
+  hud.style.left = left; hud.style.top = top;
+  return { w, h, wt, ht };
+}
+
 function placeHud() {
   const n = !drag && menu && nodes.get(menu.id);
   clearTimeout(hudFollow); hudFollow = 0;
@@ -1017,12 +1098,7 @@ function placeHud() {
   // measure both layouts (a column beside, a row above) once per content, then keep the one that fits
   const strip = hud.querySelector(".mth-expr");
   const key = `${[...hud.children].map((c) => (c.hidden ? 0 : 1)).join("")}|${strip?.childElementCount}|${strip?.textContent}`;
-  if (hudSizes?.key !== key) {
-    hud.style.translate = "none";
-    hud.classList.add("is-side"); const w = hud.offsetWidth, h = hud.offsetHeight;
-    hud.classList.remove("is-side"); const wt = hud.offsetWidth, ht = hud.offsetHeight;
-    hudSizes = { key, w, h, wt, ht };
-  }
+  if (hudSizes?.key !== key) hudSizes = { key, ...measureHud(hud) };
   const { w, h, wt, ht } = hudSizes;
   // above the bottom UI the thumbnails are lifted over (macro bar, tactics dock): the row's bottom padding
   const s = { left: Math.max(0, sr.left), right: Math.min(window.innerWidth, sr.right), top: 0,
@@ -1089,11 +1165,23 @@ function shownOrder(state) {
     return drag.order;
   }
   if (pendingOrder) {
-    const same = pendingOrder.order.length === state.order.length && pendingOrder.order.every((id) => state.entries[id]);
-    if (!same || performance.now() > pendingOrder.until || pendingOrder.order.join() === state.order.join()) pendingOrder = null;
-    else return pendingOrder.order;
+    const order = performance.now() > pendingOrder.until ? null : pendingShown(pendingOrder.order, state.order);
+    if (!order) pendingOrder = null;
+    else return (pendingOrder.order = order);
   }
   return state.order;
+}
+
+/**
+ * The GM's dropped order while its write is on the way, brought in line with stage changes that landed first
+ * (wave-2 L4: a show / hide made the row snap back, then forward again): ids that left are dropped, new ones come in at
+ * their state index. Null once the state carries the dropped arrangement (the write landed). Pure.
+ */
+export function pendingShown(pending, stateOrder) {
+  const order = reconcileOrder(pending, stateOrder);
+  const mine = new Set(pending);
+  const landed = stateOrder.filter((id) => mine.has(id)).join() === order.filter((id) => mine.has(id)).join();
+  return landed ? null : order;
 }
 
 export function render() {
@@ -1186,6 +1274,11 @@ function pathsInUse() {
 /** Dev / measurement (dev scripts import this module by URL: the same instance as the running stage). useDepth swaps
  *  the depth view (e.g. the built-in DepthView on a client that has ai-gen, to test the fallback live). */
 export function stageDebug() { return { depth, nodes, render, useDepth: (v) => { depth = v; render(); } }; }
+
+/** Node tests only (dev/test-stage-wave2.mjs, mocked DOM): internals that have no other way in. */
+export const _test = { commitLook, retire, arrive, flushArrivals, onVoice, nodes, shownOrder,
+  setDepth: (v) => { depth = v; }, setPending: (p) => { pendingOrder = p; }, pending: () => pendingOrder,
+  setAspect: (src, a) => aspect.set(src, a), stripFor: () => stripFor, setStripFor: (k) => { stripFor = k; } };
 
 export function registerStage() {
   setInUse(pathsInUse);
