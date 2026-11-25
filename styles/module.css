@@ -190,3 +190,14 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-crop-row { align-items: center; gap: 6px; }
 .mth-workshop .mth-ws-crop-row input[type=range] { flex: 1 1 160px; max-width: 320px; }
 .mth-workshop .mth-ws-row button.mth-ws-wide { width: auto; padding: 0 8px; }
+/* Character intro pose panel: the current cut-out pose (2 : 3) on a checkerboard, and the history as small buttons */
+.mth-workshop .mth-ws-pose-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.mth-workshop .mth-ws-pose-now, .mth-workshop .mth-ws-pose-old {
+  aspect-ratio: 2 / 3; display: grid; place-items: center; overflow: hidden; border-radius: 4px;
+  background: repeating-conic-gradient(#0005 0 25%, #fff2 0 50%) 0 0 / 16px 16px; }
+.mth-workshop .mth-ws-pose-now { width: min(100%, 200px); }
+.mth-workshop .mth-ws-pose-now img, .mth-workshop .mth-ws-pose-old img { width: 100%; height: 100%; object-fit: contain; border: none; }
+.mth-workshop .mth-ws-pose-hist { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; max-width: 100%; }
+.mth-workshop .mth-ws-pose-hist .hint { flex: 0 0 100%; }
+.mth-workshop button.mth-ws-pose-old { width: 64px; height: auto; padding: 0; border: 1px solid var(--color-border, #0006); }
+.mth-workshop button.mth-ws-pose-old:hover:not(:disabled) { outline: 2px solid var(--color-warm-2, #ee9b3a); }

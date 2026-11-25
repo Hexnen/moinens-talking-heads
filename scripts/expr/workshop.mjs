@@ -3,14 +3,15 @@
 // previous version, depth again, and "show on stage". Entry points: the actor directory's context menu and
 // api.openWorkshop(actor). Without moinens-ai-gen the window still lists the set (nothing to generate with).
 import { MODULE_ID } from "../constants.mjs";
-import { normalizeArt, revertExpression, expressionStatus, revertStrip, SET } from "./art.mjs";
+import { normalizeArt, revertExpression, expressionStatus, revertStrip, pickPose, clearPose, SET } from "./art.mjs";
 import { STRIP_KEY, STRIP_DEFAULTS, STRIP_GEN, stripStatus, cleanCrop, cropRange } from "./strip.mjs";
+import { POSE_KEY, POSE_DEFAULTS, poseStatus, poseRefPaths } from "./pose.mjs";
 import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY, cleanLevel, cleanKeyId } from "./catalog.mjs";
 import { planJobs, overCap } from "./gen-plan.mjs";
 import {
   aigen, canGenerate, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, writeArt,
   regenerateDepth, startPolling, depthStatus, estimateGenDepth, styleRefFor, STYLE_SETTING, submitDepthBatch,
-  estimateStrip, runStripNow, submitStrip, recropActorStrip, stripRefFor
+  estimateStrip, runStripNow, submitStrip, recropActorStrip, stripRefFor, estimatePose, runPoseNow, submitPose, poseRefFor
 } from "./generate.mjs";
 import {
   DEPTH_CODES, cleanDepthEngine, cleanDepthMode, genDepthCost, depthKeys, STYLE_DEFAULT, DEPTH_CHOICES, depthChoiceOf, depthPrefsOf,
@@ -29,7 +30,9 @@ const usd = (v) => `$${(Number(v) || 0).toFixed(3)}`;
 const DEFAULT_PREFS = Object.freeze({ provider: "openai", model: "gpt-image-2.5-flare", mode: "batch", quality: "medium", anchorQuality: "high", cap: 1, keyColor: DEFAULT_KEY,
   depthEngine: "generative", depthMode: "batch", depthV: DEPTH_PREFS_V,
   // the VS eye strip has its own model / quality (default 2.5 Sunburst medium); the mode (batch / now) is shared
-  stripProvider: STRIP_DEFAULTS.provider, stripModel: STRIP_DEFAULTS.model, stripQuality: STRIP_DEFAULTS.quality });
+  stripProvider: STRIP_DEFAULTS.provider, stripModel: STRIP_DEFAULTS.model, stripQuality: STRIP_DEFAULTS.quality,
+  // so has the character intro pose (default 2.5 Sunburst medium, user 2026-11-25); same shared mode
+  poseProvider: POSE_DEFAULTS.provider, poseModel: POSE_DEFAULTS.model, poseQuality: POSE_DEFAULTS.quality });
 
 function prefs() {
   let p = {};
@@ -57,7 +60,10 @@ export class ExpressionWorkshop extends ApplicationV2 {
       selectMissing: ExpressionWorkshop.#onSelectMissing,
       stripRegen: ExpressionWorkshop.#onStripRegen,
       stripRevert: ExpressionWorkshop.#onStripRevert,
-      stripCrop: ExpressionWorkshop.#onStripCrop
+      stripCrop: ExpressionWorkshop.#onStripCrop,
+      poseRegen: ExpressionWorkshop.#onPoseRegen,
+      posePick: ExpressionWorkshop.#onPosePick,
+      poseClear: ExpressionWorkshop.#onPoseClear
     }
   };
 
@@ -94,6 +100,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const sel = new Set(GENERATED_KEYS.filter((k) => !set.items[k]));
     if (!set.anchor) { sel.add("neutral"); for (const k of GENERATED_KEYS) sel.add(k); }
     if (stripStatus(art) === "missing") sel.add(STRIP_KEY);   // a refused character is not asked again by default
+    if (poseStatus(art) === "missing") sel.add(POSE_KEY);
     return sel;
   }
 
@@ -131,18 +138,21 @@ export class ExpressionWorkshop extends ApplicationV2 {
     let est = null, estError = "";
     const jobs = this.#jobs(art);
     const stripEst = gen ? estimateStrip(this.#stripOpts()) : null;
+    const poseEst = gen ? estimatePose(this.#poseOpts(), this.#poseRefs()) : null;
     const pics = !!(jobs.anchor || jobs.items.length);
-    if (gen && (pics ? !!this.canvasSize : jobs.strip)) {
-      try { est = this.#estimate(jobs, genDepth, stripEst); } catch (e) { estError = e.message; }
+    if (gen && (pics ? !!this.canvasSize : jobs.strip || jobs.pose)) {
+      try { est = this.#estimate(jobs, genDepth, stripEst, poseEst); } catch (e) { estError = e.message; }
     }
     const strip = this.#stripContext(art, prog, pendKeys, stripEst);
+    const pose = this.#poseContext(art, prog, pendKeys, poseEst);
     const api = aigen();
     const models = gen ? ["openai", "gemini"].flatMap((p) => api.providers.listModels(p).map((m) => ({ value: `${p}|${m.id}`, label: `${api.providers.PROVIDERS[p].label}: ${m.label}`, batch: api.providers.supportsBatchFor(p, m.id), qualities: m.qualities ?? null })))
       : [];
     const cur = models.find((m) => m.value === `${this.prefs.provider}|${this.prefs.model}`);
     const stripCur = models.find((m) => m.value === `${this.prefs.stripProvider}|${this.prefs.stripModel}`);
+    const poseCur = models.find((m) => m.value === `${this.prefs.poseProvider}|${this.prefs.poseModel}`);
     return {
-      strip, stripQualities: stripCur?.qualities ?? null,
+      strip, stripQualities: stripCur?.qualities ?? null, pose, poseQualities: poseCur?.qualities ?? null,
       gen, src, set, tiles, est, estError, jobs, models, cur, pend, prefs: this.prefs, busy: this.busy,
       noAigen: !aigen(), canBatch: !!cur?.batch, qualities: cur?.qualities ?? null,
       canvas: this.canvasSize, onStage: !!this.#entryId(), depth, genDepth, depthEngine, depthMode, depthChoice: depthChoiceOf(this.prefs)
@@ -171,14 +181,37 @@ export class ExpressionWorkshop extends ApplicationV2 {
     return { provider: p.stripProvider || STRIP_DEFAULTS.provider, model: p.stripModel || STRIP_DEFAULTS.model, quality: p.stripQuality || STRIP_DEFAULTS.quality, mode: p.mode };
   }
 
-  /** The whole run's estimate: pictures (+ depth maps) + the strip. Throws when a part cannot be estimated. */
-  #estimate(jobs, genDepth, stripEst, prefs = this.prefs, canvas = this.canvasSize) {
+  /** The intro pose's generation options (its own model / quality, the shared mode and key colour). */
+  #poseOpts() {
+    const p = this.prefs;
+    return { provider: p.poseProvider || POSE_DEFAULTS.provider, model: p.poseModel || POSE_DEFAULTS.model, quality: p.poseQuality || POSE_DEFAULTS.quality, mode: p.mode, keyColor: cleanKeyId(p.keyColor) };
+  }
+
+  /** How many references a pose sends (the anchor / portrait, + the reference sheet when the art has one). */
+  #poseRefs() { return poseRefPaths(poseRefFor(this.actor, this.prefs.keyColor)).length || 1; }
+
+  /** The whole run's estimate: pictures (+ depth maps) + the strip + the pose. Throws when a part cannot be estimated. */
+  #estimate(jobs, genDepth, stripEst, poseEst, prefs = this.prefs, canvas = this.canvasSize) {
     const pics = jobs.anchor || jobs.items.length;
-    const base = pics ? this.#withDepth(estimateFor(canvas, jobs, prefs), jobs, genDepth)
+    let out = pics ? this.#withDepth(estimateFor(canvas, jobs, prefs), jobs, genDepth)
       : { anchor: 0, expressions: 0, perExpression: 0, total: 0, hasKey: true, modelLabel: "", size: "", source: "" };
-    if (!jobs.strip) return base;
-    if (!stripEst?.ok) throw new Error(stripEst?.error || "strip estimate");
-    return { ...base, strip: stripEst, total: base.total + stripEst.cost, hasKey: base.hasKey && stripEst.hasKey, modelLabel: base.modelLabel || stripEst.modelLabel, size: base.size || stripEst.size };
+    for (const [part, on, e] of [["strip", jobs.strip, stripEst], ["pose", jobs.pose, poseEst]]) {
+      if (!on) continue;
+      if (!e?.ok) throw new Error(e?.error || `${part} estimate`);
+      out = { ...out, [part]: e, total: out.total + e.cost, hasKey: out.hasKey && e.hasKey, modelLabel: out.modelLabel || e.modelLabel, size: out.size || e.size };
+    }
+    return out;
+  }
+
+  /** What the intro pose panel shows. */
+  #poseContext(art, prog, pendKeys, est) {
+    const g = art.introPoseGen ?? null;
+    const status = prog.get(POSE_KEY) ?? pendKeys.get(POSE_KEY) ?? poseStatus(art);
+    return {
+      img: art.introPose ?? "", raw: g?.raw ?? "", status, selected: this.selected.has(POSE_KEY), history: g?.history ?? [],
+      error: g?.error ?? null, ref: poseRefFor(this.actor, this.prefs.keyColor), est,
+      info: g?.raw && art.introPose ? [g.model, g.quality, g.cost ? usd(g.cost) : ""].filter(Boolean).join(" · ") : ""
+    };
   }
 
   /** What the strip panel shows. */
@@ -201,7 +234,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const hasAnchor = !!art.sets[SET].anchor;
     const levels = Object.fromEntries(keys.map((k) => [k, cleanLevel(this.levels[k] ?? art.sets[SET].items[k]?.level ?? DEFAULT_LEVEL)]));
     const jobs = planJobs({ keys, levels, anchor: sel.has("neutral") || (!hasAnchor && keys.length > 0), keyColor: cleanKeyId(this.prefs.keyColor) });
-    return { ...jobs, strip: sel.has(STRIP_KEY) };
+    return { ...jobs, strip: sel.has(STRIP_KEY), pose: sel.has(POSE_KEY) };
   }
 
   #entryId() {
@@ -230,7 +263,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const est = c.est;
     const estLine = !c.gen ? "" : c.estError ? `<p class="notification error">${esc(c.estError)}</p>`
       : !est ? `<p class="hint">${esc(t("Nothing"))}</p>`
-      : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${c.jobs.anchor ? `${esc(t("Anchor"))} ${usd(est.anchor)} + ` : ""}${c.jobs.items.length} × ${usd(est.perExpression)}${est.strip ? ` + ${esc(t("Strip.Short"))} ${usd(est.strip.cost)}` : ""} = <strong>${usd(est.total)}</strong>
+      : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${c.jobs.anchor ? `${esc(t("Anchor"))} ${usd(est.anchor)} + ` : ""}${c.jobs.items.length} × ${usd(est.perExpression)}${est.strip ? ` + ${esc(t("Strip.Short"))} ${usd(est.strip.cost)}` : ""}${est.pose ? ` + ${esc(t("Pose.Short"))} ${usd(est.pose.cost)}` : ""} = <strong>${usd(est.total)}</strong>
          · ${esc(est.modelLabel)} · ${esc(c.prefs.mode === "batch" ? t("Mode.batch") : t("Mode.now"))} · ${esc(est.size)}${est.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}
          ${est.depth ? `<br>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}` : ""}
          ${overCap(est.total, c.prefs.cap) ? `<br><span class="mth-ws-warn">${esc(t("OverCap", { cap: usd(c.prefs.cap) }))}</span>` : ""}</p>`;
@@ -259,6 +292,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="form-group"><label>${esc(t("Strip.Model"))}</label><div class="form-fields"><select name="stripModel"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.stripProvider}|${c.prefs.stripModel}`)).join("")}</select>
           ${c.stripQualities ? `<select name="stripQuality"${c.busy ? " disabled" : ""}>${c.stripQualities.map((q) => opt(q, q, q === c.prefs.stripQuality)).join("")}</select>` : ""}</div>
           <p class="hint">${esc(t("Strip.ModelHint"))}</p></div>
+        <div class="form-group"><label>${esc(t("Pose.Model"))}</label><div class="form-fields"><select name="poseModel"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.poseProvider}|${c.prefs.poseModel}`)).join("")}</select>
+          ${c.poseQualities ? `<select name="poseQuality"${c.busy ? " disabled" : ""}>${c.poseQualities.map((q) => opt(q, q, q === c.prefs.poseQuality)).join("")}</select>` : ""}</div>
+          <p class="hint">${esc(t("Pose.ModelHint"))}</p></div>
         <div class="form-group"><label>${esc(t("Cap"))}</label><div class="form-fields"><input type="number" name="cap" min="0" step="0.05" value="${esc(c.prefs.cap)}"${c.busy ? " disabled" : ""}></div>
           <p class="hint">${esc(t("CapHint"))}</p></div>
       </fieldset>`;
@@ -268,7 +304,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="mth-ws-about"><p>${esc(t("About"))}</p>${c.set.anchor ? "" : `<p class="hint">${esc(t("NoAnchorYet"))}</p>`}${!c.src ? `<p class="notification warning">${esc(t("NoPortrait"))}</p>` : ""}</div>
       </div>`;
     const div = document.createElement("div");
-    div.innerHTML = `${head}${settings}${depthLine}<div class="mth-ws-grid">${tiles}</div>${this.#stripHTML(c)}${pend}${estLine}
+    div.innerHTML = `${head}${settings}${depthLine}<div class="mth-ws-grid">${tiles}</div>${this.#stripHTML(c)}${this.#poseHTML(c)}${pend}${estLine}
       ${c.gen ? `<footer class="form-footer">
         <button type="button" data-action="selectMissing"${c.busy ? " disabled" : ""}><i class="fa-solid fa-list-check"></i> ${esc(t("SelectMissing"))}</button>
         <button type="button" data-action="depthSelected"${c.busy ? " disabled" : ""} data-tooltip="${esc(t(c.depthEngine === "generative" ? "DepthSelectedGen" : "DepthSelectedLocal"))}"><i class="fa-solid fa-layer-group"></i> ${esc(t("DepthSelected"))}</button>
@@ -308,6 +344,38 @@ export class ExpressionWorkshop extends ApplicationV2 {
       </fieldset>`;
   }
 
+  /** The character intro pose panel: pick, status, the current pose, regenerate / back / stop using, and the history. */
+  #poseHTML(c) {
+    const s = c.pose, dis = c.busy ? " disabled" : "";
+    const err = s.error ? `<p class="notification ${s.error.code === "moderation" ? "warning" : "error"} mth-ws-strip-err">${esc(t(s.error.code === "moderation" ? "Pose.RefusedNote" : "Pose.FailedNote", { error: s.error.text }))}</p>` : "";
+    const ref = s.ref ? `${t(`Strip.Ref.${s.ref.source}`)}${s.ref.sheet ? ` + ${t("Pose.Sheet")}` : ""}, ${t(`Key.${s.ref.keyColor}`)}` : t("Strip.Ref.none");
+    const hist = s.history.length ? `
+      <div class="mth-ws-pose-hist"><span class="hint">${esc(t("Pose.History"))}</span>
+        ${s.history.map((h, i) => `<button type="button" class="mth-ws-pose-old" data-action="posePick" data-index="${i}" data-tooltip="${esc(t("Pose.PickOld", { info: [h.model, h.quality].filter(Boolean).join(" ") || t("Status.manual") }))}"${dis}><img src="${esc(h.img)}" alt="" loading="lazy"></button>`).join("")}
+      </div>` : "";
+    return `
+      <fieldset class="mth-ws-strip mth-ws-pose is-${esc(s.status)}${s.selected ? " is-selected" : ""}"><legend>${esc(t("Pose.Title"))}</legend>
+        <div class="mth-ws-strip-head">
+          <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${POSE_KEY}"${s.selected ? " checked" : ""}${dis}>` : ""}
+            <span class="mth-ws-name">${esc(t("Pose.Pick"))}</span></label>
+          <span class="mth-ws-status">${esc(t(`Status.${s.status}`))}</span>
+          ${s.info ? `<span class="mth-ws-info">${esc(s.info)}</span>` : ""}
+          <span class="mth-ws-info">${esc(t("Strip.RefLine", { ref }))}${s.est?.ok ? ` · ${esc(`${s.est.modelLabel} ${s.est.quality}`)} ≈ ${usd(s.est.cost)}` : ""}</span>
+          <span class="mth-ws-row">
+            ${c.gen ? `<button type="button" data-action="poseRegen" data-tooltip="${esc(t("Pose.Regen"))}"${dis || (s.ref ? "" : " disabled")}><i class="fa-solid fa-rotate"></i></button>` : ""}
+            ${s.history.length && s.img ? `<button type="button" data-action="posePick" data-index="0" data-tooltip="${esc(t("Revert"))}"${dis}><i class="fa-solid fa-clock-rotate-left"></i></button>` : ""}
+            ${s.img ? `<button type="button" data-action="poseClear" data-tooltip="${esc(t("Pose.Clear"))}"${dis}><i class="fa-solid fa-ban"></i></button>` : ""}
+          </span>
+        </div>
+        <p class="hint">${esc(t("Pose.About"))}</p>
+        ${err}
+        <div class="mth-ws-pose-body">
+          <div class="mth-ws-pose-now">${s.img ? `<img src="${esc(s.img)}" alt="">` : `<span class="hint">${esc(t("Pose.None"))}</span>`}</div>
+          ${hist}
+        </div>
+      </fieldset>`;
+  }
+
   _replaceHTML(result, content) { content.replaceChildren(...result.childNodes); }
 
   _onRender(context, options) {
@@ -323,6 +391,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
       else if (el.name === "cap") { this.prefs.cap = Math.max(0, Number(el.value) || 0); savePrefs(this.prefs); }
       else if (el.name === "stripModel") { const [stripProvider, stripModel] = el.value.split("|"); Object.assign(this.prefs, { stripProvider, stripModel }); this.#fitPrefs(); savePrefs(this.prefs); }
       else if (el.name === "stripQuality") { this.prefs.stripQuality = el.value; savePrefs(this.prefs); }
+      else if (el.name === "poseModel") { const [poseProvider, poseModel] = el.value.split("|"); Object.assign(this.prefs, { poseProvider, poseModel }); this.#fitPrefs(); savePrefs(this.prefs); }
+      else if (el.name === "poseQuality") { this.prefs.poseQuality = el.value; savePrefs(this.prefs); }
       else if (el.name === "stripCrop") { this.stripCrop = cleanCrop(el.value); this.#syncCrop(el); return; }
       else return;
       this.render();
@@ -345,6 +415,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const sm = api.providers.listModels(this.prefs.stripProvider).find((x) => x.id === this.prefs.stripModel);
     if (!sm) Object.assign(this.prefs, { stripProvider: STRIP_DEFAULTS.provider, stripModel: STRIP_DEFAULTS.model });
     else if (sm.qualities && !sm.qualities.includes(this.prefs.stripQuality)) this.prefs.stripQuality = sm.defaultQuality ?? "medium";
+    const pm = api.providers.listModels(this.prefs.poseProvider).find((x) => x.id === this.prefs.poseModel);
+    if (!pm) Object.assign(this.prefs, { poseProvider: POSE_DEFAULTS.provider, poseModel: POSE_DEFAULTS.model });
+    else if (pm.qualities && !pm.qualities.includes(this.prefs.poseQuality)) this.prefs.poseQuality = pm.defaultQuality ?? "medium";
   }
 
   /** Move the band of the crop preview and enable "Apply" when the centre differs from the saved one. */
@@ -375,8 +448,10 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const genDepth = pics && cleanDepthEngine(p.depthEngine) === "generative" ? await this.#genDepthInfo() : null;
     const so = this.#stripOpts();
     const stripEst = jobs.strip ? estimateStrip(so) : null;
+    const po = this.#poseOpts();
+    const poseEst = jobs.pose ? estimatePose(po, this.#poseRefs()) : null;
     let est;
-    try { est = this.#estimate(jobs, genDepth, stripEst, p, canvas); } catch (e) { return ui.notifications.warn(t("Notify.Error", { error: e.message })); }
+    try { est = this.#estimate(jobs, genDepth, stripEst, poseEst, p, canvas); } catch (e) { return ui.notifications.warn(t("Notify.Error", { error: e.message })); }
     if (!est.hasKey) return ui.notifications.warn(t("NoKey"));
     if (genDepth && !est.depth?.ok) return ui.notifications.warn(est.depth?.code === "noKey" ? t("NoKey") : t("DepthNoEstimate", { error: genDepth.error ?? est.depth?.code ?? "" }));
     if (overCap(est.total, p.cap)) return ui.notifications.warn(t("OverCap", { cap: usd(p.cap) }));
@@ -385,12 +460,16 @@ export class ExpressionWorkshop extends ApplicationV2 {
       jobs.anchor ? `<li>${esc(t("Anchor"))} (${esc(p.anchorQuality)}): ${usd(est.anchor)}</li>` : "",
       jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => `${i.key} L${i.level}`).join(", "))}</small></li>` : "",
       est.strip ? `<li>${esc(t("Strip.Short"))} (${esc(`${est.strip.modelLabel} ${est.strip.quality}`)}, ${esc(t(est.strip.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.strip.cost)}<br><small>${esc(t("Strip.RefLine", { ref: t(`Strip.Ref.${stripRefFor(this.actor)?.source ?? "none"}`) }))}</small></li>` : "",
+      est.pose ? `<li>${esc(t("Pose.Short"))} (${esc(`${est.pose.modelLabel} ${est.pose.quality}`)}, ${esc(t(est.pose.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.pose.cost)}<br><small>${esc(t("Strip.RefLine", { ref: t(`Strip.Ref.${poseRefFor(this.actor, po.keyColor)?.source ?? "none"}`) + (poseRefFor(this.actor, po.keyColor)?.sheet ? ` + ${t("Pose.Sheet")}` : "") }))}</small></li>` : "",
       est.depth ? `<li>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}<br><small>${esc(`${genDepth.modelLabel} ${genDepth.quality} · ${t(genDepth.mode === "batch" ? "DepthEngine.batch" : "DepthEngine.now")}`)} · ${esc(t("DepthStyleLine", { anchor: this.#styleText(genDepth.styleAnchor), expr: this.#styleText(genDepth.styleExpr) }))}</small></li>` : ""
     ].join("");
+    // a strip / pose alone may go Now although the mode is Batch (its model has no Batch API, e.g. 2.6 Sunburst)
+    const extras = [est.strip, est.pose].filter(Boolean);
+    const headMode = pics ? p.mode : extras.every((e) => e.mode === "batch") ? "batch" : "now";
     const ok = await DialogV2.confirm({
       window: { title: t("Confirm.Title") },
-      content: `<p>${esc(t("Confirm.Text", { name: this.actor.name, model: est.modelLabel, mode: t(p.mode === "batch" ? "Mode.batch" : "Mode.now") }))}</p><ul>${lines}</ul>
-        <p><strong>${esc(t("Estimate"))}: ${usd(est.total)}</strong></p><p class="hint">${esc(t(p.mode === "batch" ? "Confirm.Batch" : "Confirm.Now"))}</p>`,
+      content: `<p>${esc(t("Confirm.Text", { name: this.actor.name, model: est.modelLabel, mode: t(headMode === "batch" ? "Mode.batch" : "Mode.now") }))}</p><ul>${lines}</ul>
+        <p><strong>${esc(t("Estimate"))}: ${usd(est.total)}</strong></p><p class="hint">${esc(t(headMode === "batch" ? "Confirm.Batch" : "Confirm.Now"))}</p>`,
       rejectClose: false, modal: true
     });
     if (!ok) return;
@@ -407,6 +486,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         else ui.notifications.info(msg);
       }
       if (jobs.strip) await this.#runStrip(so, est.strip.mode);
+      if (jobs.pose) await this.#runPose(po, est.pose.mode);
       this.selected = new Set();
     } catch (e) {
       console.error(`${MODULE_ID} | generation`, e);
@@ -432,6 +512,34 @@ export class ExpressionWorkshop extends ApplicationV2 {
       console.error(`${MODULE_ID} | strip`, e);
       ui.notifications.error(t("Strip.Failed", { name: this.actor.name, error: e.message }));
     }
+  }
+
+  /** The pose of a run (after the pictures and the strip); a provider refusal is reported by poseFailed. */
+  async #runPose(opts, mode) {
+    try {
+      if (mode === "batch") {
+        await submitPose(this.actor, opts);
+        ui.notifications.info(t("Pose.Submitted", { name: this.actor.name }));
+      } else {
+        const r = await runPoseNow(this.actor, opts);
+        if (r.ok) ui.notifications.info(t("Pose.Done", { name: this.actor.name, cost: usd(r.cost) }));
+      }
+    } catch (e) {
+      console.error(`${MODULE_ID} | pose`, e);
+      ui.notifications.error(t("Pose.Failed", { name: this.actor.name, error: e.message }));
+    }
+  }
+
+  static async #onPoseRegen() { await this.#run({ anchor: false, anchorPrompt: "", items: [], pose: true }); }
+
+  static async #onPosePick(_ev, el) {
+    if (this.busy) return;
+    await writeArt(this.actor, (a) => pickPose(a, Number(el.dataset.index)));
+  }
+
+  static async #onPoseClear() {
+    if (this.busy) return;
+    await writeArt(this.actor, (a) => clearPose(a));
   }
 
   static async #onStripRegen() { await this.#run({ anchor: false, anchorPrompt: "", items: [], strip: true }); }
@@ -551,6 +659,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.selected = new Set(GENERATED_KEYS.filter((k) => !art.sets[SET].items[k] || expressionStatus(art, k) === "oldAnchor"));
     if (!art.sets[SET].anchor) this.selected.add("neutral");
     if (stripStatus(art) === "missing") this.selected.add(STRIP_KEY);
+    if (poseStatus(art) === "missing") this.selected.add(POSE_KEY);
     this.render();
   }
 }

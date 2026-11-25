@@ -108,10 +108,10 @@ export function stripStatus(art) {
 }
 
 const BATCH_DONE = ["done", "error", "cancelled"];
-/** Strip items of a finished batch that failed: [{actorUuid, error, code}] (code from stripErrorCode). */
-export function stripBatchFailures(rec, applyId) {
+/** Items of payload kind `kind` (strip, pose) of a finished batch that failed: [{actorUuid, error, code}] (stripErrorCode). */
+export function kindBatchFailures(rec, applyId, kind) {
   if (!rec || !BATCH_DONE.includes(rec.status)) return [];
-  const ours = (rec.items ?? []).filter((i) => i?.meta?.apply === applyId && i.meta?.payload?.kind === STRIP_KEY);
+  const ours = (rec.items ?? []).filter((i) => i?.meta?.apply === applyId && i.meta?.payload?.kind === kind);
   if (!ours.length) return [];
   const failed = new Map((rec.failed ?? []).map((f) => [f.id, f]));
   const settled = new Set(rec.ingest?.ids ?? []);
@@ -123,3 +123,5 @@ export function stripBatchFailures(rec, applyId) {
   }
   return out;
 }
+/** Strip items of a finished batch that failed: [{actorUuid, error, code}] (code from stripErrorCode). */
+export const stripBatchFailures = (rec, applyId) => kindBatchFailures(rec, applyId, STRIP_KEY);

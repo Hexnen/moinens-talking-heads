@@ -15,6 +15,10 @@
 //   (how the workshop made it, strip.mjs: the raw picture is kept so the band can be cut again without a new call)
 //   introPose?: path of the character intro's POSE picture (a dramatic full-figure pose cut out on transparency;
 //   dev/vs-screen-plan.md §4: the intro shows it instead of the portrait; none = the portrait / cutout)
+//   introPoseGen?: {raw, keyColor, model, quality, cost, at, error?, history?} (how the workshop made it, pose.mjs: the raw
+//   picture on the key colour is kept; history = the last POSE_HISTORY versions, the GM picks a good one)
+//   refSheet?: path of the CHARACTER REFERENCE SHEET (a full-body sheet of the character, optional; nothing in the module
+//   makes it yet). When set, the intro pose is generated with it as the second reference and takes the whole outfit from it.
 // Phase 2: the anchor = one paid repaint of the portrait on a flat key colour at the portrait's exact size (user §14 Q1);
 // it IS the neutral expression. Every other expression is a whole-image edit of the anchor's keyed picture (`keyed`,
 // portrait size, lossless), cut out by chroma (`img`, PNG with alpha) with its own depth map (`depth`). `raw` = the
@@ -24,6 +28,7 @@
 import { cleanPath, cleanText } from "../state.mjs";
 import { LIMITS } from "../constants.mjs";
 import { cleanCrop } from "./strip.mjs";
+import { POSE_HISTORY } from "./pose.mjs";
 
 export const ART_VERSION = 2;
 export const SET = "base";
@@ -137,6 +142,31 @@ function cleanStripGen(raw) {
   return Object.keys(g).length ? g : null;
 }
 
+const KEY_IDS = ["cyan", "magenta", "green"];
+function cleanPoseEntry(raw) {
+  const e = genFields(raw, {});
+  delete e.keyed; delete e.level; delete e.anchorAt;
+  if (e.raw && KEY_IDS.includes(raw.keyColor)) e.keyColor = raw.keyColor;
+  if (Number.isFinite(raw.at)) e.at = raw.at;
+  return e;
+}
+/** art.introPoseGen: {raw?, keyColor?, model?, quality?, cost?, at?, error?: {code, text, at}, history?: [{img, raw, ...}]}. */
+function cleanPoseGen(raw) {
+  if (!isObj(raw)) return null;
+  const g = cleanPoseEntry(raw);
+  if (isObj(raw.error) && ["moderation", "failed"].includes(raw.error.code)) {
+    g.error = { code: raw.error.code, text: cleanText(raw.error.text, 300), at: Number.isFinite(raw.error.at) ? raw.error.at : 0 };
+  }
+  const history = [];
+  for (const h of Array.isArray(raw.history) ? raw.history : []) {
+    if (history.length >= POSE_HISTORY) break;
+    const img = isObj(h) ? cleanPath(h.img) : "";
+    if (img) history.push({ img, ...cleanPoseEntry(h) });
+  }
+  if (history.length) g.history = history;
+  return Object.keys(g).length ? g : null;
+}
+
 /**
  * Any stored flag value (v1, v2, garbage) -> a clean v2 art. Never throws. The bust fields are kept as they are read
  * by entryFor (displayName text; numbers / flip passed through when valid).
@@ -157,6 +187,11 @@ export function normalizeArt(raw) {
   // the character intro's pose (a cut-out picture; without it the intro shows the portrait / cutout)
   const pose = cleanPath(raw.introPose);
   if (pose) art.introPose = pose;
+  const pg = cleanPoseGen(raw.introPoseGen);
+  if (pg) art.introPoseGen = pg;
+  // the character reference sheet (full body; made elsewhere later): the pose takes the whole outfit from it
+  const sheet = cleanPath(raw.refSheet);
+  if (sheet) art.refSheet = sheet;
   if (raw.v === ART_VERSION && isObj(raw.sets)) {
     art.sets[SET] = cleanSet(own(raw.sets, SET));
     return art;
@@ -363,5 +398,57 @@ export function setStripError(art, error) {
   if (error) g.error = { code: error.code === "moderation" ? "moderation" : "failed", text: String(error.text ?? ""), at: error.at ?? 0 };
   else delete g.error;
   a.vsStripGen = g;
+  return normalizeArt(a);
+}
+
+// ------------------------------------------------------------------------------------------------ intro pose writes
+
+const poseEntry = ({ history, error, ...rest }) => rest;
+const currentPose = (a) => (a.introPose ? poseEntry({ img: a.introPose, ...(a.introPoseGen ?? {}) }) : null);
+
+/** A generated pose arrived: art.introPose = its cutout, the previous pose (if any) goes to the front of the history. */
+export function putPose(art, { img, raw, keyColor, model, quality, cost, at }) {
+  const a = clone(normalizeArt(art));
+  const prev = currentPose(a);
+  const history = [...(prev ? [prev] : []), ...(a.introPoseGen?.history ?? [])].slice(0, POSE_HISTORY);
+  a.introPose = img;
+  a.introPoseGen = { raw, keyColor, model, quality, cost, at, ...(history.length ? { history } : {}) };
+  return normalizeArt(a);
+}
+
+/**
+ * Use history version `index` (free): it becomes the pose, the current one goes to the front of the history (so "back"
+ * = pickPose(art, 0) swaps the two newest). null when there is no such version.
+ */
+export function pickPose(art, index = 0) {
+  const a = clone(normalizeArt(art));
+  const hist = a.introPoseGen?.history ?? [];
+  if (!Number.isInteger(index) || index < 0 || index >= hist.length) return null;
+  const { img, ...gen } = hist[index];
+  const cur = currentPose(a);
+  const history = [...(cur ? [cur] : []), ...hist.filter((_, i) => i !== index)].slice(0, POSE_HISTORY);
+  a.introPose = img;
+  a.introPoseGen = { ...gen, ...(history.length ? { history } : {}) };
+  return normalizeArt(a);
+}
+
+/** Stop using the pose (the intro shows the portrait again); it stays first in the history. null when there is none. */
+export function clearPose(art) {
+  const a = clone(normalizeArt(art));
+  const cur = currentPose(a);
+  if (!cur) return null;
+  const history = [cur, ...(a.introPoseGen?.history ?? [])].slice(0, POSE_HISTORY);
+  delete a.introPose;
+  a.introPoseGen = { history };
+  return normalizeArt(a);
+}
+
+/** Remember (or clear with null) why the last pose try failed; the current pose, if any, stays. */
+export function setPoseError(art, error) {
+  const a = clone(normalizeArt(art));
+  const g = a.introPoseGen ?? {};
+  if (error) g.error = { code: error.code === "moderation" ? "moderation" : "failed", text: String(error.text ?? ""), at: error.at ?? 0 };
+  else delete g.error;
+  a.introPoseGen = g;
   return normalizeArt(a);
 }

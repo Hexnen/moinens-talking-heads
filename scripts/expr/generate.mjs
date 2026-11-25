@@ -10,11 +10,12 @@
 // chroma -> `<key>.<r>.png` (lossless RGBA, straight alpha) -> depth map from the keyed picture (ai-gen api.depth) ->
 // the whole art flag is written with _replace through one queue. A bust on stage showing that key is refreshed.
 import { MODULE_ID } from "../constants.mjs";
-import { normalizeArt, putAnchor, putExpression, setExpressionDepth, putStrip, recropStrip, setStripError, SET } from "./art.mjs";
+import { normalizeArt, putAnchor, putExpression, setExpressionDepth, putStrip, recropStrip, setStripError, putPose, setPoseError, SET } from "./art.mjs";
 import {
-  STRIP_KEY, STRIP_GEN, STRIP_DIR, DEFAULT_CROP, REF_BG, stripPrompt, stripRect, refSize, stripStems, stripErrorCode, stripRefOf,
+  STRIP_KEY, STRIP_GEN, STRIP_DIR, DEFAULT_CROP, REF_BG, REF_MAX_EDGE, stripPrompt, stripRect, refSize, stripStems, stripErrorCode, stripRefOf,
   stripBatchFailures, cleanCrop
 } from "./strip.mjs";
+import { POSE_KEY, POSE_GEN, POSE_DIR, POSE_REF_MAX_EDGE, posePrompt, poseRefOf, poseRefPaths, poseStems, poseCost, poseBatchFailures } from "./pose.mjs";
 import { chromaCutout } from "./chroma.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId } from "./gen-plan.mjs";
@@ -387,6 +388,10 @@ function onBatchUpdate(rec) {
     const actor = game.actors?.find?.((a) => a.uuid === f.actorUuid);
     if (actor) stripFailed(actor, { code: f.code, message: f.error });
   }
+  for (const f of poseBatchFailures(rec, APPLY_ID)) {
+    const actor = game.actors?.find?.((a) => a.uuid === f.actorUuid);
+    if (actor) poseFailed(actor, { code: f.code, message: f.error });
+  }
   const fails = depthBatchFailures(rec, APPLY_ID);
   if (!fails.length) return;
   const nameOf = (uuid) => game.actors?.find?.((a) => a.uuid === uuid)?.name ?? "";
@@ -658,6 +663,9 @@ async function onBatchResult({ path, payload, cost }) {
   } else if (p.kind === STRIP_KEY) {
     try { await processStrip({ actor, rawPath: path, crop: p.crop, model: p.model, quality: p.quality, cost }); }
     catch (e) { await stripFailed(actor, { code: "failed", message: `${e?.message ?? e} (raw: ${path})` }); throw e; }
+  } else if (p.kind === POSE_KEY) {
+    try { await processPose({ actor, rawPath: path, keyColor: p.keyColor, model: p.model, quality: p.quality, cost }); }
+    catch (e) { await poseFailed(actor, { code: "failed", message: `${e?.message ?? e} (raw: ${path})` }); throw e; }
   } else if (p.kind === "depth") {
     await onDepthResult({ path, payload: p });
   } else if (p.kind === "expr") {
@@ -679,7 +687,7 @@ export function pendingBatches(actorUuid = null) {
       const p = i.meta.payload ?? {};
       if (actorUuid && p.actorUuid !== actorUuid) continue;
       if (done.has(i.id)) continue;
-      out.push({ batchId: rec.id, status: rec.status, createdAt: rec.createdAt, kind: p.kind, key: p.kind === "anchor" ? "neutral" : p.kind === STRIP_KEY ? STRIP_KEY : p.key, then: (p.then?.items ?? []).map((t) => t.key) });
+      out.push({ batchId: rec.id, status: rec.status, createdAt: rec.createdAt, kind: p.kind, key: p.kind === "anchor" ? "neutral" : [STRIP_KEY, POSE_KEY].includes(p.kind) ? p.kind : p.key, then: (p.then?.items ?? []).map((t) => t.key) });
     }
   }
   return out;
@@ -709,11 +717,11 @@ export function stripRefFor(actor) {
   return stripRefOf(normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET], sourceOf(actor));
 }
 
-/** The reference picture flattened on REF_BG, longest side at most 1024 -> PNG Blob. */
-async function stripRefBlob(path) {
+/** The reference picture flattened on REF_BG, longest side at most `max` (strip: 1024) -> PNG Blob. */
+async function stripRefBlob(path, max = REF_MAX_EDGE) {
   const bmp = await loadBitmap(path);
   try {
-    const { w, h } = refSize(bmp.width, bmp.height);
+    const { w, h } = refSize(bmp.width, bmp.height, max);
     const c = new OffscreenCanvas(w, h);
     const ctx = c.getContext("2d");
     ctx.fillStyle = `rgb(${REF_BG.join(",")})`; ctx.fillRect(0, 0, w, h);
@@ -835,6 +843,124 @@ export async function submitStrip(actor, opts) {
       id: itemId(STRIP_KEY, r), description: stripPrompt(), name: st.raw, editImage: await stripRefBlob(ref.path), width: STRIP_GEN.w, height: STRIP_GEN.h,
       saveTo: { dir: STRIP_DIR, name: st.raw },
       payload: { kind: STRIP_KEY, actorUuid: actor.uuid, r, crop: DEFAULT_CROP, model: opts.model, quality: opts.quality, ref: ref.source }
+    }]
+  });
+  startPolling();
+  return rec;
+}
+
+// ------------------------------------------------------------------------------------------------ character intro pose
+// One paid picture per try (pose.mjs): a 1024x1536 edit of the reference (the anchor's keyed picture on its key colour,
+// else the portrait flattened on a dark grey; plus the character reference sheet art.refSheet when it exists), drawn on a flat key colour, own model / quality (default 2.5 Sunburst
+// medium), Now or Batch like the rest. The raw picture is kept (provider bytes); the chroma cutout (lossless RGBA PNG)
+// becomes art.introPose and the previous one goes to the history. A refusal (moderation) is remembered in
+// art.introPoseGen.error and told to the GM: the intro then keeps showing the portrait.
+
+/** The references of an actor's pose: {path, source, keyColor, sheet?} (pose.mjs poseRefOf; sheet = art.refSheet) or null. */
+export function poseRefFor(actor, prefKey) {
+  const art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
+  return poseRefOf(art.sets[SET], sourceOf(actor), prefKey, art.refSheet ?? "");
+}
+
+/**
+ * Cost of one pose before paying: opts {provider, model, quality, mode}. Never throws. Same shape as estimateStrip.
+ */
+export function estimatePose(opts, refsCount = 1) {
+  try {
+    const api = aigen();
+    const canBatch = !!api.providers.supportsBatchFor(opts.provider, opts.model);
+    const mode = opts.mode === "batch" && canBatch ? "batch" : "now";
+    const e = api.estimateGeneration({ typeKey: TYPE_KEY, width: POSE_GEN.w, height: POSE_GEN.h, provider: opts.provider, model: opts.model, quality: opts.quality, refsCount: Math.max(1, refsCount), mode: mode === "batch" ? "batch" : "sync" });
+    const how = { model: e.model, quality: e.quality, mode: e.mode, source: e.source };
+    const c = poseCost(e.perImage, how, calibrated(e.perImage, how));
+    return { ok: true, cost: c.cost, hasKey: e.hasKey, canBatch, mode, modelLabel: e.modelLabel, quality: e.quality, size: `${e.width}×${e.height}` };
+  } catch (e) {
+    return { ok: false, cost: NaN, hasKey: false, canBatch: false, mode: "now", modelLabel: "", quality: "", size: "", error: String(e?.message ?? e) };
+  }
+}
+
+/** Chroma-cut the raw pose on key colour `keyId` and upload the cutout (lossless RGBA PNG). -> path */
+async function cutPose(actor, rawPath, keyId) {
+  const bmp = await loadBitmap(rawPath);
+  let rgba, w, h;
+  try {
+    w = bmp.width; h = bmp.height;
+    const c = new OffscreenCanvas(w, h);
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(bmp, 0, 0);
+    rgba = ctx.getImageData(0, 0, w, h).data;
+  } finally { bmp.close?.(); }
+  const cut = chromaCutout(rgba, w, h, { key: keyColor(cleanKeyId(keyId)).rgb });
+  if (!cut) throw new Error(`noKey: no ${cleanKeyId(keyId)} background found`);
+  const r = /\.([a-z0-9]{6})_raw\.[a-z0-9]+$/i.exec(rawPath)?.[1] ?? rnd();
+  return uploadPng(POSE_DIR, poseStems(stripBase(actor), r).cut, await encodeRgba(cut.rgba, w, h));
+}
+
+/** A pose picture arrived (Now or Batch): cut it out, write art.introPose (+ the raw picture, the old pose to the history). */
+export async function processPose({ actor, rawPath, keyColor: keyId, model, quality, cost }) {
+  setProgress(actor.uuid, POSE_KEY, "processing");
+  try {
+    const kc = cleanKeyId(keyId);
+    const img = await cutPose(actor, rawPath, kc);
+    await writeArt(actor, (a) => putPose(a, { img, raw: rawPath, keyColor: kc, model, quality, cost: Number(cost) || 0, at: Date.now() }));
+    setProgress(actor.uuid, POSE_KEY, null);
+    return img;
+  } catch (e) {
+    setProgress(actor.uuid, POSE_KEY, "failed");
+    throw e;
+  }
+}
+
+/** A pose try failed: remember it on the actor and tell the GM (a refusal clearly: the intro shows the portrait). */
+export async function poseFailed(actor, err) {
+  const code = err?.code === "moderation" ? "moderation" : stripErrorCode(err);
+  const text = String(err?.message ?? err ?? "").slice(0, 300);
+  setProgress(actor.uuid, POSE_KEY, null);
+  try { await writeArt(actor, (a) => setPoseError(a, { code, text, at: Date.now() })); } catch (e) { console.warn(`${MODULE_ID} | pose error note`, e); }
+  if (code === "moderation") ui.notifications?.warn(game.i18n.format("MTH.Gen.Pose.Refused", { name: actor.name }), { permanent: true });
+  else ui.notifications?.error(game.i18n.format("MTH.Gen.Pose.Failed", { name: actor.name, error: text }), { permanent: true });
+  return code;
+}
+
+/** Now: one pose while the GM waits. opts {provider, model, quality, keyColor}. -> {ok, cost, code?} (failures reported, not thrown). */
+export async function runPoseNow(actor, opts, { signal } = {}) {
+  const ref = poseRefFor(actor, opts.keyColor);
+  if (!ref) throw new Error("noPortrait");
+  const st = poseStems(stripBase(actor), rnd());
+  setProgress(actor.uuid, POSE_KEY, "generating");
+  let res;
+  try {
+    res = await aigen().generateImage({
+      typeKey: TYPE_KEY, description: posePrompt(ref.keyColor, { sheet: !!ref.sheet }), name: st.raw, editImage: await stripRefBlob(ref.path, POSE_REF_MAX_EDGE),
+      refs: poseRefPaths(ref).slice(1), width: POSE_GEN.w, height: POSE_GEN.h, provider: opts.provider, model: opts.model, quality: opts.quality,
+      saveTo: { dir: POSE_DIR, name: st.raw, exactName: true }, output: { passthrough: true }, caller: MODULE_ID, signal
+    });
+  } catch (e) {
+    if (e?.candidates?.length) res = await saveCandidate(e, POSE_DIR, st.raw);   // paid for: never lose it
+    else if (e?.name === "AbortError") { setProgress(actor.uuid, POSE_KEY, null); throw e; }
+    else { console.warn(`${MODULE_ID} | pose`, e); return { ok: false, cost: 0, code: await poseFailed(actor, e) }; }
+  }
+  try {
+    await processPose({ actor, rawPath: res.path, keyColor: ref.keyColor, model: opts.model, quality: opts.quality, cost: res.cost });
+    return { ok: true, cost: Number(res.cost) || 0 };
+  } catch (e) {
+    console.error(`${MODULE_ID} | pose cut`, e);
+    return { ok: false, cost: Number(res.cost) || 0, code: await poseFailed(actor, { code: "failed", message: `${e.message} (raw: ${res.path})` }) };
+  }
+}
+
+/** Batch: the pose as its own one-item batch (its model may differ from the expressions'); applied when it arrives. */
+export async function submitPose(actor, opts) {
+  const ref = poseRefFor(actor, opts.keyColor);
+  if (!ref) throw new Error("noPortrait");
+  const r = rnd();
+  const st = poseStems(stripBase(actor), r);
+  const rec = await aigen().submitImageBatch({
+    typeKey: TYPE_KEY, apply: APPLY_ID, provider: opts.provider, model: opts.model, quality: opts.quality, caller: MODULE_ID,
+    items: [{
+      id: itemId(POSE_KEY, r), description: posePrompt(ref.keyColor, { sheet: !!ref.sheet }), name: st.raw, editImage: await stripRefBlob(ref.path, POSE_REF_MAX_EDGE),
+      refs: poseRefPaths(ref).slice(1), width: POSE_GEN.w, height: POSE_GEN.h, saveTo: { dir: POSE_DIR, name: st.raw },
+      payload: { kind: POSE_KEY, actorUuid: actor.uuid, r, keyColor: ref.keyColor, model: opts.model, quality: opts.quality, ref: ref.source, sheet: !!ref.sheet }
     }]
   });
   startPolling();
