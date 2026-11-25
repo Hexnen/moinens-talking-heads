@@ -291,6 +291,15 @@ test("intro look: geometry inside the window from 1366 x 768 to 4K and ultrawide
   assert.ok(bl.x >= room.left && bl.x + bl.w <= room.right && bl.y >= room.top && bl.y + bl.h <= 600, JSON.stringify(bl));
   assert.match(L.balloonBody(300, 80), /^M /); assert.match(L.balloonTail(300, 80, -100, 40), /^M .* Z$/);
   assert.equal(L.nameDiffers("Mark Grayson", "Invincible"), true); assert.equal(L.nameDiffers("Conquest", "CONQUEST"), false);
+  // the ribbon's text (the user 2026-11-25, "viltrumite omni man"): the name big, the title on the small plate before it
+  assert.deepEqual(L.introText({ name: "Omni-Man", title: "Viltrumite" }), { main: "Omni-Man", kicker: "Viltrumite" });
+  assert.deepEqual(L.introText({ name: "Omni-Man", title: "omni-man " }), { main: "Omni-Man", kicker: "" });
+  assert.deepEqual(L.introText({ name: "Omni-Man", title: "" }), { main: "Omni-Man", kicker: "" });
+  assert.deepEqual(L.introText({ name: "", title: "Viltrumite" }), { main: "Viltrumite", kicker: "" });
+  assert.deepEqual(L.introText({}), { main: "?", kicker: "" });
+  assert.deepEqual(L.fitKicker(200, 800, 30), { size: 30, wrap: false });
+  assert.deepEqual(L.fitKicker(1600, 800, 30), { size: 15, wrap: false });
+  assert.deepEqual(L.fitKicker(4000, 800, 30), { size: 12, wrap: true });
 });
 
 /* ---------------- VS eye strips (the no-names VS) ---------------- */
@@ -459,20 +468,96 @@ test("VS crowd: \"VS\" sits below the rosters on the gutter; a 1v1 / 2v3 keeps i
   }
 });
 
-test("VS crowd eye strips: 4+ bands = a taller lead band and wider gaps, all inside; 1-3 bands unchanged in shape", () => {
-  for (const [W, H] of SCREENS) {
-    for (const n of [4, 5]) {
-      const L = V.stripBands(n, n, "cols", W, H);
-      for (const side of ["heroes", "foes"]) {
-        const b = L.filter((v) => v.side === side);
-        assert.ok(b[0].h > b[1].h * 1.3, `${W}x${H} n=${n}: the lead's band stands out`);
-        assert.ok(b.every((v) => v.y >= -0.5 && v.y + v.h <= H + 0.5 && v.w / v.h >= V.STRIP_EYES.ratio - 1e-9), `${W}x${H} n=${n} inside`);
-        for (let i = 1; i < b.length; i++) assert.ok(b[i].y >= b[i - 1].y + b[i - 1].h + 6, "bands apart");
-      }
+test("VS eye strips are one set (user 2026-11-25): every band on a screen one height, at every count, window and mode", () => {
+  for (const [W, H] of SCREENS) for (let h = 1; h <= 7; h++) for (let f = 1; f <= 7; f++) {
+    const mode = V.stripMode(h, f);
+    const L = V.stripBands(Math.min(h, V.STRIP_MAX[mode]), Math.min(f, V.STRIP_MAX[mode]), mode, W, H);
+    const h0 = L[0].h;
+    for (const b of L) assert.ok(Math.abs(b.h - h0) < 1e-9, `${W}x${H} ${h}v${f} ${mode}: ${b.side} ${b.i} ${b.h} vs ${h0}`);
+    for (const b of L) assert.ok(b.y >= -0.5 && b.y + b.h <= H + 0.5 && b.w / b.h >= V.STRIP_EYES.ratio - 1e-9, `${W}x${H} ${h}v${f} inside, eyes only`);
+    for (const side of ["heroes", "foes"]) {
+      const b = L.filter((v) => v.side === side);
+      for (let i = 1; i < b.length; i++) assert.ok(b[i].y >= b[i - 1].y + b[i - 1].h + 6, "bands apart");
+      // one width per side too: the eyes (drawn at the band's width) are one scale on a side
+      assert.ok(b.every((v) => Math.abs(v.w - b[0].w) < 1e-9), `${W}x${H} ${h}v${f} ${side}: one width`);
     }
-    const L3 = V.stripBands(3, 3, "cols", W, H).filter((v) => v.side === "foes");
-    assert.ok(Math.abs(L3[0].h - L3[1].h) < 1e-9, "three bands stay equal");
   }
+  // the 5v5 of the report: no taller lead band any more
+  const L5 = V.stripBands(5, 5, "cols", 1600, 900);
+  assert.ok(Math.max(...L5.map((b) => b.h)) - Math.min(...L5.map((b) => b.h)) < 1e-9, "5v5 one height");
+  assert.equal(V.STRIP_CROWD.lead, undefined, "no lead weight");
+});
+
+test("VS eye strips: what fills a band = generated strip > manual eye frame > the default (never a guess from the outline)", () => {
+  const strip = { w: 1536, h: 384 }, pic = { w: 941, h: 1672 }, eyes = [0.2, 0.15, 0.6, 0.0844];
+  assert.equal(V.bandSource({ strip, pic, eyes }).from, "strip", "a strip beats a frame");
+  assert.equal(V.bandSource({ strip: null, pic, eyes }).from, "frame", "no strip: the frame");
+  assert.equal(V.bandSource({ strip: { w: 900, h: 1500 }, pic, eyes }).from, "frame", "a portrait set as the strip is not a band");
+  assert.equal(V.bandSource({ strip: null, pic, eyes: null }).from, "default", "a picture alone: the default, not a face guess");
+  assert.equal(V.bandSource({ strip: null, pic: null, eyes }).from, "default", "a frame without its picture (failed load)");
+  assert.equal(V.bandSource({ strip: null, pic, eyes: [0, 0, "x", 1] }).from, "default", "a broken frame");
+  assert.equal(V.bandSource({}).from, "default");
+});
+
+test("VS eye strips: the eye line is the middle of every band and the eyes keep one scale (strip, frame and default alike)", () => {
+  // a band of any ratio >= 4 cuts its source round the source's middle, at the source's full width (eyes = a share of
+  // the band's width, whatever the band's height): a strip, a 4 : 1 frame on a portrait
+  for (const ratio of [4, 4.6, 6, 8.7]) {
+    const s = V.bandCut({ x: 0, y: 0, w: 1536, h: 384 }, ratio, 1536, 384);
+    assert.ok(Math.abs(s.sy + s.sh / 2 - 192) < 1e-9 && s.sw === 1536 && Math.abs(s.sw / s.sh - ratio) < 1e-9, `strip ${ratio}`);
+    const box = { x: 200, y: 300, w: 480, h: 120 };
+    const f = V.bandCut(box, ratio, 941, 1672);
+    assert.ok(Math.abs(f.sy + f.sh / 2 - 360) < 1e-9 && f.sw === 480 && f.sh <= box.h + 1e-9, `frame ${ratio}`);
+  }
+  // never taller than the box (eyes only) and never under 4 : 1
+  const tall = V.bandCut({ x: 0, y: 0, w: 400, h: 50 }, 4, 1000, 1000);
+  assert.ok(tall.sh <= 50 + 1e-9 && tall.sw / tall.sh >= 4 - 1e-9);
+  assert.ok(V.bandCut({ x: 0, y: 0, w: 400, h: 400 }, 2).sw / V.bandCut({ x: 0, y: 0, w: 400, h: 400 }, 2).sh >= 4 - 1e-9);
+  // the default's eyes sit where the strips have theirs: on the eye line, about 0.35 / 0.65 across, about a sixth wide
+  const G = V.EYE_GUIDE;
+  assert.equal(G.y, 0.5);
+  for (let i = 0; i < 200; i++) {
+    const m = V.mysteryEyes(`heroes:${i}`);
+    assert.ok(V.MYSTERY_SHAPES.includes(m.shape));
+    assert.ok(Math.abs(m.dy) <= 0.0151, "eye line within 1.5 % of the strip's height");
+    assert.ok(m.w >= G.w * 0.9 - 1e-9 && m.w <= G.w * 1.1 + 1e-9, "eye width");
+    assert.ok(Math.abs(m.sep - (G.right - G.left)) <= (G.right - G.left) * 0.06 + 1e-9, "eye spacing");
+    assert.ok(m.h > 0 && m.h < 0.5 && m.tilt > 0 && m.tilt < 0.35);
+  }
+});
+
+test("VS default mystery eyes: deterministic from the band's place (every seat, a late joiner), varied, nothing of the character", () => {
+  assert.deepEqual(V.mysteryEyes("foes:2"), V.mysteryEyes("foes:2"));
+  const all = Array.from({ length: 5 }, (_, i) => JSON.stringify(V.mysteryEyes(`foes:${i}`)));
+  assert.equal(new Set(all).size, 5, "a crowd is not clones");
+  const shapes = new Set(Array.from({ length: 40 }, (_, i) => V.mysteryEyes(`heroes:${i}`).shape));
+  assert.ok(shapes.size >= 3, [...shapes].join());
+  // the look seeds it with side:index only (look-vs mountStrips), never the card's name, picture or colour
+  const src = readFileSync(new URL("../scripts/spectacle/look-vs.mjs", import.meta.url), "utf8");
+  assert.match(src, /bandCanvas\([^\n]*`\$\{b\.side\}:\$\{b\.i\}`/);
+});
+
+test("VS manual eye frame on the payload: only on the very picture the card shows, never for a disguise, clean shares", () => {
+  const eyes = { src: "art/eve.webp", x: 0.2, y: 0.12, w: 0.6, h: 0.0844 };
+  const r = rec({ side: "heroes", combatantName: "Eve", art: "art/eve.webp", eyes });
+  const p = C.vsPayload([r, rec({ combatantName: "Foe" })], { names: false });
+  assert.deepEqual(p.sides.heroes[0].eyes, [0.2, 0.12, 0.6, 0.0844]);
+  assert.equal(p.sides.foes[0].eyes, undefined, "no frame, no field");
+  assert.deepEqual(C.payloadImages("vs", p), ["art/eve.webp"], "names off: only the framed picture (no strips here, no outline guesses)");
+  // a frame of another picture (the art changed since): not used
+  assert.equal(C.eyesOf(rec({ art: "art/eve2.webp", eyes })), null);
+  // a disguise: the card shows the token's texture; the frame (of the real face) never rides along
+  const dis = rec({ side: "heroes", combatantName: "Eve", art: "art/eve.webp", eyes, tokenSrc: "t/mask.webp", protoSrc: "t/eve.webp" });
+  assert.equal(C.eyesOf(dis), null);
+  const q = C.vsPayload([dis, rec({ combatantName: "Foe" })], { names: false });
+  assert.equal(q.sides.heroes[0].eyes, undefined); assert.ok(!JSON.stringify(q).includes("eve.webp"));
+  // a disguise whose texture happens to be the framed picture's path still gets no frame
+  assert.equal(C.eyesOf(rec({ art: "art/eve.webp", eyes: { ...eyes, src: "t/mask.webp" }, tokenSrc: "t/mask.webp", protoSrc: "t/eve.webp" })), null);
+  // sanitize: four finite shares inside the picture, else dropped; no frame without a picture
+  const clean = (e, img = "a.webp") => C.sanitizePayload("vs", { sides: { heroes: [{ name: "A", img, eyes: e }] } }).sides.heroes[0].eyes;
+  assert.deepEqual(clean([0.9, 0.95, 0.5, 0.1]), [0.5, 0.9, 0.5, 0.1], "moved inside");
+  for (const bad of [null, "x", [1, 2, 3], [0, 0, NaN, 0.1], [0, 0, 0.001, 0.1], [0, 0, 2, 0.5], { x: 0 }]) assert.equal(clean(bad), undefined, JSON.stringify(bad));
+  assert.equal(clean([0.2, 0.1, 0.5, 0.1], ""), undefined, "no picture");
 });
 
 test("VS crowd: a roster panel zooms a whole standing figure to head and chest, a bust less, a full frame to cover", () => {

@@ -52,7 +52,7 @@ class IntroConfig extends ApplicationV2 {
     const pick = document.createElement("input"); pick.type = "color"; pick.value = cur.color || shown.color || "#ffd400";
     pick.addEventListener("input", () => { color.value = pick.value; });
     const colorRow = row(t("Color"), color); colorRow.append(pick);
-    div.append(row(t("TitleField"), text("title", cur.title, 60, recordOf(docsOf(this.target).token ?? docsOf(this.target).actor).displayName || "")), row(t("Quote"), quote), colorRow);
+    div.append(row(t("TitleField"), text("title", cur.title, 60, t("TitlePlaceholder"))), row(t("Quote"), quote), colorRow);
     const hint = document.createElement("p"); hint.className = "hint"; hint.textContent = t("Hint"); div.append(hint);
     const foot = document.createElement("footer"); foot.className = "form-footer";
     foot.innerHTML = `<button type="button" data-action="preview"><i class="fa-solid fa-eye" inert></i><span></span></button>

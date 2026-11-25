@@ -47,8 +47,8 @@ function artPicture(base) {
   try {
     const art = artOf(base);
     const look = resolveExpression(art, null);
-    return { img: look.error ? "" : look.img, displayName: art.displayName ?? "", strip: art.vsStrip ?? "", pose: art.introPose ?? "" };
-  } catch { return { img: "", displayName: "", strip: "", pose: "" }; }
+    return { img: look.error ? "" : look.img, displayName: art.displayName ?? "", strip: art.vsStrip ?? "", pose: art.introPose ?? "", eyes: art.vsEyes ?? null };
+  } catch { return { img: "", displayName: "", strip: "", pose: "", eyes: null }; }
 }
 
 /** The combatants of a token in every combat of its scene (or of no scene), the viewed combat's first. */
@@ -88,6 +88,7 @@ export function recordOf(target, sides = null) {
     members: actor?.type === "minions" ? Number(actor.system?.derived?.health?.value) : 1,
     art: art.img,
     strip: art.strip,
+    eyes: art.eyes,
     pose: art.pose,
     tokenSrc: token?.texture?.src ?? (token ? "" : proto?.texture?.src ?? ""),
     protoSrc: proto?.texture?.src ?? "",

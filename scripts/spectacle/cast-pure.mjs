@@ -18,8 +18,10 @@
 //   groupKey: the base actor's id (an unlinked token's base actor, a linked token's actor).
 //   art: the picture of Talking Heads' art flag (its default expression), "" when none.
 //   strip: the art flag's VS eye strip (art.vsStrip: a wide ~4:1 band of the eyes), "" when none.
+//   eyes: the art flag's manual eye frame (art.vsEyes: {src, x, y, w, h}, expr/eyes.mjs), null when none.
 //   pose: the art flag's character intro pose (art.introPose: a cut-out full figure), "" when none.
 import { cleanText, cleanPath } from "../state.mjs";
+import { eyesRectFor } from "../expr/eyes.mjs";
 
 export const DISP = Object.freeze({ SECRET: -2, HOSTILE: -1, NEUTRAL: 0, FRIENDLY: 1 });
 export const SIDES = Object.freeze(["heroes", "foes"]);
@@ -86,6 +88,14 @@ export function pictureOf(r) {
 export function stripOf(r) {
   if (!r || disguised(r)) return "";
   return usablePicture(r.strip);
+}
+
+/** The card's manual eye frame [x, y, w, h] (shares of the card's picture; the no-names VS cuts the band there when the
+ *  card has no strip): only when it was set on the very picture the card shows (a disguise shows the token's texture,
+ *  an art changed since has another default picture: no frame), never for a disguised token. null = none. */
+export function eyesOf(r) {
+  if (!r || disguised(r) || !r.eyes) return null;
+  return eyesRectFor(r.eyes, pictureOf(r));
 }
 
 /** The intro's pose picture (art.introPose): never for a disguised token; "" = the intro shows the card's picture. */
@@ -172,6 +182,8 @@ export function buildCast(records) {
     const n = members(r);
     if (r.type === "minions" && n <= 0) continue; // a group with nobody left
     const card = { name: nameOf(r), img: pictureOf(r), strip: stripOf(r), count: n, color: colorOf(r), tier: tierOf(r) };
+    const eyes = eyesOf(r);
+    if (eyes) card.eyes = eyes;
     const pubKey = `${side}|${card.name}|${card.img}`;
     const key = pass ? `${side}|~masked|${pubKey}` : `${side}|${r.groupKey ?? r.id ?? ""}|${card.name}|${card.img}|${card.tier}`;
     const had = groups.get(key) ?? (pass ? pub.get(pubKey) : null);
@@ -219,10 +231,21 @@ export function vsPayload(records, { names = true } = {}) {
   return sanitizePayload("vs", { layout: "auto", names: names !== false, sides: { heroes: h.cards, foes: f.cards }, more: { heroes: h.more, foes: f.more } });
 }
 
+/** A payload eye frame [x, y, w, h] (shares 0..1 of the card's picture) -> the same, clean, or null. */
+export function cleanEyeRect(v) {
+  if (!Array.isArray(v) || v.length !== 4) return null;
+  const n = v.map((x) => Number(x));
+  if (!n.every(Number.isFinite)) return null;
+  let [x, y, w, h] = n;
+  if (w < 0.01 || h < 0.0025 || w > 1.0001 || h > 1.0001) return null;
+  x = Math.min(1 - Math.min(1, w), Math.max(0, x)); y = Math.min(1 - Math.min(1, h), Math.max(0, y));
+  return [x, y, Math.min(1, w), Math.min(1, h)].map((q) => Math.round(q * 10000) / 10000);
+}
+
 const cleanCard = (c) => {
   if (!isObj(c)) return null;
   const count = Math.round(Number(c.count));
-  return {
+  const out = {
     name: cleanText(c.name, PAYLOAD_LIMITS.name) || "?",
     img: usablePicture(c.img),
     strip: usablePicture(c.strip),
@@ -230,6 +253,10 @@ const cleanCard = (c) => {
     color: color(c.color),
     tier: TIERS.includes(c.tier) ? c.tier : "named"
   };
+  // the manual eye frame: four shares of the card's own picture, only with a picture (a frame is of a picture)
+  const eyes = out.img ? cleanEyeRect(c.eyes) : null;
+  if (eyes) out.eyes = eyes;
+  return out;
 };
 const LAYOUTS = ["auto"];
 const nonNeg = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(99999, n) : 0; };
@@ -237,7 +264,8 @@ const nonNeg = (v) => { const n = Math.round(Number(v)); return Number.isFinite(
 /**
  * The closed list of payload fields (§2.1): everything else is dropped, so no UUID, document id or path of anything
  * off screen can ride along. Every client reads the world setting, so this is what the whole table can see.
- *   vs:    { layout, names, sides: { heroes: [card], foes: [card] }, more: { heroes, foes } },  card = { name, img, strip, count, color, tier }
+ *   vs:    { layout, names, sides: { heroes: [card], foes: [card] }, more: { heroes, foes } },  card = { name, img, strip, count, color, tier, eyes? }
+ *          eyes: the manual eye frame [x, y, w, h] (shares of img), only when set
  *          names: false = the eye-strip layout (no names), anything else (also missing: a payload from before) = figures
  *   intro: { name, img, pose, title, quote, color }   (pose: the art's intro pose, "" = none)
  * Returns null for an unknown kind.
@@ -272,7 +300,8 @@ export function sanitizePayload(kind, raw) {
 
 /** Every image path a payload makes clients load (warm-up, network checks). */
 export function payloadImages(kind, payload) {
-  if (kind === "vs") return [...new Set([...(payload?.sides?.heroes ?? []), ...(payload?.sides?.foes ?? [])].flatMap((c) => [c.img, c.strip]).filter(Boolean))];
+  // the no-names VS (eye strips) draws only strips and the pictures of manual eye frames (no outline guess any more)
+  if (kind === "vs") return [...new Set([...(payload?.sides?.heroes ?? []), ...(payload?.sides?.foes ?? [])].flatMap((c) => (payload?.names === false ? [c.strip, c.eyes ? c.img : ""] : [c.img, c.strip])).filter(Boolean))];
   if (kind === "intro") return [...new Set([payload?.pose, payload?.img].filter(Boolean))];
   return [];
 }

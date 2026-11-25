@@ -5,7 +5,8 @@
 // Composition (one character, lots of room): a slanted comic PANEL band crosses the screen (the scene stays visible
 // above and below it); the character stands in it on the left, cut by its lower edge and breaking out over its upper
 // edge (a full-frame portrait stays inside the band); a yellow RIBBON, steeper than the band, slams across the lower
-// part with the title; the catchphrase is a speech BALLOON over the panel's upper right, its tail at the head.
+// part with the name (the title on a small plate over it); the catchphrase is a speech BALLOON over the panel's upper
+// right, its tail at the head.
 import { safeAccent, lengthShare } from "./vs-layout.mjs";
 
 export const INTRO = Object.freeze({
@@ -180,5 +181,21 @@ export function balloonTail(w, h, tx, ty, reach = 0.62) {
   return `M ${a[0].toFixed(1)} ${a[1].toFixed(1)} Q ${c[0].toFixed(1)} ${c[1].toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)} Q ${((rx + ex) / 2).toFixed(1)} ${((ry + ey) / 2).toFixed(1)} ${b[0].toFixed(1)} ${b[1].toFixed(1)} Z`;
 }
 
-/** Does the title differ from the name (then the name rides on a small plate over the title)? */
+/** Does the title differ from the name (then the title rides on a small plate over the name)? */
 export const nameDiffers = (name, title) => !!name && !!title && name.trim().toLocaleLowerCase() !== title.trim().toLocaleLowerCase();
+
+/** The ribbon's text from an intro payload (the user 2026-11-25: "VILTRUMITE  OMNI-MAN"): the NAME is the big slammed
+ *  text, the title (origin, epithet) the small plate read before it, over its left end; no plate when the title is empty
+ *  or the name itself. The payload's name is already the public one (a masked character's: intro-data introPayload).
+ *  -> { main, kicker } */
+export function introText(p) {
+  const name = (p?.name || "").trim(), title = (p?.title || "").trim();
+  return { main: name || title || "?", kicker: nameDiffers(name, title) ? title : "" };
+}
+
+/** The plate's font size: its base (a share of the name's size, capped by H) shrunk so its natural width (measured at
+ *  base) fits avail, not under floor px. wrap = still too wide at the floor. */
+export function fitKicker(natural, avail, base, floor = 12) {
+  const size = Math.max(Math.min(floor, base), base * Math.min(1, avail / Math.max(1, natural)));
+  return { size, wrap: natural * (size / base) > avail * 1.001 };
+}

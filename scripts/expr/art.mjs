@@ -16,6 +16,8 @@
 //   anchor.thenFailed?: {keys, error, at}: the expressions this batch anchor was to send could not be sent (wave-2 L1)
 //   vsStrip?: path of the VS eye strip (4 : 1 band), vsStripGen?: {raw, crop, model, quality, cost, at, error?, history?}
 //   (how the workshop made it, strip.mjs: the raw picture is kept so the band can be cut again without a new call)
+//   vsEyes?: {src, x, y, w, h}: the GM's manual eye frame on the VS picture `src` (shares 0..1, 4 : 1; eyes.mjs): the
+//   character's band when it has no strip (generated strip > manual frame > the default mystery eyes)
 //   introPose?: path of the character intro's POSE picture (a dramatic full-figure pose cut out on transparency;
 //   dev/vs-screen-plan.md §4: the intro shows it instead of the portrait; none = the portrait / cutout)
 //   introPoseGen?: {raw, keyColor, model, quality, cost, at, error?, history?} (how the workshop made it, pose.mjs: the raw
@@ -31,6 +33,7 @@
 import { cleanPath, cleanText } from "../state.mjs";
 import { LIMITS } from "../constants.mjs";
 import { cleanCrop } from "./strip.mjs";
+import { cleanEyes } from "./eyes.mjs";
 import { POSE_HISTORY } from "./pose.mjs";
 
 export const ART_VERSION = 2;
@@ -233,6 +236,9 @@ export function normalizeArt(raw) {
   // how the workshop made it (strip.mjs): the raw picture (re-crop without a new call), the band centre, the last error
   const sg = cleanStripGen(raw.vsStripGen);
   if (sg) art.vsStripGen = sg;
+  // the GM's manual eye frame on the VS picture (eyes.mjs)
+  const eyes = cleanEyes(raw.vsEyes);
+  if (eyes) art.vsEyes = eyes;
   // the character intro's pose (a cut-out picture; without it the intro shows the portrait / cutout)
   const pose = cleanPath(raw.introPose);
   if (pose) art.introPose = pose;
@@ -507,6 +513,16 @@ export function setStripError(art, error) {
   if (error) g.error = { code: error.code === "moderation" ? "moderation" : "failed", text: String(error.text ?? ""), at: error.at ?? 0 };
   else delete g.error;
   a.vsStripGen = g;
+  return normalizeArt(a);
+}
+
+/** The manual eye frame set ({src, x, y, w, h}) or cleared (null). null when a frame to set is not valid. */
+export function setEyes(art, frame) {
+  const a = clone(normalizeArt(art));
+  if (frame == null) { delete a.vsEyes; return normalizeArt(a); }
+  const e = cleanEyes(frame);
+  if (!e) return null;
+  a.vsEyes = e;
   return normalizeArt(a);
 }
 

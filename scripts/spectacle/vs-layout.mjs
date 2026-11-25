@@ -5,7 +5,7 @@
 // up to FRONT figures standing at the bottom edge (cropped by it, the lead the biggest and nearest the gutter) and up to
 // BACK smaller figures behind them; every card past that goes into the side's "+N" (counting each card's ×N), so the
 // headcount on screen plus "+N" is always the side's whole headcount.
-import { headcount } from "./cast-pure.mjs";
+import { headcount, cleanEyeRect } from "./cast-pure.mjs";
 import { LENGTH } from "./show-state.mjs";
 
 export const VS_ROWS = Object.freeze({ front: 3, back: 5 });
@@ -237,8 +237,8 @@ export function settleBoxes(boxes, W, H, pad = 4) {
 }
 
 /* ---------------- the no-names VS: eye strips ---------------- */
-// Pictures only (world setting vsNames off): every character is a wide band of its eyes (art.vsStrip, else a band cut
-// round the face from its picture). A small fight (at most two a side) stacks full-width bands, heroes above and foes
+// Pictures only (world setting vsNames off): every character is a wide band of its eyes (art.vsStrip, else the GM's
+// manual eye frame on its picture, else the default mystery eyes: bandSource). A small fight (at most two a side) stacks full-width bands, heroes above and foes
 // below the clash line; a bigger one puts two columns of bands either side of the torn gutter.
 // Eyes only, at every count and window (user 2026-11-25: "paski oczu", never the whole head, 1v1 above all): no band is
 // ever taller than its width / STRIP_EYES.ratio (the strip's own 4 : 1, expr/strip.mjs STRIP_RATIO), so a strip is never
@@ -276,23 +276,19 @@ export function stripBands(nH, nF, mode, W, H) {
     for (let i = 0; i < nF; i++) { out.push({ side: "foes", i, x: 0, y, w: W, h: bh, inner: null }); y += bh + gap; }
     return out;
   }
+  // cols: heroes left of the gutter, foes right. ONE band height for the whole screen (user 2026-11-25 "dalej są różne
+  // wysokości chyba tych oczu": every band reads as one set, the eye line in the middle of each, the eyes at one scale),
+  // so no taller lead band: the height is the least either side allows (its column's height, colW / STRIP_EYES.ratio).
+  // A crowd (STRIP_CROWD.from bands on a side) parts its bands a little more, on both sides alike.
+  const g = Math.max(nH, nF) >= STRIP_CROWD.from ? gap * STRIP_CROWD.gap : gap;
+  const colOf = (side) => (side === "heroes" ? tearX(W, H, H / 2) - gap * 1.6 : W - tearX(W, H, H / 2) - gap * 1.6);
+  let bh = Infinity;
+  for (const [side, n] of [["heroes", nH], ["foes", nF]]) if (n) bh = Math.min(bh, (H - g * (n + 1)) / n, colOf(side) / STRIP_EYES.ratio);
   for (const [side, n] of [["heroes", nH], ["foes", nF]]) {
     if (!n) continue;
-    const colW = side === "heroes" ? tearX(W, H, H / 2) - gap * 1.6 : W - tearX(W, H, H / 2) - gap * 1.6;
-    // crowd tier (STRIP_CROWD.from bands or more): the lead's band is taller and the bands part a little more, so a
-    // full column reads as a lead and a line-up instead of a stack of equal slats; up to three it is as approved.
-    // Eyes only: the tallest band (the lead's) is at most colW / STRIP_EYES.ratio, the others keep their share of it
-    const crowd = n >= STRIP_CROWD.from;
-    const g = crowd ? gap * STRIP_CROWD.gap : gap;
-    const wt = (i) => (crowd && i === 0 ? STRIP_CROWD.lead : 1);
-    const sum = n - 1 + wt(0);
-    const unit = Math.min((H - g * (n + 1)) / sum, colW / STRIP_EYES.ratio / wt(0));
-    const hOf = (i) => unit * wt(i);
-    let total = g * (n - 1);
-    for (let i = 0; i < n; i++) total += hOf(i);
-    let y = (H - total) / 2;
+    const colW = colOf(side);
+    let y = (H - (bh * n + g * (n - 1))) / 2;
     for (let i = 0; i < n; i++) {
-      const bh = hOf(i);
       const top = tearX(W, H, y), bot = tearX(W, H, y + bh);
       const x = side === "heroes" ? 0 : W - colW;
       out.push({ side, i, x, y, w: colW, h: bh, inner: side === "heroes" ? { top: top - gap * 1.6, bottom: bot - gap * 1.6 } : { top: top + gap * 1.6, bottom: bot + gap * 1.6 } });
@@ -301,8 +297,75 @@ export function stripBands(nH, nF, mode, W, H) {
   }
   return out;
 }
-/** Eye strips, crowd tier: the lead band's height in other bands, the gap's growth. */
-export const STRIP_CROWD = Object.freeze({ from: 4, lead: 1.55, gap: 1.6 });
+/** Eye strips, crowd tier: from how many bands on a side the gaps grow, and by how much (no taller lead band since
+ *  2026-11-25: every band on a screen is one height). */
+export const STRIP_CROWD = Object.freeze({ from: 4, gap: 1.6 });
+
+/* ---------------- what fills a band: generated strip > manual eye frame > the default "mystery eyes" ---------------- */
+// User 2026-11-25: one consistent set. The eye line is the middle of every band and the eyes sit where a generated strip
+// has them (EYE_GUIDE, measured on the module's strips: eyes about 0.35 and 0.65 across, each about a sixth of the width).
+// The manual frame (art.vsEyes, set in the workshop on the card's picture) is drawn the same way as a strip: its width
+// fills the band's width, cut round its middle. A character with neither gets the procedural default (no guess from the
+// outline any more: faceBand only seeds the workshop frame's first suggestion).
+/** Where a generated strip has its eyes (shares of a 4 : 1 strip): the eye line y, each eye's centre x and width. */
+export const EYE_GUIDE = Object.freeze({ y: 0.5, left: 0.35, right: 0.65, w: 0.17, h: 0.26 });
+/** A strip picture is a band (a generated / cut strip) from this width : height; under it (a portrait set by hand as
+ *  the strip) it is not used. */
+export const STRIP_BAND_MIN = 2.5;
+
+/**
+ * What fills a band, in order: the generated strip (a band-shaped picture), the manual eye frame cut from the card's
+ * picture, else the default. strip / pic = the loaded pictures' sizes ({ w, h } | null), eyes = the card's frame.
+ * Returns { from: "strip" | "frame" | "default" }.
+ */
+export function bandSource({ strip = null, pic = null, eyes = null } = {}) {
+  if (strip && strip.w > 0 && strip.h > 0 && strip.w / strip.h >= STRIP_BAND_MIN) return { from: "strip" };
+  if (pic && pic.w > 0 && pic.h > 0 && cleanEyeRect(eyes)) return { from: "frame" };
+  return { from: "default" };
+}
+
+/**
+ * The source rectangle (px) that fills a band of width : height `ratio` (>= STRIP_EYES.ratio): `box` (px { x, y, w, h }:
+ * a whole strip, or a frame on its picture) keeps its width and middle, its height is cut to the band's ratio; a box
+ * too short for that keeps its height and is narrowed round its middle (never taller than the box: eyes only). Clamped
+ * inside the picture (imgW x imgH).
+ */
+export function bandCut(box, ratio, imgW = Infinity, imgH = Infinity) {
+  ratio = Math.max(STRIP_EYES.ratio, Number(ratio) || 0);
+  let sw = box.w, sh = sw / ratio;
+  if (sh > box.h) { sh = box.h; sw = sh * ratio; }
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  let sx = cx - sw / 2, sy = cy - sh / 2;
+  if (Number.isFinite(imgW)) sx = Math.max(0, Math.min(imgW - sw, sx));
+  if (Number.isFinite(imgH)) sy = Math.max(0, Math.min(imgH - sh, sy));
+  return { sx, sy, sw, sh };
+}
+
+/**
+ * The default "mystery eyes" of a band without a strip or frame (user 2026-11-25: "generyczne zacienione oczy bez źrenic
+ * i tęczówek, białe. czarna twarz"): a face in black shadow, two plain white eyes (no iris, no pupil) on EYE_GUIDE's
+ * line and scale, a rim light in the side's colour. A little variation from `seed` so a crowd is not clones; the seed is
+ * the band's place in the show (side and index), never anything of the character (a masked one leaks nothing).
+ * Pure numbers, all shares of a 4 : 1 strip: { shape, tilt (rad, inner corners down), w, h, sep, dy, squint, rim, brow }.
+ */
+export const MYSTERY_SHAPES = Object.freeze(["almond", "slit", "lens", "hawk"]);
+export function mysteryEyes(seed = "") {
+  const r = rng(`eyes:${seed}`);
+  const shape = MYSTERY_SHAPES[Math.floor(r() * MYSTERY_SHAPES.length) % MYSTERY_SHAPES.length];
+  const base = { almond: 0.5, slit: 0.3, lens: 0.66, hawk: 0.42 }[shape];
+  const w = EYE_GUIDE.w * (0.9 + 0.2 * r());
+  return {
+    shape,
+    tilt: (0.13 + 0.17 * r()),
+    w,
+    h: EYE_GUIDE.h * base * (0.92 + 0.16 * r()),
+    sep: (EYE_GUIDE.right - EYE_GUIDE.left) * (0.94 + 0.12 * r()),
+    dy: (r() - 0.5) * 0.03,
+    squint: r() < 0.3 ? 0.78 + 0.12 * r() : 1,
+    rim: r() < 0.5 ? -1 : 1,
+    brow: 0.55 + 0.35 * r()
+  };
+}
 
 /**
  * Where to cut a band round the face from a picture without a strip, from its alpha profile (pure: the look measures
@@ -313,8 +376,8 @@ export const STRIP_CROWD = Object.freeze({ from: 4, lead: 1.55, gap: 1.6 });
  * the eyes 0.15 down (never past 0.27 of its width; measured on the module's 941x1672 busts), a head 0.44 of its width;
  * a full frame (no alpha): about a fifth down. Eyes only: the band is STRIP_EYES.band heads high, whatever the ratio; a
  * wider ratio only widens it, and the ratio is never under STRIP_EYES.ratio (a taller cut would reach forehead and chin).
- * A guess from the outline: a crest, hair, a raised fist or a non-human shape can put it off the eyes (the generated
- * strip, art.vsStrip, is the sure way).
+ * A guess from the outline: a crest, hair, a raised fist or a non-human shape can put it off the eyes, so since
+ * 2026-11-25 it is never drawn on the VS; it only seeds the workshop's manual eye frame (expr/eyes.mjs suggestFrame).
  */
 export function faceBand(p, ratio = STRIP_EYES.ratio) {
   ratio = Math.max(STRIP_EYES.ratio, Number(ratio) || 0);

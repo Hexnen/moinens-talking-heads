@@ -91,15 +91,15 @@ const card = (name, extra = {}) => ({ name, img: "a.webp", strip: "", count: 1, 
 const vsPay = (nH, nF, names = true) => ({ layout: "auto", names, sides: { heroes: Array.from({ length: nH }, (_, i) => card(`H${i}`)), foes: Array.from({ length: nF }, (_, i) => card(`F${i}`)) }, more: { heroes: 0, foes: 0 } });
 const introPay = (pose) => ({ name: "Omni-Man", img: "a.webp", pose: pose ? "pose.png" : "", title: "Viltrumite", quote: "Think, Mark! Think!", color: "#aa0000" });
 
-function mount(kind, payload, tableMs, { offsetMs = 0, reduced = false } = {}) {
+function mount(kind, payload, tableMs, { offsetMs = 0, reduced = false, picture = null } = {}) {
   anims = []; plays = [];
   const root = new El("div"); root.dataset.show = "show1"; body.append(root);
   const look = kind === "vs" ? VS.comicVs : IN.comicIntro;
   const tl = T.normalizeTimeline(look.timeline(payload, { tableMs, reduced }), tableMs, reduced);
-  const h = look.mount({ root, kind, payload, timeline: tl, reduced, offsetMs, startPage: 1000, picture: (u) => (u ? { ...pic } : null), letters, isGM: true });
+  const h = look.mount({ root, kind, payload, timeline: tl, reduced, offsetMs, startPage: 1000, picture: picture ?? ((u) => (u ? { ...pic } : null)), letters, isGM: true });
   // read what the stage drew before destroy() drops it
   const eyes = root.querySelectorAll(".mth-vs-eyes").map((c) => ({ w: c.width, h: c.height }));
-  const bands = root.querySelectorAll(".mth-vs-band").map((x) => ({ heroes: x.className.includes("heroes"), left: parseFloat(x.style.left), width: parseFloat(x.style.width) }));
+  const bands = root.querySelectorAll(".mth-vs-band").map((x) => ({ heroes: x.className.includes("heroes"), left: parseFloat(x.style.left), width: parseFloat(x.style.width), top: parseFloat(x.style.top), height: parseFloat(x.style.height), from: x.dataset.from }));
   h.destroy?.();
   root.remove();
   return { tl, anims: anims.slice(), plays: plays.slice(), root, eyes, bands };
@@ -230,6 +230,44 @@ await test("eye strips stay eyes only with the longer show: every band canvas at
   }
 });
 
+await test("eye strips, one set: strip > manual frame > default per card, one band height, the same on a late joiner and in the static version", () => {
+  const strip = { bitmap: { width: 1536, height: 384 }, w: 1536, h: 384 };
+  const picture = (u) => (!u ? null : u.startsWith("strip/") ? { ...strip } : { ...pic });
+  const mk = (n, kind) => card(`${kind}${n}`, kind === "strip" ? { strip: `strip/${n}.webp` } : kind === "frame" ? { eyes: [0.2, 0.1, 0.6, 0.06] } : {});
+  const kinds = ["strip", "frame", "default", "strip", "default"];
+  const pay = { layout: "auto", names: false, sides: { heroes: kinds.map((k, i) => mk(i, k)), foes: [...kinds].reverse().map((k, i) => mk(i + 10, k)) }, more: { heroes: 0, foes: 0 } };
+  const runs = [mount("vs", pay, 6000, { picture }), mount("vs", pay, 6000, { offsetMs: 2500, picture }), mount("vs", pay, 6000, { reduced: true, picture })];
+  for (const r of runs) {
+    assert.deepEqual(r.bands.filter((b) => b.heroes).map((b) => b.from), kinds);
+    assert.deepEqual(r.bands.filter((b) => !b.heroes).map((b) => b.from), [...kinds].reverse());
+    const hs = r.bands.map((b) => b.height);
+    assert.ok(Math.max(...hs) - Math.min(...hs) < 1e-6, `one height: ${hs.join()}`);
+  }
+  // a frame whose picture did not load, a strip that is a portrait: no guess from the outline, the default
+  const r2 = mount("vs", { ...pay, sides: { heroes: [card("A", { eyes: [0.2, 0.1, 0.6, 0.06], img: "" }), card("B", { strip: "p/portrait.webp" })], foes: [card("C")] } }, 6000, { picture });
+  assert.deepEqual(r2.bands.map((b) => b.from), ["default", "default", "default"]);
+});
+
+await test("eye strips: a strip / frame picture still loading on this seat shows the default, then takes its place when it arrives", async () => {
+  let ready = false;
+  const strip = { bitmap: { width: 1536, height: 384 }, w: 1536, h: 384 };
+  const picture = (u) => (!ready || !u ? null : u.startsWith("strip/") ? { ...strip } : { ...pic });
+  const pay = { layout: "auto", names: false, sides: { heroes: [card("A", { strip: "strip/a.webp" }), card("B")], foes: [card("C", { eyes: [0.2, 0.1, 0.6, 0.06] })] }, more: { heroes: 0, foes: 0 } };
+  for (const reduced of [false, true]) {
+    anims = [];
+    const root = new El("div"); root.dataset.show = "late"; body.append(root);
+    const tl = T.normalizeTimeline(VS.comicVs.timeline(pay, { tableMs: 6000, reduced }), 6000, reduced);
+    ready = false;
+    const h = VS.comicVs.mount({ root, kind: "vs", payload: pay, timeline: tl, reduced, offsetMs: 0, startPage: 1000, picture, letters, isGM: false });
+    const froms = () => root.querySelectorAll(".mth-vs-band").map((x) => x.dataset.from);
+    assert.deepEqual(froms(), ["default", "default", "default"], "nothing warm yet");
+    ready = true;
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(froms(), ["strip", "default", "frame"], `reduced ${reduced}: swapped in (B has neither: stays the default)`);
+    h.destroy?.(); root.remove();
+  }
+});
+
 await test("intro mount: more motion when longer, word-by-word quote, rumble words only with the pose, static none, no hidden animations", () => {
   for (const pose of [false, true]) {
     const short = mount("intro", introPay(pose), 2500), def = mount("intro", introPay(pose), 4500), long = mount("intro", introPay(pose), 8000);
@@ -255,6 +293,38 @@ await test("intro mount: more motion when longer, word-by-word quote, rumble wor
     const late = mount("intro", introPay(pose), 4500, { offsetMs: 2000 });
     def.anims.forEach((x, i) => assert.equal(late.anims[i].delay, x.delay - 2000));
   }
+});
+
+await test("intro ribbon text (the user 2026-11-25): the NAME big on the yellow, the title small on the black plate before it", () => {
+  const text = (r) => ({ main: r.root.querySelector(".mth-in-title")?.textContent, kick: r.root.querySelector(".mth-in-kicker")?.textContent ?? null, r });
+  for (const pose of [false, true]) for (const reduced of [false, true]) {
+    const { main, kick, r } = text(mount("intro", introPay(pose), 4500, { reduced }));
+    assert.equal(main, "Omni-Man"); assert.equal(kick, "Viltrumite", `pose ${pose} reduced ${reduced}`);
+    const k = r.root.querySelector(".mth-in-kicker"), tb = r.root.querySelector(".mth-in-tbox");
+    assert.ok(parseFloat(k.style.top) < 0, "the plate sits over the ribbon");
+    assert.ok(parseFloat(k.style.left) <= parseFloat(tb.style.left), "the plate starts at or left of the name: read first");
+    assert.ok(parseFloat(k.style.fontSize) < parseFloat(r.root.querySelector(".mth-in-title").style.fontSize), "the plate is the small line");
+  }
+  // the name re-stamps on the beats of a long intro, the plate right after it
+  const lr = mount("intro", introPay(true), 8000);
+  const stamps = (cls) => lr.anims.filter((a) => a.node.className === cls && a.fill === "none").map((a) => a.delay);
+  assert.ok(stamps("mth-in-title").length >= 1, "re-stamps at 8 s");
+  assert.equal(stamps("mth-in-kicker").length, stamps("mth-in-title").length);
+  stamps("mth-in-title").forEach((d, i) => assert.ok(stamps("mth-in-kicker")[i] > d, "the plate after the name"));
+  // no distinct title (the default, or a masked character: introPayload puts the public name in both): the name alone
+  for (const title of ["", "Omni-Man", "OMNI-MAN"]) {
+    const { main, kick } = text(mount("intro", { ...introPay(false), title }, 4500));
+    assert.equal(main, "Omni-Man"); assert.equal(kick, null, `title "${title}"`);
+  }
+  const masked = text(mount("intro", { ...introPay(false), name: "Mysterious Stranger", title: "Mysterious Stranger" }, 4500));
+  assert.equal(masked.main, "Mysterious Stranger"); assert.equal(masked.kick, null);
+  // a long name still fits: shrunk to the stretch, never under the floor (two lines past it); a long title shrinks onto it too
+  const W = 1600, H = 900, avail = ((IL.INTRO.text.to - IL.INTRO.text.from) * W) / Math.cos(Math.atan(IL.slopeOf(IL.INTRO.ribbon.deg, IL.INTRO.ribbon.rise, W, H)));
+  const long = mount("intro", { ...introPay(false), name: "Allen the Alien, Champion of the Coalition of Planets", title: "Unopan Champion of the Coalition of Planets, Last of" }, 4500);
+  const t = long.root.querySelector(".mth-in-title"), k = long.root.querySelector(".mth-in-kicker");
+  assert.ok(parseFloat(t.style.fontSize) >= IL.INTRO.title.floor * H - 0.01, "the name never under the floor");
+  assert.ok(parseFloat(long.root.querySelector(".mth-in-tbox").style.width) <= avail + 0.5, "the name within its stretch");
+  assert.ok(parseFloat(k.style.fontSize) >= 12 - 0.01 && (k.style.whiteSpace === "normal" || k.offsetWidth <= avail + 0.5), "the plate within the stretch");
 });
 
 console.log(process.exitCode ? "FAILED" : `OK ${passed} tests`);

@@ -213,3 +213,26 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-pose-hist .hint { flex: 0 0 100%; }
 .mth-workshop button.mth-ws-pose-old { width: 64px; height: auto; padding: 0; border: 1px solid var(--color-border, #0006); }
 .mth-workshop button.mth-ws-pose-old:hover:not(:disabled) { outline: 2px solid var(--color-warm-2, #ee9b3a); }
+
+/* VS manual eye frame (workshop, expr/eyes.mjs): the VS picture, a 4 : 1 frame dragged over the eyes with the strip's
+   eye marks, and the band it gives */
+.mth-workshop .mth-ws-eyes-box { margin-top: 10px; padding-top: 8px; border-top: 1px solid #fff2; }
+.mth-workshop .mth-ws-eyes-title { margin: 0 0 4px; font-size: 1em; border: none; }
+.mth-workshop .mth-ws-eyes { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.mth-workshop .mth-ws-eyes-view { flex: 0 0 auto; max-width: min(100%, 380px); max-height: 380px; overflow: auto; border-radius: 4px;
+  background: repeating-conic-gradient(#0003 0% 25%, #fff1 0% 50%) 0 0 / 16px 16px; }
+.mth-workshop .mth-ws-eyes-pic { position: relative; width: max-content; line-height: 0; cursor: crosshair; touch-action: none; user-select: none; overflow: hidden; }
+.mth-workshop .mth-ws-eyes-pic img { display: block; max-width: none; max-height: none; border: none; pointer-events: none; }
+.mth-workshop .mth-ws-eyes-frame { position: absolute; box-sizing: border-box; border: 2px solid #ffe72a; box-shadow: 0 0 0 9999px #000a; cursor: move; pointer-events: none; }
+.mth-workshop .mth-ws-eyes-pic.is-drawing .mth-ws-eyes-frame { border-style: dashed; }
+.mth-workshop .mth-ws-eyes-line { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed #ffe72acc; }
+.mth-workshop .mth-ws-eyes-mark { position: absolute; box-sizing: border-box; border: 2px solid #4ff4ff; border-radius: 50%; transform: translateY(0); box-shadow: 0 0 0 1px #000a; }
+.mth-workshop .mth-ws-eyes-side { flex: 1 1 220px; display: flex; flex-direction: column; gap: 6px; min-width: 200px; }
+.mth-workshop .mth-ws-eyes-prev { width: 100%; max-width: 420px; aspect-ratio: 4 / 1; height: auto; border-radius: 4px; background: #0b1a3a; }
+.mth-workshop .mth-ws-eyes-state { margin: 0; }
+.mth-workshop .mth-ws-eyes-frame b { position: absolute; width: 9px; height: 9px; background: #ffe72a; border: 1px solid #000; box-sizing: border-box; }
+.mth-workshop .mth-ws-eyes-frame b.is-tl { left: -5px; top: -5px; } .mth-workshop .mth-ws-eyes-frame b.is-tr { right: -5px; top: -5px; }
+.mth-workshop .mth-ws-eyes-frame b.is-bl { left: -5px; bottom: -5px; } .mth-workshop .mth-ws-eyes-frame b.is-br { right: -5px; bottom: -5px; }
+.mth-workshop .mth-ws-eyes-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.mth-workshop .mth-ws-eyes-btns button { flex: 0 0 auto; width: auto; padding: 0 10px; white-space: nowrap; }
+.mth-workshop .mth-ws-eyes-btns button.is-on { border-color: #ffe72a; box-shadow: 0 0 4px #ffe72a88 inset; }

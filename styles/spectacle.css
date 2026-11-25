@@ -39,6 +39,7 @@
 .mth-sp-intro { display: flex; align-items: center; gap: 24px; padding: 16px 24px; border-left: 8px solid var(--mth-sp-accent, #ffd400); background: rgb(255 255 255 / .06); max-width: 80vw; }
 .mth-sp-intro .mth-sp-pic { max-width: 320px; max-height: 320px; }
 .mth-sp-intro .mth-sp-sil { width: 240px; height: 320px; }
+.mth-sp-kicker { display: inline-block; font-size: 18px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; padding: 2px 8px; color: #ffd400; background: #000; }
 .mth-sp-title { font-size: 48px; font-weight: 900; }
 .mth-sp-quote { font-size: 22px; font-style: italic; margin-top: 8px; max-width: 40vw; overflow-wrap: anywhere; }
 

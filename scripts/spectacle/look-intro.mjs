@@ -1,8 +1,9 @@
 // CHARACTER INTRO LOOK "cut-in" (dev/vs-screen-plan.md §4.1; the VS look's sibling, look-vs.mjs): a slanted comic
 // panel band crosses the screen with the scene still visible above and below it; the character cuts in from the left
 // and stands in it, cut by its lower edge and breaking out over its upper edge (a full-frame portrait stays inside the
-// band, soft toward the rays); a yellow ribbon with the title slams across at the clash (the "title hit", with a
-// non-scene LETR impact frame); the catchphrase follows as a speech balloon, its tail at the head. The picture is the
+// band, soft toward the rays); a yellow ribbon with the NAME slams across at the clash (the "title hit", with a
+// non-scene LETR impact frame), the title (origin, epithet: "VILTRUMITE") on a small plate over its left end, read
+// first (the user 2026-11-25, intro-layout introText); the catchphrase follows as a speech balloon, its tail at the head. The picture is the
 // character's intro POSE (art.introPose, a cut-out) when there is one, else the portrait / cutout, else a silhouette.
 // Same language as the VS: flat panel colour with sunburst rays and halftone dots, thick baked ink outline + an accent
 // duplicate on cut-outs, paper-and-ink panel edges, Titles lettering, ink and Invincible yellow.
@@ -10,12 +11,12 @@
 // Motion, one kind per layer, all WAAPI on the shared timeline (delay = beat - offsetMs, so a late joiner lands on the
 // right frame): dim = opacity; band, figure layer and front edge = one horizontal travel (in from the left, out to the
 // right); figure = its own cut-in inside the band (lands just before the clash) and a slow push through the hold;
-// panel rays = a slow zoom; ribbon = a slam along its own axis at the clash and out the other way; title / name plate
+// panel rays = a slow zoom; ribbon = a slam along its own axis at the clash and out the other way; name / title plate
 // = a stamp (scale); balloon = a pop from its tail; stage = the clash shake. Reduced motion / "static": the finished
 // composition cuts in at 0 and out at the end, no impact frame.
 // The hold is alive at every length (the user 2026-11-25: the intro may be longer, so a longer show must not be a longer
 // still; intro-layout introExtras): cam = a slow push toward the head with a kick at each beat; the catchphrase is
-// lettered word by word; beats = the title re-stamps with a small shake; with the JoJo pose (art.introPose) rumble words
+// lettered word by word; beats = the name re-stamps with a small shake; with the JoJo pose (art.introPose) rumble words
 // (LETR "rumble", English on every seat) rise one by one beside the figure, the pose's menace; the exit winds up (the band
 // pulls back, the ribbon leans in) before everything leaves.
 //
@@ -26,7 +27,7 @@ import { bakeBudget, bakeOwners, bakeIdle } from "./bake-budget.mjs";
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
-import { INTRO, bandGeom, ribbonGeom, introBeats, introExtras, INTRO_HOLD, introPalette, fitTitle, fitQuote, placeBalloon, balloonBody, balloonTail, nameDiffers } from "./intro-layout.mjs";
+import { INTRO, bandGeom, ribbonGeom, introBeats, introExtras, INTRO_HOLD, introPalette, fitTitle, fitKicker, fitQuote, placeBalloon, balloonBody, balloonTail, introText } from "./intro-layout.mjs";
 import { lengthShare } from "./vs-layout.mjs";
 
 const INK = "#0b0d16", PAPER = "#fffdf3";
@@ -284,7 +285,9 @@ function titleHit(ctx, fx, box, seed, W, H) {
   } catch (e) { console.warn(`${MODULE_ID} | intro impact`, e); return null; }
 }
 
-/** The ribbon's title part, laid out on its elements (mount, and prepare on a hidden copy). -> { titleBox, rh, kh } */
+/** The ribbon's text, laid out on its elements (mount, and prepare on a hidden copy): titleEl = the name (the big text,
+ *  fitTitle down to its floor, then two lines), kick = the title plate over its left end (read before the name), shrunk
+ *  to the same stretch. -> { titleBox (the name's rest box), kickBox (the plate's, null without one), rh, kh } */
 function layTitle(els, W, H, g, rib, span, bw) {
   const { ribbon, dupEl, tbox, titleEl, kick } = els;
   const base = INTRO.title.size * H, floor = INTRO.title.floor * H;
@@ -301,23 +304,33 @@ function layTitle(els, W, H, g, rib, span, bw) {
   ribbon.style.setProperty("--in-bw", px(bw));
   Object.assign(dupEl.style, { top: px(rh * 0.2), height: px(rh) });
   Object.assign(tbox.style, { left: px(left), top: px((rh - th) / 2 - bw), width: px(tw), height: px(th) });
-  let kh = 0;
-  if (kick) {
-    kick.style.fontSize = px(Math.max(14, Math.min(fit.size * 0.3, H * 0.03)));
-    kh = kick.offsetHeight;
-    Object.assign(kick.style, { left: px(left - kick.offsetHeight * 0.2), top: px(-kh + bw * 0.5) });
-  }
-  // the title's rest box on screen (for the impact frame): the rotated text box's bounds
+  // the rest boxes on screen (local box: x from the ribbon's left end, y from its middle line): the rotated bounds
   const a = (rib.deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
-  const lx0 = left - span / 2, ly0 = -th / 2;
-  const pts = [[lx0, ly0], [lx0 + tw, ly0], [lx0, ly0 + th], [lx0 + tw, ly0 + th]].map(([x, y]) => [rib.cx + x * ca - y * sa, rib.cy + x * sa + y * ca]);
-  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
-  return { titleBox: { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }, rh, kh };
+  const onScreen = (lx0, ly0, w, h) => {
+    const pts = [[lx0, ly0], [lx0 + w, ly0], [lx0, ly0 + h], [lx0 + w, ly0 + h]].map(([x, y]) => [rib.cx + (x - span / 2) * ca - y * sa, rib.cy + (x - span / 2) * sa + y * ca]);
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  };
+  let kh = 0, kickBox = null;
+  if (kick) {
+    // the plate: a share of the name's size, shrunk (then wrapped upward) to the name's stretch, so a long title stays on screen
+    const kBase = Math.max(14, Math.min(fit.size * 0.3, H * 0.03));
+    kick.style.whiteSpace = "nowrap"; kick.style.maxWidth = "none"; kick.style.fontSize = px(kBase);
+    const kf = fitKicker(kick.offsetWidth, avail, kBase, 12);
+    kick.style.fontSize = px(kf.size);
+    if (kf.wrap) { kick.style.whiteSpace = "normal"; kick.style.maxWidth = px(avail); }
+    kh = kick.offsetHeight;
+    const kl = left - kh * 0.2, kt = -kh + bw * 0.5;
+    Object.assign(kick.style, { left: px(kl), top: px(kt) });
+    kickBox = onScreen(kl, kt - rh / 2, Math.min(avail, kick.offsetWidth), kh);
+  }
+  // the name's rest box on screen (for the impact frame)
+  return { titleBox: onScreen(left, -th / 2, tw, th), kickBox, rh, kh };
 }
 /** The ribbon's elements (the same classes as the mount's, so the same styles measure the same). */
-function ribbonEls(title, kicker) {
+function ribbonEls(main, kicker) {
   const ribbon = el("div", "mth-in-ribbon"), slide = el("div", "mth-in-slide"), dupEl = el("div", "mth-in-dup"), face = el("div", "mth-in-face");
-  const tbox = el("div", "mth-in-tbox"), titleEl = el("div", "mth-in-title", title);
+  const tbox = el("div", "mth-in-tbox"), titleEl = el("div", "mth-in-title", main);
   tbox.append(titleEl); face.append(tbox);
   let kick = null;
   if (kicker) { kick = el("div", "mth-in-kicker", kicker); face.append(kick); }
@@ -326,12 +339,13 @@ function ribbonEls(title, kicker) {
 }
 const ribbonSpan = (W, rib) => (2 * Math.max(rib.cx, W - rib.cx) + 0.3 * W) / rib.cos;
 const ribbonBw = (H) => Math.max(3, H * 0.0055);
-/** prepare(): the title's rest box, laid out on a hidden copy of the ribbon (one style + layout in an idle slot). */
-function titleBoxAhead(W, H, g, title, kicker) {
+/** prepare(): the name's rest box, laid out on a hidden copy of the ribbon (one style + layout in an idle slot); the
+ *  same text as the mount's (introText), else the early impact's key misses. */
+function titleBoxAhead(W, H, g, main, kicker) {
   const host = el("div", "mth-spectacle mth-in");
   Object.assign(host.style, { visibility: "hidden", pointerEvents: "none" });
   host.setAttribute("aria-hidden", "true");
-  const rib = ribbonGeom(W, H), els = ribbonEls(title, kicker);
+  const rib = ribbonGeom(W, H), els = ribbonEls(main, kicker);
   host.append(els.ribbon);
   document.body.append(host);
   try { return layTitle(els, W, H, g, rib, ribbonSpan(W, rib), ribbonBw(H)).titleBox; }
@@ -397,8 +411,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
   const { root, payload: p, timeline: tl, reduced, offsetMs } = ctx;
   const C = tl.clashMs, X = tl.exitMs, E = tl.endMs;
   const pal = introPalette(p.color);
-  const title = p.title || p.name || "?";
-  const kicker = nameDiffers(p.name, title) ? p.name : "";
+  const { main, kicker } = introText(p);                                     // the name big, the title on the plate
   root.classList.add("mth-in");
   for (const [k, v] of Object.entries({ base: pal.base, ray: pal.ray, dot: pal.dot, dark: pal.dark, accent: pal.accent })) root.style.setProperty(`--in-${k}`, v);
   if (probeOn()) root.append(el("div", "mth-intro-probe"));
@@ -447,7 +460,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
 
   // ribbon: yellow strip with the accent duplicate under it, steeper than the band, off both window sides
   const span = ribbonSpan(W, rib);
-  const els = ribbonEls(title, kicker), { ribbon, slide, titleEl, kick } = els;
+  const els = ribbonEls(main, kicker), { ribbon, slide, titleEl, kick } = els;
   stage.append(ribbon);
 
   // speech balloon (the catchphrase), only with a quote
@@ -466,10 +479,10 @@ function mountIntro(ctx, W, H, dpr, seed) {
   const lay = {};
   function layoutText() {
     const t = layTitle(els, W, H, g, rib, span, bw), kh = t.kh;
-    lay.titleBox = t.titleBox;
+    lay.titleBox = t.titleBox; lay.kickBox = t.kickBox;
     lay.rh = t.rh;
     if (!quoteEl) return;
-    // balloon: right of the head, above the ribbon (and its name plate)
+    // balloon: right of the head, above the ribbon (and its title plate)
     const gap = 0.025 * H + kh * 0.9;
     const ribTop = (x) => rib.y(x) - t.rh / 2 / rib.cos - gap;
     const room = { left: Math.max(g.head.x + 0.04 * W, 0.4 * W), right: 0.965 * W, top: 0.035 * H, bottom: ribTop };
@@ -575,7 +588,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
     }
     ck.push({ t: X, transform: ct(camAt(X)) }, { t: E, transform: ct(camAt(X)) });
     track(cam, E, offsetMs, ck);
-    // the beats: the title re-stamps (and the name plate after it), a small shake (one-off, no fill: the stamp and the
+    // the beats: the name re-stamps (and the title plate after it), a small shake (one-off, no fill: the stamp and the
     // clash shake stand as they were outside it)
     for (const b of ex.beats) {
       titleEl.animate([{ transform: "scale(1)" }, { transform: "scale(1.07)", offset: 0.3 }, { transform: "scale(1)" }], { duration: 360, delay: b + 30 - offsetMs, easing: "cubic-bezier(.2,.7,.3,1)" });
@@ -584,7 +597,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
     }
   }
   const hit = titleHit(ctx, fx, lay.titleBox, seed, W, H);
-  const keepOff = [lay.titleBox, lay.balloon, lay.titleBox && { x: lay.titleBox.x - W * 0.04, y: lay.titleBox.y - H * 0.08, w: lay.titleBox.w + W * 0.08, h: lay.titleBox.h + H * 0.1 }];
+  const keepOff = [lay.titleBox, lay.kickBox, lay.balloon, lay.titleBox && { x: lay.titleBox.x - W * 0.04, y: lay.titleBox.y - H * 0.08, w: lay.titleBox.w + W * 0.08, h: lay.titleBox.h + H * 0.1 }];
   return [...(hit ? [hit] : []), ...menace(ctx, letters, g, W, H, seed, ex, keepOff)];
 }
 
@@ -624,8 +637,8 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   if (!I?.play || reduced || showId == null || !Number.isFinite(startPage)) return;
   await Promise.all(fonts);
   callBeforeStart(startPage, () => {
-    const title = payload.title || payload.name || "?";
-    const box = titleBoxAhead(W, H, g, title, nameDiffers(payload.name, title) ? payload.name : "");
+    const { main, kicker } = introText(payload);
+    const box = titleBoxAhead(W, H, g, main, kicker);
     const tl = normalizeTimeline(introBeats(tableMs, reduced), tableMs, reduced);
     ahead.call(showId, I, { ...hitSpec(String(showId)), subject: box }, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
   });

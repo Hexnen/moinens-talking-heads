@@ -3,7 +3,12 @@
 // previous version, depth again, and "show on stage". Entry points: the actor directory's context menu and
 // api.openWorkshop(actor). Without moinens-ai-gen the window still lists the set (nothing to generate with).
 import { MODULE_ID } from "../constants.mjs";
-import { normalizeArt, revertExpression, expressionStatus, revertStrip, pickPose, clearPose, SET } from "./art.mjs";
+import { normalizeArt, revertExpression, expressionStatus, revertStrip, pickPose, clearPose, setEyes, SET } from "./art.mjs";
+import { EYES_RATIO, fromShares, toShares, fitInside, dragFrame, moveFrame, scaleFrame, suggestFrame } from "./eyes.mjs";
+import { recordOf } from "../spectacle/adapter.mjs";
+import { pictureOf } from "../spectacle/cast-pure.mjs";
+import { faceBand, EYE_GUIDE } from "../spectacle/vs-layout.mjs";
+import { profile } from "../spectacle/look-vs.mjs";
 import { STRIP_KEY, STRIP_DEFAULTS, STRIP_GEN, stripStatus, cleanCrop, cropRange } from "./strip.mjs";
 import { POSE_KEY, POSE_DEFAULTS, poseStatus, poseRefPaths } from "./pose.mjs";
 import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY, cleanLevel, cleanKeyId } from "./catalog.mjs";
@@ -64,6 +69,10 @@ export class ExpressionWorkshop extends ApplicationV2 {
       poseRegen: ExpressionWorkshop.#onPoseRegen,
       posePick: ExpressionWorkshop.#onPosePick,
       poseClear: ExpressionWorkshop.#onPoseClear,
+      eyesSave: ExpressionWorkshop.#onEyesSave,
+      eyesClear: ExpressionWorkshop.#onEyesClear,
+      eyesSuggest: ExpressionWorkshop.#onEyesSuggest,
+      eyesZoom: ExpressionWorkshop.#onEyesZoom,
       reprocess: ExpressionWorkshop.#onReprocess
     }
   };
@@ -109,6 +118,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.canvasSize = null; // the set's canvas (its pictures' size), else the portrait's
     this.srcSize = null;    // {src, size}: the portrait's natural size (a new anchor is made at it: wave-2 L5)
     this.stripCrop = null; // the band centre on the slider (null = the strip's own)
+    this.eyesDraft = null; // the manual eye frame being set: {src, f (px on the picture), W, H, dirty} (eyes.mjs)
+    this.eyesZoom = 1;     // the frame tool's picture zoom (1, 2, 4): small faces on whole figures
     this.hooks = [];
   }
 
@@ -183,6 +194,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       try { est = this.#estimate(jobs, genDepth, stripEst, poseEst, this.prefs, runCanvas); } catch (e) { estError = e.message; }
     }
     const strip = this.#stripContext(art, prog, pendKeys, stripEst);
+    strip.eyes = this.#eyesContext(art);
     const pose = this.#poseContext(art, prog, pendKeys, poseEst);
     const api = aigen();
     const models = gen ? ["openai", "gemini"].flatMap((p) => api.providers.listModels(p).map((m) => ({ value: `${p}|${m.id}`, label: `${api.providers.PROVIDERS[p].label}: ${m.label}`, batch: api.providers.supportsBatchFor(p, m.id), qualities: m.qualities ?? null })))
@@ -266,6 +278,16 @@ export class ExpressionWorkshop extends ApplicationV2 {
       error: g?.error ?? null, ref, est, crop, range, cropChanged: !!g?.raw && Math.abs(crop - cleanCrop(g.crop)) > 0.002,
       info: g?.raw ? [g.model, g.quality, g.cost ? usd(g.cost) : ""].filter(Boolean).join(" · ") : ""
     };
+  }
+
+  /** The VS picture of this actor (the picture its card shows, cast-pure pictureOf) and its manual eye frame. */
+  #eyesContext(art) {
+    let src = "";
+    try { src = pictureOf(recordOf(this.actor)); } catch (e) { console.warn(`${MODULE_ID} | eye frame picture`, e); }
+    if (/\.svg([?#]|$)/i.test(src)) src = "";
+    const saved = art.vsEyes ?? null;
+    const own = saved && saved.src === src ? saved : null;
+    return { src, saved: own, stale: !!saved && !own, hasStrip: !!art.vsStrip };
   }
 
   #jobs(art = this.#art()) {
@@ -383,7 +405,188 @@ export class ExpressionWorkshop extends ApplicationV2 {
         ${err}
         <div class="mth-ws-strip-now">${s.img ? `<img src="${esc(s.img)}" alt="">` : `<span class="hint">${esc(t("Strip.None"))}</span>`}</div>
         ${crop}
+        ${this.#eyesHTML(s.eyes)}
       </fieldset>`;
+  }
+
+  /** The manual eye frame (user 2026-11-25 "ręczna ramka oczu"): the VS picture with a 4 : 1 frame the GM drags over
+   *  the eyes, guide marks where a strip has its eyes, a preview of the band, save / suggest / remove. */
+  #eyesHTML(e) {
+    if (!e) return "";
+    const head = `<h4 class="mth-ws-eyes-title">${esc(t("Eyes.Title"))}</h4><p class="hint">${esc(t("Eyes.About"))}</p>`;
+    if (!e.src) return `<div class="mth-ws-eyes-box">${head}<p class="hint">${esc(t("Eyes.NoPicture"))}</p></div>`;
+    const G = EYE_GUIDE, pc = (v) => `${(v * 100).toFixed(2)}%`;
+    const mark = (cx, cls) => `<i class="mth-ws-eyes-mark ${cls}" style="left:${pc(cx - G.w / 2)};width:${pc(G.w)};top:${pc(G.y - G.h / 2)};height:${pc(G.h)}"></i>`;
+    return `
+      <div class="mth-ws-eyes-box">${head}
+        <div class="mth-ws-eyes">
+          <div class="mth-ws-eyes-view"><div class="mth-ws-eyes-pic" data-src="${esc(e.src)}"><img src="${esc(e.src)}" alt="" draggable="false">
+            <div class="mth-ws-eyes-frame" hidden><i class="mth-ws-eyes-line" style="top:${pc(G.y)}"></i>${mark(G.left, "is-l")}${mark(G.right, "is-r")}<b class="is-tl"></b><b class="is-tr"></b><b class="is-bl"></b><b class="is-br"></b></div></div></div>
+          <div class="mth-ws-eyes-side">
+            <span class="hint">${esc(t("Eyes.Preview"))}</span>
+            <canvas class="mth-ws-eyes-prev" width="480" height="${Math.round(480 / EYES_RATIO)}"></canvas>
+            <p class="mth-ws-eyes-state hint" data-strip="${e.hasStrip ? 1 : 0}" data-stale="${e.stale ? 1 : 0}" data-saved="${e.saved ? 1 : 0}"></p>
+            <div class="mth-ws-eyes-btns">
+              ${[1, 2, 4].map((z) => `<button type="button" data-action="eyesZoom" data-z="${z}" class="mth-ws-eyes-z${z === this.eyesZoom ? " is-on" : ""}" data-tooltip="${esc(t("Eyes.Zoom"))}">${z}×</button>`).join("")}
+            </div>
+            <div class="mth-ws-eyes-btns">
+              <button type="button" data-action="eyesSave" disabled><i class="fa-solid fa-floppy-disk"></i> ${esc(t("Eyes.Save"))}</button>
+              <button type="button" data-action="eyesSuggest" data-tooltip="${esc(t("Eyes.SuggestHint"))}"><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(t("Eyes.Suggest"))}</button>
+              ${e.saved || e.stale ? `<button type="button" data-action="eyesClear" data-tooltip="${esc(t("Eyes.Clear"))}"><i class="fa-solid fa-trash"></i></button>` : ""}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /** The frame's first state on this picture: the saved frame, else the outline guess (faceBand) as a suggestion. */
+  #eyesInit() {
+    const box = this.element?.querySelector(".mth-ws-eyes-pic");
+    if (!box) return;
+    const img = box.querySelector("img");
+    const go = () => {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      if (!W || !H) return;
+      const src = box.dataset.src;
+      if (this.eyesDraft?.src !== src || this.eyesDraft.W !== W || this.eyesDraft.H !== H) {
+        const saved = this.#art().vsEyes;
+        const own = saved?.src === src;
+        this.eyesDraft = { src, W, H, f: own ? fitInside(fromShares(saved, W, H), W, H) : this.#eyesGuess(img, W, H), dirty: !own };
+      }
+      this.#eyesSize(img, W, H);
+      this.#eyesDraw();
+    };
+    if (img.complete && img.naturalWidth) go(); else img.addEventListener("load", go, { once: true });
+  }
+
+  /** The picture at the zoom (fit in 380 x 380 at 1x), the view scrolled so the frame is in its middle. */
+  #eyesSize(img, W, H) {
+    const k = Math.min(380 / W, 380 / H) * (this.eyesZoom || 1);
+    Object.assign(img.style, { width: `${Math.round(W * k)}px`, height: `${Math.round(H * k)}px` });
+    const view = img.closest(".mth-ws-eyes-view"), f = this.eyesDraft?.f;
+    if (view && f) { view.scrollLeft = (f.x + f.w / 2) * k - view.clientWidth / 2; view.scrollTop = (f.y + f.h / 2) * k - view.clientHeight / 2; }
+  }
+
+  #eyesGuess(img, W, H) {
+    try { return suggestFrame(faceBand(profile({ bitmap: img, w: W, h: H })), W, H); }
+    catch { return suggestFrame(null, W, H); }
+  }
+
+  /** Frame, preview band and state line from the draft (no render). */
+  #eyesDraw() {
+    const d = this.eyesDraft, root = this.element;
+    const box = root?.querySelector(".mth-ws-eyes-pic");
+    if (!d || !box || box.dataset.src !== d.src) return;
+    const fr = box.querySelector(".mth-ws-eyes-frame"), pc = (v) => `${(v * 100).toFixed(3)}%`;
+    Object.assign(fr.style, { left: pc(d.f.x / d.W), top: pc(d.f.y / d.H), width: pc(d.f.w / d.W), height: pc(d.f.h / d.H) });
+    fr.hidden = false;
+    const cv = root.querySelector(".mth-ws-eyes-prev");
+    if (cv) {
+      const x = cv.getContext("2d");
+      x.fillStyle = "#0b1a3a"; x.fillRect(0, 0, cv.width, cv.height);
+      try { x.drawImage(box.querySelector("img"), d.f.x, d.f.y, d.f.w, d.f.h, 0, 0, cv.width, cv.height); } catch { /* not loaded */ }
+    }
+    const st = root.querySelector(".mth-ws-eyes-state");
+    if (st) {
+      const parts = [];
+      if (st.dataset.stale === "1") parts.push(t("Eyes.State.stale"));
+      else if (st.dataset.saved !== "1") parts.push(t("Eyes.State.none"));
+      parts.push(t(d.dirty ? "Eyes.State.unsaved" : "Eyes.State.saved"));
+      if (st.dataset.strip === "1") parts.push(t("Eyes.State.strip"));
+      st.textContent = parts.join(" ");
+    }
+    const save = root.querySelector("[data-action=eyesSave]");
+    if (save) save.disabled = !d.dirty;
+  }
+
+  /** Drag on the picture: inside the frame moves it, elsewhere draws a new one (4 : 1, from the press point). */
+  #eyesPointer(ev) {
+    const box = ev.target?.closest?.(".mth-ws-eyes-pic");
+    const d = this.eyesDraft;
+    if (!box || !d || ev.button !== 0 || box.dataset.src !== d.src) return;
+    ev.preventDefault();
+    const r = box.querySelector("img").getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const pt = (e) => ({ x: ((e.clientX - r.left) / r.width) * d.W, y: ((e.clientY - r.top) / r.height) * d.H });
+    const p0 = pt(ev), f0 = { ...d.f };
+    // a corner (within 9 screen px) resizes from the opposite one; inside moves; elsewhere draws a new frame
+    const kx = r.width / d.W, ky = r.height / d.H, grab = 9;
+    const corners = [[f0.x, f0.y], [f0.x + f0.w, f0.y], [f0.x, f0.y + f0.h], [f0.x + f0.w, f0.y + f0.h]];
+    const ci = corners.findIndex(([cx, cy]) => Math.abs((cx - p0.x) * kx) <= grab && Math.abs((cy - p0.y) * ky) <= grab);
+    const anchor = ci >= 0 ? { x: corners[3 - ci][0], y: corners[3 - ci][1] } : null;
+    const inside = !anchor && p0.x >= f0.x && p0.x <= f0.x + f0.w && p0.y >= f0.y && p0.y <= f0.y + f0.h;
+    const sx = ev.clientX, sy = ev.clientY;
+    box.setPointerCapture?.(ev.pointerId);
+    box.classList.add(inside ? "is-moving" : "is-drawing");
+    const cur = (e) => {                                      // the cursor tells what a press would do
+      const q = pt(e), f = d.f;
+      const near = [[f.x, f.y], [f.x + f.w, f.y], [f.x, f.y + f.h], [f.x + f.w, f.y + f.h]].some(([cx, cy]) => Math.abs((cx - q.x) * kx) <= grab && Math.abs((cy - q.y) * ky) <= grab);
+      return near ? "nwse-resize" : q.x >= f.x && q.x <= f.x + f.w && q.y >= f.y && q.y <= f.y + f.h ? "move" : "crosshair";
+    };
+    box.style.cursor = cur(ev);
+    const move = (e) => {
+      if (Math.hypot(e.clientX - sx, e.clientY - sy) < 3) return;   // a click is not a drag
+      const p = pt(e);
+      d.f = anchor ? dragFrame(anchor, p, d.W, d.H) : inside ? moveFrame(f0, p.x - p0.x, p.y - p0.y, d.W, d.H) : dragFrame(p0, p, d.W, d.H);
+      d.dirty = true;
+      this.#eyesDraw();
+    };
+    const up = () => {
+      box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", up); box.removeEventListener("pointercancel", up);
+      box.classList.remove("is-moving", "is-drawing"); box.style.cursor = "";
+    };
+    box.addEventListener("pointermove", move); box.addEventListener("pointerup", up); box.addEventListener("pointercancel", up);
+  }
+
+  /** The cursor over the picture: resize at a corner, move inside, draw elsewhere. */
+  #eyesHover(ev) {
+    if (ev.buttons) return;
+    const box = ev.target?.closest?.(".mth-ws-eyes-pic"), d = this.eyesDraft;
+    if (!box || !d) return;
+    const r = box.querySelector("img").getBoundingClientRect();
+    if (!r.width) return;
+    const kx = r.width / d.W, ky = r.height / d.H, q = { x: (ev.clientX - r.left) / kx, y: (ev.clientY - r.top) / ky }, f = d.f;
+    const near = [[f.x, f.y], [f.x + f.w, f.y], [f.x, f.y + f.h], [f.x + f.w, f.y + f.h]].some(([cx, cy]) => Math.abs((cx - q.x) * kx) <= 9 && Math.abs((cy - q.y) * ky) <= 9);
+    box.style.cursor = near ? "nwse-resize" : q.x >= f.x && q.x <= f.x + f.w && q.y >= f.y && q.y <= f.y + f.h ? "move" : "crosshair";
+  }
+
+  /** The wheel over the picture resizes the frame round its middle. */
+  #eyesWheel(ev) {
+    const box = ev.target?.closest?.(".mth-ws-eyes-pic");
+    const d = this.eyesDraft;
+    if (!box || !d || box.dataset.src !== d.src) return;
+    ev.preventDefault();
+    d.f = scaleFrame(d.f, ev.deltaY < 0 ? 1.06 : 1 / 1.06, d.W, d.H);
+    d.dirty = true;
+    this.#eyesDraw();
+  }
+
+  static async #onEyesSave() {
+    const d = this.eyesDraft;
+    if (!d) return;
+    const next = await writeArt(this.actor, (a) => setEyes(a, { src: d.src, ...toShares(d.f, d.W, d.H) }));
+    if (next) { d.dirty = false; ui.notifications.info(t("Eyes.Saved", { name: this.actor.name })); }
+    if (this.rendered) this.#eyesDraw();
+  }
+
+  static async #onEyesClear() {
+    await writeArt(this.actor, (a) => setEyes(a, null));
+    this.eyesDraft = null;
+  }
+
+  static #onEyesZoom(_ev, el) {
+    this.eyesZoom = [1, 2, 4].includes(Number(el.dataset.z)) ? Number(el.dataset.z) : 1;
+    for (const b of this.element.querySelectorAll("[data-action=eyesZoom]")) b.classList.toggle("is-on", Number(b.dataset.z) === this.eyesZoom);
+    const img = this.element.querySelector(".mth-ws-eyes-pic img"), d = this.eyesDraft;
+    if (img && d) this.#eyesSize(img, d.W, d.H);
+  }
+
+  static #onEyesSuggest() {
+    const box = this.element?.querySelector(".mth-ws-eyes-pic"), d = this.eyesDraft;
+    if (!box || !d) return;
+    d.f = this.#eyesGuess(box.querySelector("img"), d.W, d.H);
+    d.dirty = true;
+    this.#eyesDraw();
   }
 
   /** The character intro pose panel: pick, status, the current pose, regenerate / back / stop using, and the history. */
@@ -422,7 +625,11 @@ export class ExpressionWorkshop extends ApplicationV2 {
 
   _onRender(context, options) {
     super._onRender?.(context, options);
+    this.#eyesInit();
     if (!options.isFirstRender) return;
+    this.element.addEventListener("pointerdown", (ev) => this.#eyesPointer(ev));
+    this.element.addEventListener("pointermove", (ev) => this.#eyesHover(ev));
+    this.element.addEventListener("wheel", (ev) => this.#eyesWheel(ev), { passive: false });
     this.element.addEventListener("change", (ev) => {
       const el = ev.target;
       if (el.name === "sel") { el.checked ? this.selected.add(el.value) : this.selected.delete(el.value); }

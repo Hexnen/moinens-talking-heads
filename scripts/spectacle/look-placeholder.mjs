@@ -3,6 +3,8 @@
 // The real look (phase 2, the design agent) replaces it with player.mjs registerLook("vs" | "intro", look); nothing
 // else in the framework depends on this file. The magenta "PLACEHOLDER" tag in the top-left corner is also the sync
 // probe of the live tests (it cuts in at the show's start on every seat).
+import { introText } from "./intro-layout.mjs";
+
 const SIL = "mth-sp-sil";
 
 function el(tag, cls, text) {
@@ -80,7 +82,9 @@ export const placeholderIntro = {
     if (p.color) box.style.setProperty("--mth-sp-accent", p.color);
     box.append(pictureBox(ctx.picture(p.img), 320));
     const text = el("div", "mth-sp-introtext");
-    text.append(el("div", "mth-sp-title", p.title || p.name));
+    const { main, kicker } = introText(p);                                  // the title small over the name (look-intro)
+    if (kicker) text.append(el("div", "mth-sp-kicker", kicker));
+    text.append(el("div", "mth-sp-title", main));
     if (p.quote) text.append(el("div", "mth-sp-quote", p.quote));
     box.append(text);
     stage.append(box);

@@ -22,7 +22,7 @@ import { MODULE_ID, EDGE } from "../constants.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
 import { bakeBudget, bakeOwners, bakeIdle } from "./bake-budget.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
-import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, vsSurges, SURGE, lengthShare, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX, STRIP_EYES, isCrowd, cellFit, cellNameSize } from "./vs-layout.mjs";
+import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, vsSurges, SURGE, lengthShare, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, STRIP_MAX, STRIP_EYES, bandSource, bandCut, mysteryEyes, EYE_GUIDE, rng, STRIP_BAND_MIN, isCrowd, cellFit, cellNameSize } from "./vs-layout.mjs";
 
 const SIDE = {
   heroes: { accent: "#ffe72a", dark: "#0b1a3a", base: "#1c4c9c", ray: "#2f6fd0", dot: "#6f9cf0", capBg: "#ffe72a", capInk: "#0b0d16", capEdge: "#0b0d16", tilt: -2.2 },
@@ -188,7 +188,7 @@ function figure(pic, boxH, side, back, dpr, used = null) {
 }
 
 /* ---------------- eye strips: one band canvas per card ---------------- */
-const profiles = new WeakMap(); // bitmap -> alpha profile for faceBand
+const profiles = new WeakMap(); // bitmap -> alpha profile (the intro, the roster panels, the workshop frame's suggestion)
 export function profile(pic) {
   let p = profiles.get(pic.bitmap);
   if (p) return p;
@@ -214,12 +214,13 @@ export function profile(pic) {
   return p;
 }
 
-/** The band's picture: the eye strip cover-fitted round its middle, else a band cut round the face of the picture
- *  (on the side's dark tone), else the silhouette's head. Drawn once onto a canvas of the band's size x dpr.
- *  Eyes only: what is drawn is never taller than its width / STRIP_EYES.ratio (stripBands keeps every band so; a taller
- *  band would get the eyes as a centred stripe on the dark), and a "strip" that is no band (a portrait set by hand,
- *  under 2.5 : 1) is cut round its face like a picture instead of showing its middle. */
-function bandCanvas(strip, pic, w, h, side, dpr) {
+/** The band's picture, one consistent set (user 2026-11-25): the generated strip, else the GM's manual eye frame cut
+ *  from the card's picture, else the default mystery eyes (vs-layout bandSource; no guess from the outline any more).
+ *  Each is drawn the same way: its width fills the band, it is cut round its middle to the band's ratio (bandCut), so
+ *  the eye line is the band's middle and the eyes keep one scale. Drawn once onto a canvas of the band's size x dpr.
+ *  Eyes only: what is drawn is never taller than its width / STRIP_EYES.ratio (stripBands keeps every band so).
+ *  seed = the band's place in the show (the default's variation), accent = the band's colour (the default's rim). */
+export function bandCanvas(strip, pic, eyes, w, h, side, dpr, seed = "", accent = "") {
   const s = SIDE[side];
   const c = document.createElement("canvas");
   const k = Math.min(dpr, 2);
@@ -228,33 +229,153 @@ function bandCanvas(strip, pic, w, h, side, dpr) {
   x.fillStyle = s.dark; x.fillRect(0, 0, c.width, c.height);
   const ratio = Math.max(STRIP_EYES.ratio, w / h);
   const dh = Math.min(c.height, c.width / ratio), dy = (c.height - dh) / 2;
-  if (strip?.bitmap && strip.w / strip.h >= 2.5) {
-    let sw = strip.w, sh = sw / ratio;
-    if (sh > strip.h) { sh = strip.h; sw = sh * ratio; }
-    x.drawImage(strip.bitmap, (strip.w - sw) / 2, (strip.h - sh) / 2, sw, sh, 0, dy, c.width, dh);
-    return { canvas: c, from: "strip" };
+  const src = bandSource({ strip: strip?.bitmap ? strip : null, pic: pic?.bitmap ? pic : null, eyes });
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";   // a frame on a whole figure is enlarged a lot
+  if (src.from === "strip") {
+    const b = bandCut({ x: 0, y: 0, w: strip.w, h: strip.h }, ratio, strip.w, strip.h);
+    x.drawImage(strip.bitmap, b.sx, b.sy, b.sw, b.sh, 0, dy, c.width, dh);
+    return { canvas: c, from: "strip", cut: b };
   }
-  if (strip?.bitmap && !pic?.bitmap) pic = strip;
-  if (pic?.bitmap) {
-    const b = faceBand(profile(pic), ratio);
-    const dw = Math.min(c.width, (b.sw / b.sh) * dh);
-    x.drawImage(pic.bitmap, b.sx, b.sy, b.sw, b.sh, (c.width - dw) / 2, dy, dw, dh);
-    if (dw < c.width - 2) {                                  // a narrow picture: soft sides into the dark
-      x.globalCompositeOperation = "destination-over";
-      x.fillStyle = s.dark; x.fillRect(0, 0, c.width, c.height);
-      x.globalCompositeOperation = "source-over";
-      const l = (c.width - dw) / 2, f = Math.min(dw * 0.12, c.height * 0.5);
-      for (const [x0, x1] of [[l, l + f], [l + dw, l + dw - f]]) {
-        const g = x.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, s.dark); g.addColorStop(1, "rgba(0,0,0,0)");
-        x.fillStyle = g; x.fillRect(Math.min(x0, x1), 0, f, c.height);
-      }
+  if (src.from === "frame") {
+    const [fx, fy, fw, fh] = eyes;
+    const b = bandCut({ x: fx * pic.w, y: fy * pic.h, w: fw * pic.w, h: fh * pic.h }, ratio, pic.w, pic.h);
+    x.drawImage(pic.bitmap, b.sx, b.sy, b.sw, b.sh, 0, dy, c.width, dh);
+    return { canvas: c, from: "frame", cut: b };
+  }
+  paintMystery(x, c.width, c.height, seed, accent || s.accent);
+  return { canvas: c, from: "default", cut: null };
+}
+
+/** "#rrggbb" + alpha -> rgba(). */
+const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1), 16) || 0; return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
+
+/**
+ * The default band (user 2026-11-25 "generyczne zacienione oczy bez źrenic i tęczówek, białe. czarna twarz"): a comic
+ * "mystery eyes" panel. A head in black shadow against the side's dark, lit from behind by a rim in the band's colour,
+ * halftone shading on the face, two plain white eyes (no iris, no pupil) with a soft glow, cut by a scowling brow.
+ * Laid out on a virtual 4 : 1 strip as wide as the band and centred like a strip, so the eyes sit on EYE_GUIDE's line
+ * and scale and match the generated strips next to it; mysteryEyes(seed) varies the shape a little.
+ */
+function paintMystery(x, W, H, seed, accent) {
+  const m = mysteryEyes(seed);
+  const SW = W, SH = W / STRIP_EYES.ratio, oy = H / 2 - SH / 2;   // the virtual strip (cut by a wider band)
+  const ey = oy + SH * (EYE_GUIDE.y + m.dy);
+  // behind the head: a glow of the band's colour on the rim side, ink speed lines on the dark
+  const gx = SW * (0.5 + m.rim * 0.4);
+  const g = x.createRadialGradient(gx, ey, 0, gx, ey, SW * 0.24);
+  g.addColorStop(0, rgba(accent, 0.3)); g.addColorStop(0.55, rgba(accent, 0.08)); g.addColorStop(1, rgba(accent, 0));
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.save();
+  x.strokeStyle = "rgba(0,0,0,0.5)"; x.lineCap = "round";
+  const r = rng(`streak:${seed}`);
+  for (let i = 0; i < 14; i++) {
+    const y0 = oy + SH * (r() * 1.2 - 0.1), len = SW * (0.08 + 0.14 * r());
+    const sd = i % 2 ? 1 : -1, x0 = SW * (0.5 + sd * (0.4 + 0.12 * r()));
+    x.lineWidth = Math.max(1, SH * (0.006 + 0.012 * r()));
+    x.beginPath(); x.moveTo(x0, y0); x.lineTo(x0 + sd * len, y0 - len * 0.08); x.stroke();
+  }
+  x.restore();
+  // the head: one black shape, wider than the eyes, its cheeks narrowing a little under the eye line
+  const hw = SW * 0.37, top = oy - SH * 0.6, bot = oy + SH * 1.6, mid = SW * 0.5;
+  const head = () => {                                       // the path (no Path2D: one path, traced again where used)
+    x.beginPath();
+    x.moveTo(mid - hw * 0.94, top);
+    x.bezierCurveTo(mid - hw * 1.04, ey - SH * 0.2, mid - hw * 1.0, ey + SH * 0.35, mid - hw * 0.84, bot);
+    x.lineTo(mid + hw * 0.84, bot);
+    x.bezierCurveTo(mid + hw * 1.0, ey + SH * 0.35, mid + hw * 1.04, ey - SH * 0.2, mid + hw * 0.94, top);
+    x.closePath();
+  };
+  // rim light: the head's outline in the band's colour, blurred, on one side (the other side only a thin edge)
+  x.save();
+  x.lineJoin = "round";
+  x.shadowColor = accent; x.shadowBlur = SH * 0.22;
+  x.strokeStyle = rgba(accent, 0.95); x.lineWidth = SH * 0.05;
+  x.beginPath(); x.rect(m.rim < 0 ? 0 : mid, 0, mid, H); x.clip();
+  head(); x.stroke();
+  x.restore();
+  x.save();
+  x.strokeStyle = rgba(accent, 0.35); x.lineWidth = SH * 0.014;
+  x.beginPath(); x.rect(m.rim < 0 ? mid : 0, 0, mid, H); x.clip();
+  head(); x.stroke();
+  x.restore();
+  x.fillStyle = "#050507"; head(); x.fill();
+  // halftone shading on the face: dots of the band's colour, bigger toward the rim, none in the middle
+  x.save();
+  head(); x.clip();
+  x.fillStyle = rgba(accent, 0.2);
+  const step = Math.max(4, SH * 0.07);
+  for (let yy = 0, row = 0; yy < H + step; yy += step * 0.866, row++) {
+    for (let xx = (row % 2) * step / 2; xx < SW + step; xx += step) {
+      const u = ((xx - mid) / hw) * m.rim;                  // -1..1 across the face, 1 = the rim side
+      const d = Math.max(0, u - 0.35) / 0.65;
+      if (d <= 0.02) continue;
+      x.beginPath(); x.arc(xx, yy, step * 0.42 * Math.min(1, d), 0, Math.PI * 2); x.fill();
     }
-    return { canvas: c, from: "face" };
   }
-  const sil = silhouette(c.height * 2.2, c.height * 3.2, side);
-  x.drawImage(sil, (c.width - sil.width) / 2, -sil.height * 0.08);
-  drop(sil);
-  return { canvas: c, from: "sil" };
+  // the brow's shadow: a darker plane over the dots above the eyes, so the eyes sit in a deep socket
+  x.fillStyle = "rgba(0,0,0,0.85)";
+  x.fillRect(0, 0, SW, Math.max(0, ey - SH * 0.18));
+  // form in the dark: the rim light catching the brow ridge and the cheekbone on its side, a faint nose bridge
+  x.lineCap = "round";
+  x.shadowColor = accent; x.shadowBlur = SH * 0.08;
+  x.strokeStyle = rgba(accent, 0.55); x.lineWidth = Math.max(1, SH * 0.018);
+  const ox = SW * (0.5 + (m.rim * m.sep) / 2), ow = SW * m.w;
+  x.beginPath();
+  x.moveTo(ox - m.rim * ow * 0.55, ey - SH * 0.3);
+  x.quadraticCurveTo(ox + m.rim * ow * 0.2, ey - SH * 0.42, ox + m.rim * ow * 0.95, ey - SH * 0.2);
+  x.stroke();
+  x.strokeStyle = rgba(accent, 0.3);
+  x.beginPath();
+  x.moveTo(ox - m.rim * ow * 0.2, ey + SH * 0.36);
+  x.quadraticCurveTo(ox + m.rim * ow * 0.5, ey + SH * 0.3, ox + m.rim * ow * 1.05, ey + SH * 0.05);
+  x.stroke();
+  x.shadowBlur = 0;
+  x.strokeStyle = "rgba(255,255,255,0.06)"; x.lineWidth = Math.max(1, SH * 0.012);
+  x.beginPath(); x.moveTo(mid + m.rim * SW * 0.006, ey - SH * 0.08); x.lineTo(mid + m.rim * SW * 0.018, oy + SH * 1.05); x.stroke();
+  x.restore();
+  // the eyes: plain white, no iris or pupil, glowing a little; each eye's inner corner is the lower one
+  for (const sg of [-1, 1]) {
+    const ex = SW * (0.5 + (sg * m.sep) / 2), ew = SW * m.w, eh = SH * m.h * (sg > 0 ? m.squint : 1);
+    x.save();
+    x.translate(ex, ey);
+    x.rotate(-sg * m.tilt);
+    if (sg > 0) x.scale(-1, 1);                              // the right eye is the left one mirrored
+    eyePath(x, m.shape, ew, eh);
+    x.shadowColor = "rgba(255,255,255,0.75)"; x.shadowBlur = eh * 1.1;
+    const wg = x.createLinearGradient(0, -eh / 2, 0, eh / 2);
+    wg.addColorStop(0, "#dfe4ee"); wg.addColorStop(0.35, "#ffffff"); wg.addColorStop(1, "#ffffff");
+    x.fillStyle = wg; x.fill();
+    x.shadowBlur = 0;
+    // the scowl: a black brow wedge over the eye's top, deeper at the inner corner
+    x.fillStyle = "#050507";
+    x.beginPath();
+    x.moveTo(-ew * 0.75, -eh * 2);
+    x.lineTo(-ew * 0.75, -eh * (0.62 - 0.12 * m.brow));
+    x.lineTo(ew * 0.75, -eh * (0.62 - 0.55 * m.brow));
+    x.lineTo(ew * 0.75, -eh * 2);
+    x.closePath(); x.fill();
+    x.restore();
+  }
+}
+
+/** An eye's outline round (0, 0), w x h, its inner corner on the right (+x). */
+function eyePath(p, shape, w, h) {
+  const a = w / 2, b = h / 2;
+  p.beginPath();
+  if (shape === "lens") {                                    // a rounded lens with a flatter top
+    p.moveTo(-a, -b * 0.1);
+    p.bezierCurveTo(-a, -b * 1.1, a * 0.9, -b * 1.2, a, -b * 0.2);
+    p.bezierCurveTo(a, b * 1.1, -a * 0.9, b * 1.2, -a, -b * 0.1);
+  } else if (shape === "hawk") {                             // a straight top, a curved lower lid, a sharp inner point
+    p.moveTo(-a, -b * 0.55);
+    p.lineTo(a, -b * 0.05);
+    p.quadraticCurveTo(a * 0.1, b * 1.5, -a * 0.85, b * 0.35);
+    p.closePath();
+  } else {                                                   // almond (a slit is a thin almond)
+    p.moveTo(-a, b * 0.05);
+    p.quadraticCurveTo(-a * 0.1, -b * 1.9, a, -b * 0.1);
+    p.quadraticCurveTo(a * 0.05, b * 1.7, -a, b * 0.05);
+  }
 }
 
 /* ---------------- shared pieces ---------------- */
@@ -820,6 +941,7 @@ function mountStrips(ctx, W, H, dpr, seed) {
   // the outer end runs on past the window edge too: the clash overshoot, the surges and the exit's wind-up move a band
   // toward the other side and never show its outer end (the eyes stay the band's middle; still eyes only)
   const ext = reduced ? 0 : W * 0.03;
+  const waiting = [];
   for (const b of bands) {
     const card = cast[b.side].shown[b.i];
     const sg = b.side === "heroes" ? -1 : 1;
@@ -827,12 +949,18 @@ function mountStrips(ctx, W, H, dpr, seed) {
     const w = b.w + over + ext, x = b.side === "foes" ? b.x - over : b.x - ext;
     Object.assign(band.style, { left: px(x), top: px(b.y), width: px(w), height: px(b.h) });
     band.style.setProperty("--vs-bw", px(bw));
-    band.style.setProperty("--vs-accent", safeAccent(card.color) || SIDE[b.side].accent);
-    const { canvas } = bandCanvas(picOf(ctx, card.strip), picOf(ctx, card.img), w, b.h, b.side, dpr);
+    const accent = safeAccent(card.color) || SIDE[b.side].accent;
+    band.style.setProperty("--vs-accent", accent);
+    const draw = () => bandCanvas(picOf(ctx, card.strip), card.eyes ? picOf(ctx, card.img) : null, card.eyes, w, b.h, b.side, dpr, `${b.side}:${b.i}`, accent);
+    const { canvas, from } = draw();
+    band.dataset.from = from;
     canvas.className = "mth-vs-eyes";
     const push = el("div", "mth-vs-push");
     push.append(canvas);
     band.append(push, el("div", "mth-vs-tint"));
+    // a strip / frame picture not warm yet on this seat (a cold first show, a late joiner): the default stands in and the
+    // picture takes its place the moment it arrives (lateFill), so every seat ends on the same band
+    if (from === "default" && (card.strip || card.eyes)) waiting.push({ band, push, canvas, draw });
     if (card.count > 1) {
       const c = el("div", `mth-vs-count is-badge mth-vs-${b.side}`, `×${card.count}`);
       c.style.fontSize = px(Math.max(sizes.front, Math.min(sizes.lead * 1.1, b.h * 0.28)));
@@ -882,7 +1010,34 @@ function mountStrips(ctx, W, H, dpr, seed) {
     camPush(cam, W, H, place, tl, offsetMs);
     surgeKicks(stage, letters, place, W, H, surges, offsetMs);
   }
-  return clashVs(ctx, fx, letters, place, seed);
+  const handles = clashVs(ctx, fx, letters, place, seed);
+  if (waiting.length) handles.push(lateFill(waiting, reduced, Math.max(0, tl.exitMs - offsetMs)));
+  return handles;
+}
+
+/** Bands drawn as the default while their picture was still loading: look again every 120 ms until the exit, swap each
+ *  in (a quick fade; none in the static version) the moment its picture is warm. Returns a handle (stop). */
+function lateFill(waiting, reduced, forMs) {
+  const t0 = performance.now();
+  const tick = () => {
+    for (let i = waiting.length - 1; i >= 0; i--) {
+      const q = waiting[i];
+      if (!q.band.isConnected) { waiting.splice(i, 1); continue; }
+      const next = q.draw();
+      if (next.from === "default") { drop(next.canvas); continue; }
+      next.canvas.className = "mth-vs-eyes";
+      q.push.append(next.canvas);
+      q.band.dataset.from = next.from;
+      waiting.splice(i, 1);
+      const old = q.canvas;
+      if (reduced) { old.remove(); drop(old); continue; }
+      next.canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "linear" }).finished.then(() => { old.remove(); drop(old); }, () => {});
+    }
+    if (!waiting.length || performance.now() - t0 > forMs) stop();
+  };
+  const id = setInterval(tick, 120);
+  const stop = () => clearInterval(id);
+  return { stop };
 }
 
 // one bake step per idle slot; while another show is on screen only a slot it leaves free, never forced (wave 2 T8)
@@ -930,10 +1085,11 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
         else figure(pic, q.h, side, q.row === "back", dpr);
       }
     } else {
+      // the band's pictures: the strip, else the picture of a manual eye frame (the default needs none)
       for (const card of payload.sides[side].slice(0, STRIP_MAX.cols)) {
-        if (card.strip) { await load(card.strip); continue; }
-        const pic = await load(card.img);
-        if (pic) { await idle(); if (late()) return; profile(pic); }
+        const strip = card.strip ? await load(card.strip) : null;
+        if (card.eyes && !(strip?.w / strip?.h >= STRIP_BAND_MIN)) await load(card.img);
+        if (late()) return;
       }
     }
   }
