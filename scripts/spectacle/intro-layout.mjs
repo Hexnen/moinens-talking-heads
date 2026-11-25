@@ -6,7 +6,7 @@
 // above and below it); the character stands in it on the left, cut by its lower edge and breaking out over its upper
 // edge (a full-frame portrait stays inside the band); a yellow RIBBON, steeper than the band, slams across the lower
 // part with the title; the catchphrase is a speech BALLOON over the panel's upper right, its tail at the head.
-import { safeAccent } from "./vs-layout.mjs";
+import { safeAccent, lengthShare } from "./vs-layout.mjs";
 
 export const INTRO = Object.freeze({
   band: { mid: 0.47, h: 0.54, deg: 5, rise: 0.2 },        // middle line (share of H at x = W / 2), height, tilt, max total rise (share of H)
@@ -44,9 +44,37 @@ export function ribbonGeom(W, H) {
  *  balloon follows; the exit sends everything off its own way. */
 export function introBeats(tableMs, reduced = false) {
   const T = Math.max(0, Number(tableMs) || 0);
-  const clashMs = Math.min(620, T * 0.24);
-  const exitMs = reduced ? T : Math.max(clashMs, T - 430);
-  return { enterMs: reduced ? 0 : Math.min(380, clashMs), clashMs, exitMs, endMs: T };
+  const k = lengthShare("intro", T);
+  const clashMs = Math.min(620 + 280 * k, T * 0.24);
+  const exitMs = reduced ? T : Math.max(clashMs, T - (430 + 270 * k));
+  return { enterMs: reduced ? 0 : Math.min(380 + 200 * k, clashMs), clashMs, exitMs, endMs: T };
+}
+
+/** The hold's pieces after the title hit, from the normalised timeline (pure; the look plays them):
+ *  balloonAt  the speech balloon pops (later in a longer intro, after the title has been read);
+ *  wordMs     the catchphrase is lettered word by word, wordMs apart (0 = all at once: short hold or one word);
+ *  beats      [ms] title re-stamps with a camera kick, after the balloon has been read (none in a short hold);
+ *  menace     [ms] with the JoJo pose: rumble words rising one by one beside the figure (none without the pose).
+ *  The static version has none of them (everything stands from the start). */
+export const INTRO_HOLD = Object.freeze({ beatMs: 420, beatGap: 1700, menaceGap: 700, menaceSpan: 1900, menaceMax: 3, wordMax: 140, typeShare: 0.3 });
+export function introExtras(tl, { words = 0, pose = false } = {}) {
+  const out = { balloonAt: (tl?.clashMs ?? 0) + 290, wordMs: 0, beats: [], menace: [] };
+  if (!tl || tl.reduced) return out;
+  const k = lengthShare("intro", tl.endMs), C = tl.clashMs, X = tl.exitMs;
+  out.balloonAt = Math.round(C + 290 + 260 * k);
+  const typeMs = Math.max(0, Math.min(INTRO_HOLD.wordMax * Math.max(0, words - 1), (X - out.balloonAt) * INTRO_HOLD.typeShare));
+  out.wordMs = words > 1 && typeMs >= 60 * (words - 1) ? Math.round(typeMs / (words - 1)) : 0;
+  const read = out.balloonAt + 280 + out.wordMs * Math.max(0, words - 1) + 500;   // the quote has landed and been read
+  const room = X - 450 - INTRO_HOLD.beatMs - read;
+  const n = Math.min(3, Math.max(0, Math.floor((room + INTRO_HOLD.beatMs) / INTRO_HOLD.beatGap)));
+  for (let i = 0; i < n; i++) out.beats.push(Math.round(read + (room * (i + 0.5)) / n));
+  if (pose) {                                         // spread over the hold (a longer hold: further apart, up to menaceSpan)
+    const a = C + 420, last = X - 900;
+    const n2 = last < a ? 0 : Math.min(INTRO_HOLD.menaceMax, Math.floor((last - a) / INTRO_HOLD.menaceGap) + 1);
+    const step = n2 > 1 ? Math.min(INTRO_HOLD.menaceSpan, (last - a) / (n2 - 1)) : 0;
+    for (let i = 0; i < n2; i++) out.menace.push(Math.floor(a + step * i));
+  }
+  return out;
 }
 
 /* ---------------- colour ---------------- */

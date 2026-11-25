@@ -51,9 +51,11 @@
 /* ---------------- COMIC VS look (scripts/spectacle/look-vs.mjs, phase 2) ---------------- */
 /* every layer is absolutely placed in window px by the look; motion is WAAPI transform/opacity only */
 .mth-spectacle.mth-vs { cursor: pointer; }
-.mth-vs-dim, .mth-vs-stage, .mth-vs-fx, .mth-vs-letters, .mth-vs-panel, .mth-vs-bg, .mth-vs-drift, .mth-vs-caps, .mth-vs-rowset { position: absolute; inset: 0; }
+.mth-vs-dim, .mth-vs-cam, .mth-vs-stage, .mth-vs-fx, .mth-vs-letters, .mth-vs-panel, .mth-vs-bg, .mth-vs-drift, .mth-vs-caps, .mth-vs-rowset { position: absolute; inset: 0; }
 .mth-vs-dim { background: rgb(6 7 12 / .9); }
 .mth-vs-stage { will-change: transform; }
+/* the camera: a slow push through the hold (look-vs.mjs camPush); "VS" and its impact frame stay outside it */
+.mth-vs-cam { will-change: transform; }
 .mth-vs-fx { pointer-events: none; z-index: 3; }
 .mth-vs-letters { pointer-events: none; z-index: 4; }
 .mth-vs-anchor { position: absolute; pointer-events: none; }
@@ -150,10 +152,12 @@
 /* ---------------- CHARACTER INTRO look "cut-in" (scripts/spectacle/look-intro.mjs) ---------------- */
 /* a slanted panel band over the still visible scene, the character breaking out of it, a yellow title ribbon and a
    speech balloon; every layer placed in window px by the look, motion = WAAPI transform / opacity only */
-.mth-in-dim, .mth-in-stage, .mth-in-fx, .mth-in-letters, .mth-in-band, .mth-in-clip, .mth-in-push, .mth-in-bg,
+.mth-in-dim, .mth-in-cam, .mth-in-stage, .mth-in-fx, .mth-in-letters, .mth-in-band, .mth-in-clip, .mth-in-push, .mth-in-bg,
 .mth-in-cast, .mth-in-front, .mth-in-figin, .mth-in-drift { position: absolute; inset: 0; }
 .mth-in-dim { background: linear-gradient(180deg, rgb(6 7 12 / .72), rgb(6 7 12 / .5) 45%, rgb(6 7 12 / .7)); }
 .mth-in-stage { will-change: transform; }
+/* the camera: a slow push toward the head through the hold, a kick at each beat (look-intro.mjs) */
+.mth-in-cam { will-change: transform; }
 .mth-in-fx { pointer-events: none; z-index: 3; }
 .mth-in-letters { pointer-events: none; z-index: 4; }
 .mth-in-anchor { position: absolute; pointer-events: none; }
@@ -200,3 +204,5 @@
   position: absolute; text-align: center; line-height: 1.14; text-transform: uppercase;
   font-family: Comic, Titles, sans-serif; font-weight: bold; color: #0b0d16; overflow-wrap: anywhere;
 }
+/* the catchphrase lettered word by word in a longer intro (each word its own fade, inline so the text wraps as one; the layout is measured whole) */
+.mth-in-word { will-change: opacity; }

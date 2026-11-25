@@ -6,6 +6,7 @@
 // BACK smaller figures behind them; every card past that goes into the side's "+N" (counting each card's ×N), so the
 // headcount on screen plus "+N" is always the side's whole headcount.
 import { headcount } from "./cast-pure.mjs";
+import { LENGTH } from "./show-state.mjs";
 
 export const VS_ROWS = Object.freeze({ front: 3, back: 5 });
 /** Gutter: x share of the width at the top and at the bottom (a "/" slash: the foes get the wider bottom). */
@@ -164,12 +165,37 @@ export function cellFit(kind, p = null, cellW = 0, cellH = 1) {
   return { h: 1.25, top: 0.04, headU: null };
 }
 
-/** The look's beats on the shared clock (normalised by the framework afterwards). */
+/** Where a length sits in its settable range: 0 at the shortest, 1 at the longest (clamped). */
+export const lengthShare = (kind, tableMs) => { const L = LENGTH[kind] ?? LENGTH.vs; return Math.min(1, Math.max(0, ((Number(tableMs) || 0) - L.min) / (L.max - L.min))); };
+
+/** The look's beats on the shared clock (normalised by the framework afterwards). A longer show is not a longer still:
+ *  the entrance and the exit grow with it (paced, more deliberate), the clash stays early (the hit is what the table
+ *  waits for), and the hold is filled by the surges (vsSurges) over a slow camera push. */
 export function vsBeats(tableMs, reduced = false) {
   const T = Math.max(0, Number(tableMs) || 0);
-  const clashMs = Math.min(950, T * 0.3);
-  const exitMs = reduced ? T : Math.max(clashMs, T - 460);
-  return { enterMs: reduced ? 0 : Math.min(430, clashMs), clashMs, exitMs, endMs: T };
+  const k = lengthShare("vs", T);
+  const clashMs = Math.min(950 + 350 * k, T * 0.3);
+  const exitMs = reduced ? T : Math.max(clashMs, T - (460 + 340 * k));
+  return { enterMs: reduced ? 0 : Math.min(430 + 220 * k, clashMs), clashMs, exitMs, endMs: T };
+}
+
+/** The hold's surges: a side lunges into the other's panel across the gutter and settles back, "VS" kicks with it.
+ *  ms = one surge, gap = the least time a surge needs (so they never run together), after = calm after the clash (the
+ *  captions land first), before = calm before the exit, max = most surges in one hold. */
+export const SURGE = Object.freeze({ ms: 520, peak: 90, gap: 1800, after: 900, before: 700, max: 3 });
+/**
+ * The surges of a normalised VS timeline: [{ at, side: "heroes" | "foes" | "both" }] (ms of the show). None in the
+ * static version or when the hold is too short; one = both sides clash again; two = heroes, then foes answer; three =
+ * heroes, foes, both. Spread evenly between the captions and the exit.
+ */
+export function vsSurges(tl) {
+  if (!tl || tl.reduced) return [];
+  const a = tl.clashMs + SURGE.after, b = tl.exitMs - SURGE.before - SURGE.ms;
+  const room = b - a;
+  const n = Math.min(SURGE.max, Math.max(0, Math.floor((room + SURGE.ms) / SURGE.gap)));
+  if (!n) return [];
+  const sides = n === 1 ? ["both"] : n === 2 ? ["heroes", "foes"] : ["heroes", "foes", "both"];
+  return sides.map((side, i) => ({ at: Math.round(a + (room * (i + 0.5)) / n), side }));
 }
 
 /** Name sizes in CSS px from the window height: lead, other front, back, "+N" (DoD: >= 26 / 20 px at 768 high). */

@@ -9,6 +9,10 @@
 // a slow push toward the gutter through the hold; caption = slap (scale); gutter = crack open (scaleY) and fade out;
 // stage = the clash shake. Reduced motion / "static": the finished composition cuts in at 0 and out at the end, the
 // LETR word as its one still.
+// The hold is alive at every length (the user 2026-11-25: VS may be longer, so a longer show must not be a longer still):
+// cam = a slow camera push toward "VS" through the hold; panel rays = a slow zoom; front figures = breathing; surges
+// (vs-layout vsSurges, more in a longer show) = a side lunges into the other's panel across the gutter, its figures punch
+// forward, "VS" kicks and the stage gives a small shake; the exit winds up (a nudge in) before the panels fly apart.
 //
 // World setting "vsNames" (GM): false = pictures only (no name captions; a group keeps its ×N badge, the side its "+N").
 // The writer freezes it into the payload (`names`); the look reads only the payload (wave 2 live QA F3).
@@ -18,7 +22,7 @@ import { MODULE_ID, EDGE } from "../constants.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
 import { bakeBudget, bakeOwners, bakeIdle } from "./bake-budget.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
-import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX, STRIP_EYES, isCrowd, cellFit, cellNameSize } from "./vs-layout.mjs";
+import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, vsSurges, SURGE, lengthShare, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX, STRIP_EYES, isCrowd, cellFit, cellNameSize } from "./vs-layout.mjs";
 
 const SIDE = {
   heroes: { accent: "#ffe72a", dark: "#0b1a3a", base: "#1c4c9c", ray: "#2f6fd0", dot: "#6f9cf0", capBg: "#ffe72a", capInk: "#0b0d16", capEdge: "#0b0d16", tilt: -2.2 },
@@ -269,19 +273,88 @@ function dimIn(dim, tl, offsetMs, reduced) {
 
 /** Horizontal travel over the whole show: in from its side, wait a little apart, slam at the clash, stand, fly out.
  *  sg = -1 for the left / heroes, +1 for the right / foes. */
-function travel(node, sg, W, tl, offsetMs, { land = tl.enterMs, out = tl.exitMs, gap = Math.max(10, W * 0.016), dist = W } = {}) {
+function travel(node, sg, W, tl, offsetMs, { land = tl.enterMs, out = tl.exitMs, gap = Math.max(10, W * 0.016), dist = W, surges = [] } = {}) {
   const E = Math.max(1, tl.endMs), C = tl.clashMs, X = tl.exitMs;
   const o = (v) => Math.min(1, Math.max(0, v / E));
   const L1 = Math.max(1, Math.min(land, C - 100)), O1 = Math.max(X, Math.min(out, E - 200));
-  node.animate([
-    { offset: 0, transform: `translateX(${px(sg * dist)})`, easing: EASE_OUT },
-    { offset: o(L1), transform: `translateX(${px(sg * gap)})`, easing: "linear" },
-    { offset: o(Math.max(L1, C - 90)), transform: `translateX(${px(sg * gap * 0.7)})`, easing: EASE_IN },
-    { offset: o(C), transform: `translateX(${px(-sg * W * 0.006)})`, easing: EASE_OUT },
-    { offset: o(Math.min(X, C + 160)), transform: "translateX(0px)", easing: "linear" },
-    { offset: o(O1), transform: "translateX(0px)", easing: EASE_IN },
-    { offset: 1, transform: `translateX(${px(sg * dist * 1.05)})` }
-  ], { duration: E, delay: -offsetMs, fill: "both" });
+  const tx = (v) => `translateX(${px(v)})`;
+  const keys = [
+    { offset: 0, transform: tx(sg * dist), easing: EASE_OUT },
+    { offset: o(L1), transform: tx(sg * gap), easing: "linear" },
+    { offset: o(Math.max(L1, C - 90)), transform: tx(sg * gap * 0.7), easing: EASE_IN },
+    { offset: o(C), transform: tx(-sg * W * 0.006), easing: EASE_OUT },
+    { offset: o(Math.min(X, C + 160)), transform: tx(0), easing: "linear" }
+  ];
+  // surges: a lunge toward the other side (amp px), then back, inside the hold
+  for (const q of surges) {
+    if (!q.amp || q.at < C + 160 || q.at + SURGE.ms > O1) continue;
+    keys.push({ offset: o(q.at), transform: tx(0), easing: "cubic-bezier(.2,.7,.3,1)" },
+      { offset: o(q.at + SURGE.peak), transform: tx(-sg * q.amp), easing: "cubic-bezier(.3,0,.2,1)" },
+      { offset: o(q.at + SURGE.ms), transform: tx(0), easing: "linear" });
+  }
+  // the exit winds up: a short nudge in toward the gutter, then the panel flies out to its own side
+  const wind = O1 + Math.min(160, (E - O1) * 0.28);
+  keys.push({ offset: o(O1), transform: tx(0), easing: "cubic-bezier(.3,0,.5,1)" },
+    { offset: o(wind), transform: tx(-sg * W * 0.007), easing: EASE_IN },
+    { offset: 1, transform: tx(sg * dist * 1.05) });
+  for (let i = 1; i < keys.length; i++) keys[i].offset = Math.max(keys[i].offset, keys[i - 1].offset);
+  node.animate(keys, { duration: E, delay: -offsetMs, fill: "both" });
+}
+
+/** Keyframes over the whole show [{ t: ms, ...props, easing? }] -> one animation of length endMs from the show's 0. */
+function track(node, endMs, offsetMs, keys) {
+  const E = Math.max(1, endMs);
+  const frames = keys.map(({ t, ...k }) => ({ offset: Math.min(1, Math.max(0, t / E)), ...k }));
+  for (let i = 1; i < frames.length; i++) frames[i].offset = Math.max(frames[i].offset, frames[i - 1].offset);
+  return node.animate(frames, { duration: E, delay: -offsetMs, fill: "both" });
+}
+const smooth = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+/** A layer that drifts through the hold (the clash to the exit: x px, s scale at its end, smoothstep) and punches at
+ *  its surges (each { at, x, s } added at the surge's peak and gone by its end), as one track (no two animations on one
+ *  property of one node: the later would hide the earlier). */
+function holdTrack(node, tl, offsetMs, end, punches = []) {
+  const C = tl.clashMs, X = tl.exitMs, E = tl.endMs;
+  const at = (t) => { const u = smooth((t - C) / Math.max(1, X - C)); return { x: end.x * u, s: 1 + (end.s - 1) * u }; };
+  const tf = (v) => `translateX(${px(v.x)}) scale(${v.s.toFixed(4)})`;
+  const keys = [{ t: 0, transform: tf(at(0)) }, { t: C, transform: tf(at(C)), easing: "linear" }];
+  for (const q of punches) {
+    if (q.at < C || q.at + SURGE.ms > X) continue;
+    const a = at(q.at), p = at(q.at + SURGE.peak), b = at(q.at + SURGE.ms);
+    keys.push({ t: q.at, transform: tf(a), easing: "cubic-bezier(.2,.7,.3,1)" },
+      { t: q.at + SURGE.peak, transform: tf({ x: p.x + q.x, s: p.s * q.s }), easing: "cubic-bezier(.3,0,.2,1)" },
+      { t: q.at + SURGE.ms, transform: tf(b), easing: "linear" });
+  }
+  keys.push({ t: X, transform: tf(at(X)) }, { t: E, transform: tf(at(X)) });
+  return track(node, E, offsetMs, keys);
+}
+/** The surges this side takes part in (vsSurges: its own and the "both" ones). */
+const surgesOf = (surges, side) => surges.filter((q) => q.side === side || q.side === "both");
+/** The camera: a slow push toward "VS" from the clash to the exit (a little more in a longer hold), held through the exit. */
+function camPush(cam, W, H, place, tl, offsetMs) {
+  cam.style.transformOrigin = `${px(place.midX)} ${px(place.midY)}`;
+  const k = lengthShare("vs", tl.endMs), s = 1.03 + 0.035 * k;
+  const dx = (W / 2 - place.midX) * 0.05;
+  anim(cam, [{ transform: "none" }, { transform: `translate(${px(dx)}, ${px(-H * (0.006 + 0.006 * k))}) scale(${s.toFixed(4)})` }], tl.clashMs, Math.max(1, tl.exitMs - tl.clashMs), offsetMs, "cubic-bezier(.3,.05,.6,1)");
+}
+/** The panel's rays: a slow zoom from their focus over the whole show (the canvas only grows, its edges stay out). */
+function raysZoom(panel, fx, fy, tl, offsetMs) {
+  const bg = panel.querySelector?.(".mth-vs-bg");
+  if (!bg) return;
+  bg.style.transformOrigin = `${px(fx)} ${px(fy)}`;
+  anim(bg, [{ transform: "scale(1)" }, { transform: `scale(${(1.04 + 0.03 * lengthShare("vs", tl.endMs)).toFixed(3)})` }], 0, tl.endMs, offsetMs, "cubic-bezier(.25,.1,.25,1)");
+}
+/** Each surge also kicks "VS" (the letters layer, about the word) and gives the stage a small shake. One-off animations
+ *  with no fill: outside their time the clash shake and the word stand as they were. */
+function surgeKicks(stage, letters, place, W, H, surges, offsetMs) {
+  letters.style.transformOrigin = `${px(place.midX)} ${px(place.midY)}`;
+  const a = Math.max(2, Math.min(W, H) * 0.0045);
+  for (const q of surges) {
+    const k = q.side === "both" ? 1.09 : 1.06;
+    letters.animate([{ transform: "none" }, { transform: `scale(${k})`, offset: 0.3 }, { transform: "none" }], { duration: 360, delay: q.at + 40 - offsetMs, easing: "cubic-bezier(.2,.7,.3,1)" });
+    const dir = q.side === "foes" ? -1 : 1;
+    stage.animate([{ transform: "none" }, { transform: `translate(${px(dir * a)}, ${px(-a * 0.5)})` }, { transform: `translate(${px(-dir * a * 0.6)}, ${px(a * 0.35)})` }, { transform: "none" }],
+      { duration: 220, delay: q.at + SURGE.peak - 30 - offsetMs, easing: "linear" });
+  }
 }
 
 function shake(stage, W, H, tl, offsetMs) {
@@ -435,9 +508,10 @@ function frame(ctx) {
   const { root } = ctx;
   root.classList.add("mth-vs");
   if (probeOn()) root.append(el("div", "mth-vs-probe"));
-  const dim = el("div", "mth-vs-dim"), stage = el("div", "mth-vs-stage"), fx = el("div", "mth-vs-fx"), letters = el("div", "mth-vs-letters");
-  root.append(dim, stage, fx, letters);
-  return { dim, stage, fx, letters };
+  const dim = el("div", "mth-vs-dim"), cam = el("div", "mth-vs-cam"), stage = el("div", "mth-vs-stage"), fx = el("div", "mth-vs-fx"), letters = el("div", "mth-vs-letters");
+  cam.append(stage);
+  root.append(dim, cam, fx, letters);
+  return { dim, cam, stage, fx, letters };
 }
 function panelPoly(tear, side, W, H) {
   const pts = tear.map((p) => `${px(p.x)} ${px(p.y)}`).join(", ");
@@ -607,8 +681,10 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
   const { payload, timeline: tl, reduced, offsetMs } = ctx;
   const C = tl.clashMs, X = tl.exitMs;
   const sizes = { ...nameSizes(H), H };
-  const { dim, stage, fx, letters } = frame(ctx);
+  const { dim, cam, stage, fx, letters } = frame(ctx);
   const tear = tearPoints(W, H, seed);
+  const k = lengthShare("vs", tl.endMs);
+  const surges = vsSurges(tl);
   const caps = [];
   const cellCaps = [];
   const badges = [];
@@ -629,7 +705,7 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
         roster.append(made.cell);
         if (made.cap) cellCaps.push(made.cap);
         if (made.badge) badges.push(made.badge);
-        if (!reduced) anim(made.cell, [{ transform: "scale(0.55)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], 80 + q.cell.i * 50, 260, offsetMs);
+        if (!reduced) anim(made.cell, [{ transform: "scale(0.55)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], 80 + q.cell.i * Math.min(50 + 30 * k, (C - 360) / 6), 260, offsetMs);
         continue;
       }
       const card = q.row === "front" ? cast.front[q.i] : cast.back[q.i];
@@ -653,9 +729,16 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
       wrap.append(f.canvas);
       drift.append(wrap);
       if (!reduced) {                                        // rise: back row first, the lead last, landing before the clash
-        const from = 90 + rankOf(q) * Math.min(70, 420 / Math.max(1, slots.length));
+        const from = 90 + rankOf(q) * Math.min(70 + 40 * k, (C - 420) / Math.max(1, slots.length));
         const land = Math.max(from + 240, C - (q.row === "front" && q.i === 0 ? 70 : 130));
         anim(wrap, [{ transform: `translateY(${px(q.h * 0.55)})` }, { transform: "translateY(0px)" }], from, land - from, offsetMs);
+        if (q.row === "front") {                             // breathing through the hold (the picture only: the rise owns the wrap)
+          const period = 2300 + q.i * 260 + (side === "foes" ? 170 : 0), from2 = C + 200 + q.i * 140;
+          f.canvas.style.transformOrigin = "50% 100%";
+          const halves = Math.floor((tl.exitMs - from2) / (period / 2)), even = halves - (halves % 2);
+          if (even >= 2) f.canvas.animate([{ transform: "scale(1, 1)" }, { transform: "scale(1.01, 1.026)" }],
+            { duration: period / 2, delay: from2 - offsetMs, iterations: even, direction: "alternate", easing: "ease-in-out" });
+        }
       }
       const lead = q.row === "front" && q.i === 0;
       const cap = el("div", `mth-vs-cap mth-vs-${side} is-${q.row}${lead ? " is-lead" : ""}`);
@@ -669,9 +752,12 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
     }
     if (cast.more > 0 && !cast.plus) { const m = moreBadge(side, cast.more, W, H, sizes); capLayer.append(m); badges.push(m); }
     if (!reduced) {
-      travel(panel, side === "heroes" ? -1 : 1, W, tl, offsetMs, { dist: W * 0.62 });
-      anim(drift, [{ transform: "none" }, { transform: `translateX(${px((side === "heroes" ? 1 : -1) * W * 0.012)}) scale(1.03)` }], C, Math.max(1, X - C), offsetMs, "cubic-bezier(.3,0,.4,1)");
-      if (roster) anim(roster, [{ transform: "none" }, { transform: `translateX(${px((side === "heroes" ? 1 : -1) * W * 0.006)})` }], C, Math.max(1, X - C), offsetMs, "cubic-bezier(.3,0,.4,1)");
+      const toward = side === "heroes" ? 1 : -1, mine = surgesOf(surges, side);
+      // a surge: the side's panel lunges across the gutter (less when both sides clash again), its figures punch forward
+      travel(panel, -toward, W, tl, offsetMs, { dist: W * 0.62, surges: mine.map((q) => ({ at: q.at, amp: W * (q.side === "both" ? 0.009 : 0.016) })) });
+      holdTrack(drift, tl, offsetMs, { x: toward * W * 0.012, s: 1.03 }, mine.map((q) => ({ at: q.at, x: toward * W * 0.008, s: q.side === "both" ? 1.02 : 1.035 })));
+      if (roster) holdTrack(roster, tl, offsetMs, { x: toward * W * 0.006, s: 1 }, mine.map((q) => ({ at: q.at, x: toward * W * 0.006, s: 1.012 })));
+      raysZoom(panel, leadFocus(side, cast, W, H), H * 0.3, tl, offsetMs);
     }
     stage.append(panel);
   }
@@ -697,7 +783,9 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
   if (!reduced) {
     shake(stage, W, H, tl, offsetMs);
     const order = [...want.map((v) => v.b.cap), ...cellCaps, ...badges];
-    order.forEach((n, i) => slap(n, C + 110 + i * Math.min(55, 700 / order.length), offsetMs));
+    order.forEach((n, i) => slap(n, C + 110 + i * Math.min(55 + 35 * k, (700 + 200 * k) / order.length), offsetMs));
+    camPush(cam, W, H, place, tl, offsetMs);
+    surgeKicks(stage, letters, place, W, H, surges, offsetMs);
   }
   return clashVs(ctx, fx, letters, place, seed);
 }
@@ -707,7 +795,8 @@ function mountStrips(ctx, W, H, dpr, seed) {
   const { payload, timeline: tl, reduced, offsetMs } = ctx;
   const C = tl.clashMs, X = tl.exitMs;
   const sizes = nameSizes(H);
-  const { dim, stage, fx, letters } = frame(ctx);
+  const { dim, cam, stage, fx, letters } = frame(ctx);
+  const surges = vsSurges(tl);
   stage.classList.add("is-strips");
   const nH = payload.sides.heroes.length, nF = payload.sides.foes.length;
   const mode = stripMode(nH, nF);
@@ -728,11 +817,14 @@ function mountStrips(ctx, W, H, dpr, seed) {
   const badges = [];
   const bw = Math.max(3, Math.min(W, H) * 0.0055);
   const over = mode === "cols" ? W * 0.06 : 0;              // cols: a band runs on under the gutter; the panel's tear cuts it
+  // the outer end runs on past the window edge too: the clash overshoot, the surges and the exit's wind-up move a band
+  // toward the other side and never show its outer end (the eyes stay the band's middle; still eyes only)
+  const ext = reduced ? 0 : W * 0.03;
   for (const b of bands) {
     const card = cast[b.side].shown[b.i];
     const sg = b.side === "heroes" ? -1 : 1;
     const band = el("div", `mth-vs-band mth-vs-${b.side}`);
-    const w = b.w + over, x = b.side === "foes" ? b.x - over : b.x;
+    const w = b.w + over + ext, x = b.side === "foes" ? b.x - over : b.x - ext;
     Object.assign(band.style, { left: px(x), top: px(b.y), width: px(w), height: px(b.h) });
     band.style.setProperty("--vs-bw", px(bw));
     band.style.setProperty("--vs-accent", safeAccent(card.color) || SIDE[b.side].accent);
@@ -745,15 +837,19 @@ function mountStrips(ctx, W, H, dpr, seed) {
       const c = el("div", `mth-vs-count is-badge mth-vs-${b.side}`, `×${card.count}`);
       c.style.fontSize = px(Math.max(sizes.front, Math.min(sizes.lead * 1.1, b.h * 0.28)));
       c.style.setProperty("--vs-tilt", `${SIDE[b.side].tilt}deg`);
-      c.style[b.side === "heroes" ? "left" : "right"] = px(Math.max(8, W * 0.018));
+      c.style[b.side === "heroes" ? "left" : "right"] = px(Math.max(8, W * 0.018) + ext);
       c.style.bottom = px(b.h * 0.1);
       band.append(c); badges.push(c);
     }
     holders[b.side].append(band);
     if (!reduced) {
       const stagger = b.i * 70 + (b.side === "foes" ? 35 : 0);
-      travel(band, sg, W, tl, offsetMs, { land: Math.min(C - 100, Math.max(tl.enterMs - 120, 1) + stagger), out: X + b.i * 45, dist: W * 1.02 });
-      anim(push, [{ transform: "scale(1)" }, { transform: "scale(1.075)" }], 0, tl.endMs, offsetMs, "cubic-bezier(.25,.1,.25,1)");
+      const mine = surgesOf(surges, b.side).map((q) => ({ at: q.at + b.i * 45, amp: W * (q.side === "both" ? 0.01 : 0.017) }));
+      travel(band, sg, W, tl, offsetMs, { land: Math.min(C - 100, Math.max(tl.enterMs - 120, 1) + stagger), out: X + b.i * 45, dist: W * 1.02, surges: mine });
+      const zs = 1.045 + 0.05 * lengthShare("vs", tl.endMs), pan = (b.i % 2 ? 1 : -1) * sg * w * (zs - 1) * 0.36;
+      const pz = (u, x) => `translateX(${px(x)}) scale(${(1 + (zs - 1) * u).toFixed(4)})`;
+      track(push, tl.endMs, offsetMs, [{ t: 0, transform: pz(0, 0), easing: "cubic-bezier(.2,.6,.4,1)" }, { t: C, transform: pz(0.3, 0), easing: "linear" },
+        { t: X, transform: pz(1, pan), easing: "linear" }, { t: tl.endMs, transform: pz(1.02, pan) }]);
     }
   }
   const place = vsPlace(payload, W, H, false), { midX, midY } = place;
@@ -768,7 +864,10 @@ function mountStrips(ctx, W, H, dpr, seed) {
     }
   } else {
     gutter(stage, tear, W, H, tl, offsetMs, reduced, midX, midY);
-    if (!reduced) for (const side of ["heroes", "foes"]) anim(holders[side], [{ opacity: 0 }, { opacity: 1 }], 0, 200, offsetMs, "linear");
+    if (!reduced) for (const side of ["heroes", "foes"]) {
+      anim(holders[side], [{ opacity: 0 }, { opacity: 1 }], 0, 200, offsetMs, "linear");
+      raysZoom(holders[side], side === "heroes" ? W * 0.12 : W * 0.88, H * 0.3, tl, offsetMs);
+    }
   }
   for (const side of ["heroes", "foes"]) {
     if (cast[side].more <= 0) continue;
@@ -777,7 +876,12 @@ function mountStrips(ctx, W, H, dpr, seed) {
     stage.append(m); badges.push(m);
   }
   dimIn(dim, tl, offsetMs, reduced);
-  if (!reduced) { shake(stage, W, H, tl, offsetMs); badges.forEach((n, i) => slap(n, C + 110 + i * 55, offsetMs)); }
+  if (!reduced) {
+    shake(stage, W, H, tl, offsetMs);
+    badges.forEach((n, i) => slap(n, C + 110 + i * 55, offsetMs));
+    camPush(cam, W, H, place, tl, offsetMs);
+    surgeKicks(stage, letters, place, W, H, surges, offsetMs);
+  }
   return clashVs(ctx, fx, letters, place, seed);
 }
 

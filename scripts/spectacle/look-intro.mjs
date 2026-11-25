@@ -13,6 +13,11 @@
 // panel rays = a slow zoom; ribbon = a slam along its own axis at the clash and out the other way; title / name plate
 // = a stamp (scale); balloon = a pop from its tail; stage = the clash shake. Reduced motion / "static": the finished
 // composition cuts in at 0 and out at the end, no impact frame.
+// The hold is alive at every length (the user 2026-11-25: the intro may be longer, so a longer show must not be a longer
+// still; intro-layout introExtras): cam = a slow push toward the head with a kick at each beat; the catchphrase is
+// lettered word by word; beats = the title re-stamps with a small shake; with the JoJo pose (art.introPose) rumble words
+// (LETR "rumble", English on every seat) rise one by one beside the figure, the pose's menace; the exit winds up (the band
+// pulls back, the ribbon leans in) before everything leaves.
 //
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square (.mth-intro-probe) cuts in at the
 // show's start, top-left (dev/spectacle-sync.mjs reads x 10, y 10).
@@ -21,7 +26,8 @@ import { bakeBudget, bakeOwners, bakeIdle } from "./bake-budget.mjs";
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
-import { INTRO, bandGeom, ribbonGeom, introBeats, introPalette, fitTitle, fitQuote, placeBalloon, balloonBody, balloonTail, nameDiffers } from "./intro-layout.mjs";
+import { INTRO, bandGeom, ribbonGeom, introBeats, introExtras, INTRO_HOLD, introPalette, fitTitle, fitQuote, placeBalloon, balloonBody, balloonTail, nameDiffers } from "./intro-layout.mjs";
+import { lengthShare } from "./vs-layout.mjs";
 
 const INK = "#0b0d16", PAPER = "#fffdf3";
 const EASE_OUT = "cubic-bezier(.16,1,.3,1)";
@@ -332,6 +338,60 @@ function titleBoxAhead(W, H, g, title, kicker) {
   finally { host.remove(); }
 }
 
+/* ---------------- the pose's menace: rumble words beside the figure ---------------- */
+/** The LETR options of the i-th rumble word (without parent / startAt / at): prepare and mount ask the same. */
+function menaceOpts(H, seed, i, t, X) {
+  return { lang: "en", seed: `menace:${seed}:${i}`, magnitude: 0.55 + 0.12 * i, space: "screen", size: H * (0.062 + 0.008 * i), fit: "exact",
+    keepInView: false, flash: false, alt: " ", rotation: i % 2 ? 7 : -6, hold: Math.max(300, X - t - 120) };
+}
+/** Where the rumble words stand (window px): a rising zigzag beside the figure, on the side with room, clear of the
+ *  balloon and the title ribbon (rects { x, y, w, h }); a spot that cannot be cleared is left out. */
+function menaceSpots(n, g, W, H, wordW, wordH, keepOff) {
+  const hit = (r) => keepOff.some((o) => o && r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h);
+  const out = [];
+  // one side only, the one with room (live check: a word sent round to the other side sat on the face, cut by the window)
+  const right = W * 0.68, roomR = right - (g.x + g.w), roomL = g.x;
+  const sides = roomR >= roomL ? [1] : [-1];
+  for (let i = 0; i < n; i++) {
+    let got = null;
+    for (const sd of sides) {
+      const x0 = sd > 0 ? Math.min(right - wordW / 2, g.x + g.w * 0.9 + wordW * 0.55) : Math.max(wordW / 2 + 8, g.x + g.w * 0.1 - wordW * 0.55);
+      for (const dy of [0, -0.5, 0.5, -1, -1.5, -2, -2.5, -3, -3.5, -4]) {
+        const cx = x0 + sd * (i % 2 ? wordW * 0.32 : 0), cy = g.y + g.h * (0.6 - 0.17 * i) + dy * wordH;
+        const r = { x: cx - wordW / 2, y: cy - wordH / 2, w: wordW, h: wordH };
+        if (r.y < 4 || r.y + r.h > H - 4 || r.x < 4 || r.x + r.w > W - 4 || hit(r)) continue;
+        if (out.some((o) => r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h)) continue;
+        got = r; break;
+      }
+      if (got) break;
+    }
+    if (got) out.push({ ...got, i });
+  }
+  return out;
+}
+/** The rumble words of a posed intro: LETR words started on the shared clock (a late joiner joins them mid-life), none in
+ *  the static version or without LETR. Returns handles. */
+function menace(ctx, letters, g, W, H, seed, ex, keepOff) {
+  const { timeline: tl, reduced, offsetMs, startPage } = ctx;
+  const L = ctx.letters;
+  if (reduced || !L?.word || !L?.play || !ex.menace.length) return [];
+  const handles = [];
+  const words = ex.menace.map((t, i) => { try { return { t, i, w: L.word("rumble", { lang: "en", seed: `menace:${seed}:${i}`, loud: 0.55 + 0.12 * i, long: 0.35 }) }; } catch { return null; } }).filter(Boolean);
+  if (!words.length) return [];
+  const size = H * 0.078, wordW = Math.max(...words.map((v) => v.w.text.length)) * size * 0.62, wordH = size * 1.35;
+  const spots = menaceSpots(words.length, g, W, H, wordW, wordH, keepOff);
+  for (const sp of spots) {
+    const v = words[sp.i];
+    const o = menaceOpts(H, seed, v.i, v.t, tl.exitMs);
+    if (offsetMs > v.t + o.hold) continue;                                    // a late joiner past its life
+    try {
+      const h = L.play(v.w.text, { ...v.w.play, ...o, at: { x: sp.x + sp.w / 2, y: sp.y + sp.h / 2 }, parent: letters, startAt: startPage + v.t });
+      if (h) handles.push(h);
+    } catch (e) { console.warn(`${MODULE_ID} | intro menace`, e); }
+  }
+  return handles;
+}
+
 /* ---------------- the look ---------------- */
 function mountIntro(ctx, W, H, dpr, seed) {
   const { root, payload: p, timeline: tl, reduced, offsetMs } = ctx;
@@ -343,12 +403,15 @@ function mountIntro(ctx, W, H, dpr, seed) {
   for (const [k, v] of Object.entries({ base: pal.base, ray: pal.ray, dot: pal.dot, dark: pal.dark, accent: pal.accent })) root.style.setProperty(`--in-${k}`, v);
   if (probeOn()) root.append(el("div", "mth-intro-probe"));
 
-  const dim = el("div", "mth-in-dim"), stage = el("div", "mth-in-stage"), fx = el("div", "mth-in-fx"), letters = el("div", "mth-in-letters");
-  root.append(dim, stage, fx, letters);
-  void letters;
+  const dim = el("div", "mth-in-dim"), cam = el("div", "mth-in-cam"), stage = el("div", "mth-in-stage"), fx = el("div", "mth-in-fx"), letters = el("div", "mth-in-letters");
+  cam.append(stage);
+  root.append(dim, cam, fx, letters);
 
   const band = bandGeom(W, H, 40), rib = ribbonGeom(W, H);
-  const pic = chosenPicture(ctx, p);
+  const posePic = picOf(ctx, p.pose), pic = posePic ?? picOf(ctx, p.img);       // = chosenPicture (ctx.picture may wrap anew per call)
+  const posed = !!posePic;
+  const quoteWords = p.quote ? p.quote.split(/\s+/).filter(Boolean) : [];
+  const ex = introExtras(tl, { words: quoteWords.length, pose: posed });
   const g = figureGeom(pic, W, H);
   const gEdge = Math.max(7, Math.min(W, H) * 0.012);
 
@@ -392,7 +455,9 @@ function mountIntro(ctx, W, H, dpr, seed) {
   if (p.quote) {
     balloon = el("div", "mth-in-balloon"); pop = el("div", "mth-in-pop");
     bsvg = svgEl("svg", { class: "mth-in-bsvg" });
-    quoteEl = el("div", "mth-in-quote", p.quote);
+    quoteEl = el("div", "mth-in-quote");
+    // word by word (text only, never markup): spans joined by plain spaces, so it wraps exactly like the whole text
+    quoteWords.forEach((w, i) => { if (i) quoteEl.append(" "); quoteEl.append(el("span", "mth-in-word", w)); });
     pop.append(bsvg, quoteEl); balloon.append(pop); stage.append(balloon);
   }
 
@@ -454,13 +519,15 @@ function mountIntro(ctx, W, H, dpr, seed) {
     // dim
     anim(dim, [{ opacity: 0 }, { opacity: 1 }], 0, 220, offsetMs, "linear");
     anim(dim, [{ opacity: 1 }, { opacity: 0 }], X + 120, Math.max(1, E - X - 120), offsetMs, "linear");
-    // the band group: in from the left, out to the right
+    // the band group: in from the left, out to the right after a short pull back (the exit winds up)
     const land = Math.max(1, Math.min(tl.enterMs, C - 120));
+    const wind = X + Math.min(150, (E - X) * 0.28);
     for (const n of [bandEl, cast, front].filter(Boolean)) {
       track(n, E, offsetMs, [
         { t: 0, transform: `translateX(${px(-1.08 * W)})`, easing: EASE_OUT },
         { t: land, transform: "translateX(0px)", easing: "linear" },
-        { t: X, transform: "translateX(0px)", easing: EASE_IN },
+        { t: X, transform: "translateX(0px)", easing: "cubic-bezier(.3,0,.5,1)" },
+        { t: wind, transform: `translateX(${px(-0.014 * W)})`, easing: EASE_IN },
         { t: E, transform: `translateX(${px(1.12 * W)})` }
       ]);
     }
@@ -472,29 +539,53 @@ function mountIntro(ctx, W, H, dpr, seed) {
       { t: C + 110, transform: "translateX(0px)" },
       { t: E, transform: "translateX(0px)" }
     ]);
-    anim(drift, [{ transform: "none" }, { transform: `translate(${px(0.014 * W)}, ${px(-0.006 * H)}) scale(1.03)` }], C, Math.max(1, X - C), offsetMs, "cubic-bezier(.3,0,.4,1)");
+    anim(drift, [{ transform: "none" }, { transform: `translate(${px(0.014 * W)}, ${px(-0.006 * H)}) scale(1.03)` }], C, Math.max(1, X - C), offsetMs, "cubic-bezier(.3,.05,.6,1)");
     // ribbon: waits off the right, slams in along its axis at the clash, leaves to the left
     track(slide, E, offsetMs, [
       { t: 0, transform: `translateX(${px(span)})` },
       { t: Math.max(1, C - 150), transform: `translateX(${px(span)})`, easing: EASE_IN },
       { t: C, transform: `translateX(${px(-0.018 * W)})`, easing: EASE_OUT },
       { t: C + 170, transform: "translateX(0px)" },
-      { t: Math.min(E - 1, X + 40), transform: "translateX(0px)", easing: EASE_IN },
+      { t: Math.min(E - 1, X + 20), transform: "translateX(0px)", easing: "cubic-bezier(.3,0,.5,1)" },
+      { t: Math.min(E - 1, X + 20 + Math.min(140, (E - X) * 0.26)), transform: `translateX(${px(0.012 * W)})`, easing: EASE_IN },
       { t: E, transform: `translateX(${px(-span)})` }
     ]);
     anim(titleEl, [{ transform: "scale(1.5)", opacity: 0 }, { transform: "scale(0.95)", opacity: 1, offset: 0.55 }, { transform: "scale(1)", opacity: 1 }], C + 10, 240, offsetMs);
     if (kick) anim(kick, [{ transform: "scale(1.7)", opacity: 0 }, { transform: "scale(0.94)", opacity: 1, offset: 0.55 }, { transform: "scale(1)", opacity: 1 }], C + 120, 220, offsetMs);
     if (pop) {
-      anim(pop, [{ transform: "scale(0.25)", opacity: 0 }, { transform: "scale(1.06)", opacity: 1, offset: 0.6 }, { transform: "scale(1)", opacity: 1 }], C + 290, 280, offsetMs);
+      anim(pop, [{ transform: "scale(0.25)", opacity: 0 }, { transform: "scale(1.06)", opacity: 1, offset: 0.6 }, { transform: "scale(1)", opacity: 1 }], ex.balloonAt, 280, offsetMs);
+      if (ex.wordMs) [...quoteEl.querySelectorAll(".mth-in-word")].forEach((w, i) => anim(w, [{ opacity: 0 }, { opacity: 1 }], ex.balloonAt + 110 + i * ex.wordMs, 130, offsetMs, "linear"));
       anim(balloon, [{ transform: "scale(1)", opacity: 1 }, { transform: "scale(0.86)", opacity: 0 }], X + 60, Math.max(1, Math.min(220, E - X - 60)), offsetMs, EASE_IN);
       balloon.style.transformOrigin = pop.style.transformOrigin;
     }
     // the clash shake
     const s = Math.max(3, Math.min(W, H) * 0.007);
     anim(stage, [{ transform: "none" }, { transform: `translate(${px(-s)}, ${px(s * 0.5)})` }, { transform: `translate(${px(s * 0.7)}, ${px(-s * 0.4)})` }, { transform: `translate(${px(-s * 0.3)}, ${px(s * 0.2)})` }, { transform: "none" }], C, 240, offsetMs, "linear");
+    // the camera: a slow push toward the head from the hit to the exit, a kick at each beat (one track: no two animations
+    // on one node), held through the exit
+    const k = lengthShare("intro", E), cs = 1.03 + 0.035 * k, smooth = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+    // mostly linear (a smoothstep alone stalls through the last part of a long hold)
+    const camAt = (t) => { const v = Math.min(1, Math.max(0, (t - C) / Math.max(1, X - C))), u = 0.6 * v + 0.4 * smooth(v); return { x: -0.012 * W * u, y: 0.008 * H * u, s: 1 + (cs - 1) * u }; };
+    const ct = (v) => `translate(${px(v.x)}, ${px(v.y)}) scale(${v.s.toFixed(4)})`;
+    cam.style.transformOrigin = `${px(g.head.x)} ${px(g.head.y)}`;
+    const ck = [{ t: 0, transform: "none" }, { t: C, transform: ct(camAt(C)), easing: "linear" }];
+    for (const b of ex.beats) {
+      const a = camAt(b), pk = camAt(b + 80), z = camAt(b + INTRO_HOLD.beatMs);
+      ck.push({ t: b, transform: ct(a), easing: "cubic-bezier(.2,.8,.3,1)" }, { t: b + 80, transform: ct({ ...pk, s: pk.s * 1.022 }), easing: "cubic-bezier(.3,0,.2,1)" }, { t: b + INTRO_HOLD.beatMs, transform: ct(z), easing: "linear" });
+    }
+    ck.push({ t: X, transform: ct(camAt(X)) }, { t: E, transform: ct(camAt(X)) });
+    track(cam, E, offsetMs, ck);
+    // the beats: the title re-stamps (and the name plate after it), a small shake (one-off, no fill: the stamp and the
+    // clash shake stand as they were outside it)
+    for (const b of ex.beats) {
+      titleEl.animate([{ transform: "scale(1)" }, { transform: "scale(1.07)", offset: 0.3 }, { transform: "scale(1)" }], { duration: 360, delay: b + 30 - offsetMs, easing: "cubic-bezier(.2,.7,.3,1)" });
+      if (kick) kick.animate([{ transform: "scale(1)" }, { transform: "scale(1.1)", offset: 0.35 }, { transform: "scale(1)" }], { duration: 300, delay: b + 110 - offsetMs, easing: "cubic-bezier(.2,.7,.3,1)" });
+      stage.animate([{ transform: "none" }, { transform: `translate(${px(s * 0.6)}, ${px(-s * 0.4)})` }, { transform: `translate(${px(-s * 0.4)}, ${px(s * 0.3)})` }, { transform: "none" }], { duration: 200, delay: b + 60 - offsetMs, easing: "linear" });
+    }
   }
   const hit = titleHit(ctx, fx, lay.titleBox, seed, W, H);
-  return hit ? [hit] : [];
+  const keepOff = [lay.titleBox, lay.balloon, lay.titleBox && { x: lay.titleBox.x - W * 0.04, y: lay.titleBox.y - H * 0.08, w: lay.titleBox.w + W * 0.08, h: lay.titleBox.h + H * 0.1 }];
+  return [...(hit ? [hit] : []), ...menace(ctx, letters, g, W, H, seed, ex, keepOff)];
 }
 
 // one bake step per idle slot; while another show is on screen only a slot it leaves free, never forced (wave 2 T8)
@@ -510,13 +601,24 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   try { for (const s of [`${Math.round(INTRO.title.size * H)}px Titles`, `${Math.round(INTRO.quote.size * H)}px Comic`, "bold 20px Comic"]) fonts.push(document.fonts.load(s).catch(() => {})); } catch { /* no font API */ }
   if (!payload) return;
   const load = async (url) => (!url || /\.svg([?#]|$)/i.test(url) ? null : await warm(url));
-  const pic = (await load(payload.pose)) ?? (await load(payload.img));
+  const posePic = await load(payload.pose);
+  const pic = posePic ?? (await load(payload.img));
   const g = figureGeom(pic, W, H), pal = introPalette(payload.color);
   for (let done = false; !done;) { await idle(); if (late()) return; done = panelStep(W, H, pal, g); panelOwners.claim(panelKey(W, H, pal, g), showId); }
   if (pic) {
     await idle();
     if (late()) return;
     figureCanvas(pic, g, pal.accent, dpr);
+  }
+  // the pose's rumble words: planned once here (the engine's settle memo serves the mount's play), one per idle slot
+  if (posePic && !reduced && L?.word && L?.measure && showId != null) {
+    const tl = normalizeTimeline(introBeats(tableMs, reduced), tableMs, reduced);
+    const ex = introExtras(tl, { words: payload.quote ? payload.quote.split(/\s+/).filter(Boolean).length : 0, pose: true });
+    for (const [i, t] of ex.menace.entries()) {
+      await idle();
+      if (late()) return;
+      try { const w = L.word("rumble", { lang: "en", seed: `menace:${showId}:${i}`, loud: 0.55 + 0.12 * i, long: 0.35 }); L.measure(w.text, { ...w.play, ...menaceOpts(H, showId, i, t, tl.exitMs) }); } catch { /* the mount plans it */ }
+    }
   }
   const I = L?.impact;
   if (!I?.play || reduced || showId == null || !Number.isFinite(startPage)) return;
