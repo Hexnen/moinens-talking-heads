@@ -14,8 +14,10 @@
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square cuts in at the show's start, top-left
 // (dev/spectacle-sync.mjs reads x 10, y 10). Off by default: it is a test mark, not part of the look.
 import { MODULE_ID, EDGE } from "../constants.mjs";
+import { normalizeTimeline } from "./timeline.mjs";
 import { bakeBudget } from "./bake-budget.mjs";
-import { sideCast, sideSlots, tearPoints, tearX, vsBeats, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX } from "./vs-layout.mjs";
+import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
+import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX } from "./vs-layout.mjs";
 
 const SIDE = {
   heroes: { accent: "#ffe72a", dark: "#0b1a3a", base: "#1c4c9c", ray: "#2f6fd0", dot: "#6f9cf0", capBg: "#ffe72a", capInk: "#0b0d16", capEdge: "#0b0d16", tilt: -2.2 },
@@ -42,6 +44,9 @@ function anim(node, keyframes, from, ms, offsetMs, easing = EASE_OUT) {
 const info = new WeakMap();   // bitmap -> { alpha, top }  (has transparency; first opaque row share)
 const baked = new WeakMap();  // bitmap -> Map(key -> canvas)
 const bakes = bakeBudget({ maxBytes: 128 * 1024 * 1024, perMap: 7 }); // all baked figures together stay under a byte budget (review S11)
+const kept = new WeakSet();   // canvases the budget keeps (destroy() leaves them alone; the next show shows them again)
+/** Release scratch canvases now (their backing store goes at once, not at a later GC: wave 1 perf P5). */
+export function drop(...cs) { for (const c of cs) { try { if (c && !kept.has(c)) { c.width = 0; c.height = 0; } } catch { /* a test double */ } } }
 
 export function analyse(bm) {
   let a = info.get(bm);
@@ -66,7 +71,7 @@ export function analyse(bm) {
 
 /** Fill the alpha of `src` with `color`, grown by `r` px (ring of copies), onto a new canvas of the same size. */
 export function grown(src, r, color) {
-  const c = new OffscreenCanvas(src.width, src.height), x = c.getContext("2d");
+  const c = new OffscreenCanvas(src.width, src.height), x = c.getContext("2d");   // the caller drops it after use
   const steps = Math.max(12, Math.min(20, Math.round(r * 1.4)));
   for (let k = 0; k < steps; k++) { const t = (k / steps) * Math.PI * 2; x.drawImage(src, Math.cos(t) * r, Math.sin(t) * r); }
   x.drawImage(src, 0, 0);
@@ -103,7 +108,7 @@ function silhouette(w, h, side) {
  * = the silhouette. back: darker toward the side's dark tone and faded at its lower edge (it stands behind).
  * Returns { canvas, w, h, padL, padT } in CSS px (the canvas is CSS-scaled; its pixels follow dpr, capped by the source).
  */
-function figure(pic, boxH, side, back, dpr) {
+function figure(pic, boxH, side, back, dpr, used = null) {
   const s = SIDE[side];
   const kind = !pic?.bitmap ? "sil" : analyse(pic.bitmap).alpha ? "cut" : "frame";
   // source rect: cut-outs lose their empty top, full frames are cropped to at most 0.78 : 1 around the middle
@@ -120,22 +125,26 @@ function figure(pic, boxH, side, back, dpr) {
   let cache = pic?.bitmap ? baked.get(pic.bitmap) : null;
   const hit = cache ? bakes.get(cache, key) : null;
   const cw = Math.max(2, Math.round((w + padX * 2) * k)), ch = Math.max(2, Math.round((h + padT * 2) * k));
+  const box = (canvas) => ({ canvas, w: w + padX * 2, h: h + padT * 2, padL: padX, padT, kind });
+  // wave 1 perf P5: the cached canvas is the one shown (no copy per show); a copy only when this mount shows it already
+  if (hit && used && !used.has(hit) && !hit.isConnected) { used.add(hit); return box(hit); }
   const out = document.createElement("canvas");
   out.width = cw; out.height = ch;
   const ox = out.getContext("2d");
-  if (hit) { ox.drawImage(hit, 0, 0); return { canvas: out, w: w + padX * 2, h: h + padT * 2, padL: padX, padT, kind }; }
+  if (hit) { ox.drawImage(hit, 0, 0); return box(out); }
   const pw = Math.round(w * k), ph = Math.round(h * k);
   const pc = new OffscreenCanvas(cw, ch), px2 = pc.getContext("2d");
   const X = Math.round(padX * k), Y = Math.round(padT * k);
-  if (kind === "sil") px2.drawImage(silhouette(pw, ph, side), X, Y);
+  if (kind === "sil") { const sil = silhouette(pw, ph, side); px2.drawImage(sil, X, Y); drop(sil); }
   else px2.drawImage(pic.bitmap, sx, sy, sw, sh, X, Y, pw, ph);
   const x = ox;
   if (kind === "cut") {
-    const dupC = grown(pc, t * k, s.accent), inkC = grown(pc, t * k, INK);
-    x.drawImage(grown(dupC, t * 0.55 * k, INK), dup.x * k, dup.y * k);   // the duplicate keeps its own thin keyline
+    const dupC = grown(pc, t * k, s.accent), inkC = grown(pc, t * k, INK), dupInk = grown(dupC, t * 0.55 * k, INK);
+    x.drawImage(dupInk, dup.x * k, dup.y * k);   // the duplicate keeps its own thin keyline
     x.drawImage(dupC, dup.x * k, dup.y * k);
     x.drawImage(inkC, 0, 0);
     x.drawImage(pc, 0, 0);
+    drop(dupC, inkC, dupInk);
   } else if (kind === "frame") {
     x.drawImage(pc, 0, 0);
     // soft sides + top (the bust edge rule for full frames), hard bottom (the panel edge crops it)
@@ -148,9 +157,12 @@ function figure(pic, boxH, side, back, dpr) {
     x.fillStyle = gy; x.fillRect(0, 0, cw, ch);
     x.globalCompositeOperation = "source-over";
   } else {
-    x.drawImage(grown(pc, Math.max(2, h * 0.008) * k, s.accent), 0, 0);
+    const rim = grown(pc, Math.max(2, h * 0.008) * k, s.accent);
+    x.drawImage(rim, 0, 0);
     x.drawImage(pc, 0, 0);
+    drop(rim);
   }
+  drop(pc);
   if (back) {
     x.globalCompositeOperation = "source-atop";
     x.globalAlpha = 0.42; x.fillStyle = s.dark; x.fillRect(0, 0, cw, ch);
@@ -163,9 +175,10 @@ function figure(pic, boxH, side, back, dpr) {
   }
   if (pic?.bitmap) {
     if (!cache) { cache = new Map(); baked.set(pic.bitmap, cache); }
-    const keep = new OffscreenCanvas(cw, ch); keep.getContext("2d").drawImage(out, 0, 0); bakes.put(cache, key, keep);
+    bakes.put(cache, key, out); kept.add(out);                          // kept as it is: no second canvas for the cache
+    used?.add(out);
   }
-  return { canvas: out, w: w + padX * 2, h: h + padT * 2, padL: padX, padT, kind };
+  return box(out);
 }
 
 /* ---------------- eye strips: one band canvas per card ---------------- */
@@ -229,6 +242,7 @@ function bandCanvas(strip, pic, w, h, side, dpr) {
   }
   const sil = silhouette(c.height * 2.2, c.height * 3.2, side);
   x.drawImage(sil, (c.width - sil.width) / 2, -sil.height * 0.08);
+  drop(sil);
   return { canvas: c, from: "sil" };
 }
 
@@ -301,22 +315,67 @@ function slap(node, from, offsetMs) {
   ], from, 260, offsetMs);
 }
 
+/** Where "VS" goes and how big (DOM-free: prepare and mount ask the same). names = figures with names, else eye strips. */
+export function vsPlace(payload, W, H, names) {
+  if (names) { const midY = H * 0.5; return { midX: tearX(W, H, midY), midY, size: Math.max(90, Math.min(W * 0.2, H * 0.24)) }; }
+  const mode = stripMode(payload.sides.heroes.length, payload.sides.foes.length);
+  let midX = W / 2, midY = H / 2;
+  if (mode === "rows") {
+    const nH = stripCast(payload.sides.heroes, payload.more?.heroes, mode).shown.length, nF = stripCast(payload.sides.foes, payload.more?.foes, mode).shown.length;
+    const bands = stripBands(nH, nF, mode, W, H);
+    const lastH = bands.filter((v) => v.side === "heroes").at(-1), firstF = bands.find((v) => v.side === "foes");
+    if (lastH && firstF) midY = (lastH.y + lastH.h + firstF.y) / 2;
+  } else { midY = H * 0.5; midX = tearX(W, H, midY); }
+  const size = mode === "rows" ? Math.max(80, Math.min(W * 0.15, H * 0.2)) : Math.max(90, Math.min(W * 0.18, H * 0.22));
+  return { midX, midY, size };
+}
+/** The LETR options of the "VS" word (without its parent element). */
+function vsWordOpts(place, seed, tl, reduced) {
+  return { space: "screen", at: { x: place.midX, y: place.midY }, size: place.size, fit: "exact", mood: "impact", seed: `vs:${seed}`,
+    flash: false, keepInView: false, alt: "VS", hold: reduced ? Math.max(400, tl.endMs - 350) : Math.max(400, tl.exitMs - tl.clashMs - 200), ...(reduced ? { reduced: true } : {}) };
+}
+/** The impact frame's subject box round "VS" (window px) and its spec (without parent / blowAt). */
+const vsAnchor = (place) => ({ x: place.midX - place.size * 0.75, y: place.midY - place.size * 0.55, w: place.size * 1.5, h: place.size * 1.1 });
+const vsImpact = (seed) => ({ kind: "hit", magnitude: 1.2, seed: `vs:${seed}`, tone: "hero",
+  frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }],
+  hitstop: false, punch: false, figures: false });
+
+/* LETR work done in the lead (wave 1 perf P4): the mount paid L.measure (1.7 ms) and L.impact.play (7.9 ms, 5 of them
+   the raster read-back of its first drawing) in its one task, then the impact's drawings were painted and rastered in the
+   show's first frames (3-4 frames of 9-13 ms at every start). prepare() now measures the word (the contact instant is kept
+   by its options; the engine's settle memo then serves the play) and CALLS the impact there, with the same spec, its blow
+   at the clash and a box subject equal to the mount's anchor, into an fx layer the mount adopts: the engine paints its
+   drawings ahead between frames, long before the show starts. Anything that differs at the mount (window size, place,
+   start instant) stops that handle and plays a fresh one exactly as before. */
+const contacts = new Map(); // JSON of the word's options -> contactMs (a few entries)
+function contactOf(L, opts) {
+  const key = JSON.stringify(opts);
+  if (contacts.has(key)) return contacts.get(key);
+  let c = 0;
+  try { c = Number(L.measure?.("VS", opts)?.plan?.contactMs) || 0; } catch { c = 0; }
+  contacts.set(key, c);
+  while (contacts.size > 8) contacts.delete(contacts.keys().next().value);
+  return c;
+}
+const ahead = impactAhead();
+const aheadKey = (W, H, place) => `${W}x${H}|${Math.round(place.midX)},${Math.round(place.midY)}|${Math.round(place.size)}`;
+
 /** "VS": LETR lettering + a non-scene impact frame at the clash, or CSS lettering without LETR. Returns handles. */
-function clashVs(ctx, fx, letters, midX, midY, vsSize, seed) {
+function clashVs(ctx, fx, letters, place, seed) {
   const { timeline: tl, reduced, offsetMs, startPage } = ctx;
   const L = ctx.letters, C = tl.clashMs, X = tl.exitMs;
+  const { midX, midY, size: vsSize } = place;
   const handles = [];
+  const box = vsAnchor(place);
   const anchor = el("div", "mth-vs-anchor");
-  Object.assign(anchor.style, { left: px(midX - vsSize * 0.75), top: px(midY - vsSize * 0.55), width: px(vsSize * 1.5), height: px(vsSize * 1.1) });
+  Object.assign(anchor.style, { left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h) });
   fx.append(anchor);
   let word = null;
   if (L?.play) {
     try {
-      const opts = { space: "screen", at: { x: midX, y: midY }, parent: letters, size: vsSize, fit: "exact", mood: "impact", seed: `vs:${seed}`,
-        flash: false, keepInView: false, alt: "VS", hold: reduced ? Math.max(400, tl.endMs - 350) : Math.max(400, X - C - 200), ...(reduced ? { reduced: true } : {}) };
-      let contact = 0;
-      try { contact = Number(L.measure?.("VS", opts)?.plan?.contactMs) || 0; } catch { contact = 0; }
-      word = L.play("VS", { ...opts, startAt: reduced ? startPage : startPage + C - contact });
+      const opts = vsWordOpts(place, seed, tl, reduced);
+      const contact = contactOf(L, opts);
+      word = L.play("VS", { ...opts, parent: letters, startAt: reduced ? startPage : startPage + C - contact });
       if (word) handles.push(word);
     } catch (e) { console.warn(`${MODULE_ID} | VS lettering`, e); word = null; }
   }
@@ -331,13 +390,19 @@ function clashVs(ctx, fx, letters, midX, midY, vsSize, seed) {
     }
   }
   const I = L?.impact;
-  if (I?.play && !reduced && offsetMs < C + 200) {
-    try {
-      const h = I.play({ kind: "hit", magnitude: 1.2, subject: anchor, seed: `vs:${seed}`, parent: fx, tone: "hero",
-        frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }],
-        hitstop: false, punch: false, figures: false, blowAt: startPage + C });
-      if (h) handles.push(h);
-    } catch (e) { console.warn(`${MODULE_ID} | VS impact`, e); }
+  const W = ctx.root.clientWidth || innerWidth, H = ctx.root.clientHeight || innerHeight;
+  const pre = ahead.take(ctx.root?.dataset?.show, aheadKey(W, H, place), startPage + C);
+  if (pre && !reduced && offsetMs < C + 200) {
+    handles.push(pre.handle);
+    adoptLayer(pre.layer, fx);                                  // the impact's own layer moves into this show's fx
+  } else {
+    if (pre) { try { pre.handle.stop?.(); } catch { /* gone */ } }
+    if (I?.play && !reduced && offsetMs < C + 200) {
+      try {
+        const h = I.play({ ...vsImpact(seed), subject: anchor, parent: fx, blowAt: startPage + C });
+        if (h) handles.push(h);
+      } catch (e) { console.warn(`${MODULE_ID} | VS impact`, e); }
+    }
   }
   return handles;
 }
@@ -364,7 +429,12 @@ function panelPoly(tear, side, W, H) {
   const pts = tear.map((p) => `${px(p.x)} ${px(p.y)}`).join(", ");
   return side === "heroes" ? `polygon(0px 0px, ${pts}, 0px ${px(H)})` : `polygon(${px(W)} 0px, ${pts}, ${px(W)} ${px(H)})`;
 }
-function sidePanel(side, lead, tear, W, H, focusX) {
+/** The rays' focus x of a side's panel with figures: the lead's slot (prepare and mount ask the same). */
+function leadFocus(side, cast, W, H) {
+  const q = sideSlots(cast.front.length, cast.back.length, side, W, H).find((v) => v.row === "front" && v.i === 0);
+  return q ? q.cx : side === "heroes" ? W * 0.25 : W * 0.75;
+}
+function sidePanel(side, lead, tear, W, H, focusX, dpr) {
   const s = SIDE[side];
   const panel = el("div", `mth-vs-panel mth-vs-${side}`);
   panel.style.clipPath = panelPoly(tear, side, W, H);
@@ -374,15 +444,102 @@ function sidePanel(side, lead, tear, W, H, focusX) {
   panel.style.setProperty("--vs-dot", s.dot);
   panel.style.setProperty("--vs-dark", s.dark);
   const bg = el("div", "mth-vs-bg");
-  bg.style.setProperty("--vs-fx", px(focusX));
-  bg.style.setProperty("--vs-fy", px(H * 0.3));
-  bg.style.setProperty("--vs-pitch", px(Math.max(7, Math.min(W, H) * 0.011)));
+  const spec = panelSpec(side, W, H, focusX, dpr);
+  try {
+    const c = takePanel(spec);
+    Object.assign(c.style, { left: px(spec.x0), width: px(spec.x1 - spec.x0) });
+    bg.append(c);
+  } catch (e) { console.warn(`${MODULE_ID} | VS panel`, e); }  // the panel's flat base colour stays
   panel.append(bg);
   return panel;
 }
 
+/* ---------------- the panel picture: sunburst rays from the lead, halftone dots, vignette ---------------- */
+// Baked into a canvas during the lead, not CSS gradients (wave 1 perf P2): the window-size repeating-conic-gradient with
+// a tiled radial-gradient halftone and a vignette cost a 66 ms raster task in the GPU process on the first VS of a fresh
+// browser (the intro already bakes its panel for the same reason, look-intro.mjs panelBake). The canvas paints the same
+// picture as the old CSS: the rays of the CSS repeating conic (0 = up, clockwise: one ray of `ray` deg every `period` deg
+// from `from`), one dot per pitch x pitch tile (radius = the CSS stop share of the tile's half diagonal), the vignette
+// (transparent to 18 %, `vig` black from 78 % of the distance to the farthest corner). Software canvas (read back once
+// per layer while baking, so the raster happens in the bake's idle slots, never in a frame of the show).
+export const PANEL = Object.freeze({
+  heroes: Object.freeze({ from: 3, ray: 5, period: 12, dot: 0.315, vig: 0.42 }),   // CSS: dots 0 30 % -> 33 %
+  foes: Object.freeze({ from: -4, ray: 4, period: 13, dot: 0.275, vig: 0.5 })      // CSS: dots 0 26 % -> 29 %
+});
+/** What a side's panel picture is (pure). The canvas covers only the part of the window the side's torn clip can show
+ *  (every seed: TEAR's slash +- its teeth), x0..x1 in window px; k = canvas px per CSS px. */
+export function panelSpec(side, W, H, focusX, dpr = 1) {
+  const s = SIDE[side], P = PANEL[side];
+  const reach = (TEAR.jag + 0.002) * W;
+  const x0 = side === "heroes" ? 0 : Math.max(0, Math.floor(Math.min(TEAR.top, TEAR.bottom) * W - reach) - 2);
+  const x1 = side === "heroes" ? Math.min(W, Math.ceil(Math.max(TEAR.top, TEAR.bottom) * W + reach) + 2) : W;
+  const k = Math.max(1, Math.min(2, Number(dpr) || 1));
+  return { side, W, H, x0, x1, k, fx: focusX, fy: H * 0.3, pitch: Math.max(7, Math.min(W, H) * 0.011), base: s.base, rayC: s.ray, dotC: s.dot, ...P,
+    key: `${side}|${W}x${H}|${Math.round(focusX * 10)}|${k}` };
+}
+/** The ray wedges in canvas angles (radians, 0 = right, clockwise): [[a0, a1], ...] (pure). */
+export function panelRays(spec) {
+  const out = [], d2r = Math.PI / 180;
+  for (let a = 0; a < 360; a += spec.period) out.push([(spec.from + a - 90) * d2r, (spec.from + Math.min(a + spec.ray, 360) - 90) * d2r]);
+  return out;
+}
+/** Paint layer `layer` (0 = base + rays, 1 = halftone, 2 = vignette) of the panel onto a 2D context of the canvas. */
+export function paintPanel(x, spec, layer, makeCanvas = (w, h) => new OffscreenCanvas(w, h)) {
+  const { W, H, fx, fy, k } = spec;
+  x.setTransform(k, 0, 0, k, -spec.x0 * k, 0);
+  if (layer === 0) {
+    x.fillStyle = spec.base; x.fillRect(spec.x0, 0, spec.x1 - spec.x0, H);
+    const R = Math.hypot(W, H) * 1.2;
+    x.fillStyle = spec.rayC; x.beginPath();
+    for (const [a0, a1] of panelRays(spec)) { x.moveTo(fx, fy); x.arc(fx, fy, R, a0, a1); x.closePath(); }
+    x.fill();
+  } else if (layer === 1) {
+    // a tile of 4 x 4 dots at an integer size, scaled to the exact pitch (the CSS tiles start at the box's 0 0)
+    const n = Math.max(2, Math.round(spec.pitch * k * 4)), tile = makeCanvas(n, n), t = tile.getContext("2d");
+    const tp = n / 4, r = tp * Math.SQRT1_2 * spec.dot;
+    t.fillStyle = spec.dotC;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { t.beginPath(); t.arc(tp * (i + 0.5), tp * (j + 0.5), r, 0, Math.PI * 2); t.fill(); }
+    const pat = x.createPattern(tile, "repeat");
+    pat.setTransform?.(new DOMMatrix().scale(spec.pitch / tp));
+    x.fillStyle = pat; x.fillRect(spec.x0, 0, spec.x1 - spec.x0, H);
+    try { tile.width = 0; tile.height = 0; } catch { /* a test double */ }
+  } else {
+    const far = Math.max(Math.hypot(fx, fy), Math.hypot(W - fx, fy), Math.hypot(fx, H - fy), Math.hypot(W - fx, H - fy));
+    const v = x.createRadialGradient(fx, fy, 0, fx, fy, far);
+    v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(0.18, "rgba(0,0,0,0)"); v.addColorStop(0.78, `rgba(0,0,0,${spec.vig})`); v.addColorStop(1, `rgba(0,0,0,${spec.vig})`);
+    x.fillStyle = v; x.fillRect(spec.x0, 0, spec.x1 - spec.x0, H);
+  }
+  x.setTransform(1, 0, 0, 1, 0, 0);
+}
+const PANEL_LAYERS = 3;
+const panelBakes = new Map(); // key -> { canvas, layers } baked ahead for the next show (taken by its mount; at most 4)
+function newPanel(spec) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(2, Math.round((spec.x1 - spec.x0) * spec.k)); c.height = Math.max(2, Math.round(spec.H * spec.k));
+  c.className = "mth-vs-bgc";
+  return { canvas: c, ctx: c.getContext("2d", { willReadFrequently: true }), layers: 0 };
+}
+/** Bake ahead, one layer per call (prepare: one per idle slot). -> true when the panel is complete. */
+function bakePanelStep(spec) {
+  let b = panelBakes.get(spec.key);
+  if (!b) {
+    b = newPanel(spec); panelBakes.set(spec.key, b);
+    while (panelBakes.size > 4) { const [k0, o] = panelBakes.entries().next().value; panelBakes.delete(k0); o.canvas.width = 0; o.canvas.height = 0; }
+  }
+  if (b.layers < PANEL_LAYERS) { paintPanel(b.ctx, spec, b.layers++); b.ctx.getImageData(0, 0, 1, 1); }   // raster it now, not in the show's frame
+  return b.layers >= PANEL_LAYERS;
+}
+/** The panel's canvas for a mount: the one baked ahead (finished here if the lead ran out), else baked now. The show owns
+ *  it from here (destroy() shrinks it). */
+function takePanel(spec) {
+  while (!bakePanelStep(spec)) { /* finish what the lead left */ }
+  const b = panelBakes.get(spec.key);
+  panelBakes.delete(spec.key);
+  return b.canvas;
+}
+
 /** Full figures with names (vsNames on). */
-function mountFigures(ctx, W, H, dpr, seed) {
+function mountFigures(ctx, W, H, dpr, seed, used) {
   const { payload, timeline: tl, reduced, offsetMs } = ctx;
   const C = tl.clashMs, X = tl.exitMs;
   const sizes = nameSizes(H);
@@ -394,15 +551,14 @@ function mountFigures(ctx, W, H, dpr, seed) {
     const s = SIDE[side];
     const cast = sideCast(payload.sides[side], payload.more[side]);
     const slots = sideSlots(cast.front.length, cast.back.length, side, W, H);
-    const leadSlot = slots.find((q) => q.row === "front" && q.i === 0);
-    const panel = sidePanel(side, cast.front[0], tear, W, H, leadSlot ? leadSlot.cx : side === "heroes" ? W * 0.25 : W * 0.75);
+    const panel = sidePanel(side, cast.front[0], tear, W, H, leadFocus(side, cast, W, H), dpr);
     const drift = el("div", "mth-vs-drift"), capLayer = el("div", "mth-vs-caps");
     panel.append(drift, capLayer);
     const rankOf = (q) => (q.row === "back" ? q.i : cast.back.length + (cast.front.length - 1 - q.i));
     for (const q of slots.slice().sort((a, b) => a.z - b.z)) {
       const card = q.row === "front" ? cast.front[q.i] : cast.back[q.i];
       if (!card) continue;
-      const f = figure(picOf(ctx, card.img), q.h, side, q.row === "back", dpr);
+      const f = figure(picOf(ctx, card.img), q.h, side, q.row === "back", dpr, used);
       const wrap = el("div", `mth-vs-fig is-${q.row} is-${f.kind}`);
       wrap.style.zIndex = String(q.z);
       Object.assign(wrap.style, { left: px(q.cx - f.w / 2), top: px(q.bottom - q.h - f.padT), width: px(f.w), height: px(f.h) });
@@ -442,7 +598,7 @@ function mountFigures(ctx, W, H, dpr, seed) {
     }
     stage.append(panel);
   }
-  const midY = H * 0.5, midX = tearX(W, H, midY);
+  const place = vsPlace(payload, W, H, true), { midX, midY } = place;
   const g = gutter(stage, tear, W, H, tl, offsetMs, reduced, midX, midY);
   // captions: measured, lead first, kept off each other, off the gutter and inside the window
   const want = [];
@@ -466,7 +622,7 @@ function mountFigures(ctx, W, H, dpr, seed) {
     const order = want.map((v) => v.b.cap);
     [...order, ...badges].forEach((n, i) => slap(n, C + 110 + i * 55, offsetMs));
   }
-  return clashVs(ctx, fx, letters, midX, midY, Math.max(90, Math.min(W * 0.2, H * 0.24)), seed);
+  return clashVs(ctx, fx, letters, place, seed);
 }
 
 /** Pictures only (vsNames off): eye strips, heroes vs foes. */
@@ -485,7 +641,7 @@ function mountStrips(ctx, W, H, dpr, seed) {
   const holders = {};
   for (const side of ["heroes", "foes"]) {
     const lead = cast[side].shown[0];
-    if (mode === "cols") holders[side] = sidePanel(side, lead, tear, W, H, side === "heroes" ? W * 0.12 : W * 0.88);
+    if (mode === "cols") holders[side] = sidePanel(side, lead, tear, W, H, side === "heroes" ? W * 0.12 : W * 0.88, dpr);
     else {
       holders[side] = el("div", `mth-vs-rowset mth-vs-${side}`);
       holders[side].style.setProperty("--vs-accent", safeAccent(lead?.color) || SIDE[side].accent);
@@ -523,10 +679,9 @@ function mountStrips(ctx, W, H, dpr, seed) {
       anim(push, [{ transform: "scale(1)" }, { transform: "scale(1.075)" }], 0, tl.endMs, offsetMs, "cubic-bezier(.25,.1,.25,1)");
     }
   }
-  let midX = W / 2, midY = H / 2;
+  const place = vsPlace(payload, W, H, false), { midX, midY } = place;
   if (mode === "rows") {
     const lastH = bands.filter((b) => b.side === "heroes").at(-1), firstF = bands.find((b) => b.side === "foes");
-    if (lastH && firstF) midY = (lastH.y + lastH.h + firstF.y) / 2;
     if (lastH && firstF) {                                   // the clash line between them: ink with speed streaks, struck open at the clash
       const zone = el("div", "mth-vs-clashband");
       const top = lastH.y + lastH.h, hh = Math.max(4, firstF.y - top);
@@ -535,7 +690,6 @@ function mountStrips(ctx, W, H, dpr, seed) {
       if (!reduced) anim(zone, [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], C - 30, 160, offsetMs);
     }
   } else {
-    midY = H * 0.5; midX = tearX(W, H, midY);
     gutter(stage, tear, W, H, tl, offsetMs, reduced, midX, midY);
     if (!reduced) for (const side of ["heroes", "foes"]) anim(holders[side], [{ opacity: 0 }, { opacity: 1 }], 0, 200, offsetMs, "linear");
   }
@@ -547,22 +701,41 @@ function mountStrips(ctx, W, H, dpr, seed) {
   }
   dimIn(dim, tl, offsetMs, reduced);
   if (!reduced) { shake(stage, W, H, tl, offsetMs); badges.forEach((n, i) => slap(n, C + 110 + i * 55, offsetMs)); }
-  const vsSize = mode === "rows" ? Math.max(80, Math.min(W * 0.15, H * 0.2)) : Math.max(90, Math.min(W * 0.18, H * 0.22));
-  return clashVs(ctx, fx, letters, midX, midY, vsSize, seed);
+  return clashVs(ctx, fx, letters, place, seed);
 }
 
 const idle = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 100 }) : setTimeout(r, 16)));
-/** Bake ahead (the lead between the GM's start and the first frame): the same figures / face profiles the mount will
- *  ask for, one per idle slot, so the first frame does not pay for them (cold: ~7 ms a figure). */
-async function prepare(payload, { warm, startPage = Infinity } = {}) {
+/** Bake ahead (the lead between the GM's start and the first frame), one piece per idle slot, so the first frame does not
+ *  pay for it: the "VS" word's measure, the impact frame (called here, painted ahead by the engine: wave 1 perf P4), the
+ *  panel pictures (perf P2), the figures / face profiles (cold: ~7 ms a figure). opts (index.mjs prepareLook): warm,
+ *  startPage, letters (the LETR engine), showId, tableMs, reduced. */
+async function prepare(payload, { warm, startPage = Infinity, letters: L = null, showId = null, tableMs = 0, reduced = false } = {}) {
   const late = () => performance.now() > startPage - 250;  // a cold bake can take ~100 ms on a slow seat: never bake into the start, the mount bakes what is left
   const W = document.documentElement.clientWidth || innerWidth, H = document.documentElement.clientHeight || innerHeight;
   const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
   const load = async (url) => (!url || /\.svg([?#]|$)/i.test(url) ? null : await warm(url));
   if (!payload?.sides) return;
-  try { globalThis.MoinenLetters?.measure?.("VS", { space: "screen", size: Math.max(90, Math.min(W * 0.2, H * 0.24)), fit: "exact", mood: "impact" }); } catch { /* warm only */ }
+  const names = showNames();
+  const seed = String(payload.id ?? showId ?? "vs");
+  const place = vsPlace(payload, W, H, names);
+  const tl = normalizeTimeline(vsBeats(tableMs, reduced), tableMs, reduced);
+  if (L?.play) {
+    await idle();
+    if (late()) return;
+    contactOf(L, vsWordOpts(place, seed, tl, reduced));
+    const I = L.impact;
+    if (I?.play && !reduced) callBeforeStart(startPage, () => ahead.call(showId, I, { ...vsImpact(seed), subject: vsAnchor(place) }, { key: aheadKey(W, H, place), blowAt: startPage + tl.clashMs }));
+  }
+  const panelSpecs = [];
   for (const side of ["heroes", "foes"]) {
-    if (showNames()) {
+    if (names) panelSpecs.push(panelSpec(side, W, H, leadFocus(side, sideCast(payload.sides[side], payload.more?.[side]), W, H), dpr));
+    else if (stripMode(payload.sides.heroes.length, payload.sides.foes.length) === "cols") panelSpecs.push(panelSpec(side, W, H, side === "heroes" ? W * 0.12 : W * 0.88, dpr));
+  }
+  for (const spec of panelSpecs) {
+    for (let done = false; !done;) { await idle(); if (late()) return; done = bakePanelStep(spec); }
+  }
+  for (const side of ["heroes", "foes"]) {
+    if (names) {
       const cast = sideCast(payload.sides[side], payload.more?.[side]);
       for (const q of sideSlots(cast.front.length, cast.back.length, side, W, H)) {
         const card = q.row === "front" ? cast.front[q.i] : cast.back[q.i];
@@ -585,13 +758,21 @@ async function prepare(payload, { warm, startPage = Infinity } = {}) {
 export const comicVs = {
   id: "comic-vs",
   prepare,
+  /** The show ended or was dropped before its mount: the impact called ahead for it goes (player.mjs finish). */
+  release: (showId) => ahead.drop(showId),
   timeline: (payload, { tableMs, reduced }) => vsBeats(tableMs, reduced),
   mount(ctx) {
     const { root } = ctx;
     const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
     const seed = String(ctx.payload?.id ?? root.dataset.show ?? "vs");
-    const handles = showNames() ? mountFigures(ctx, W, H, dpr, seed) : mountStrips(ctx, W, H, dpr, seed);
-    return { destroy() { for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } } } };
+    const used = new Set();
+    const handles = showNames() ? mountFigures(ctx, W, H, dpr, seed, used) : mountStrips(ctx, W, H, dpr, seed);
+    return { destroy() {
+      for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } }
+      // this show's own canvases (panels, bands, echoes, copies) release their pixels now; the cached figures stay for the
+      // next show; LETR's canvases (fx / letters layers) are the engine's (wave 1 perf P5)
+      for (const c of root.querySelectorAll?.(".mth-vs-stage canvas") ?? []) drop(c);
+    } };
   }
 };

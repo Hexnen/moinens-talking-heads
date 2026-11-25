@@ -59,20 +59,11 @@
 .mth-vs-anchor { position: absolute; pointer-events: none; }
 .mth-vs-probe { position: absolute; left: 4px; top: 4px; width: 12px; height: 12px; background: #ff00ff; z-index: 9; }
 
-/* panels: flat colour, sunburst rays from the lead, halftone dots fading toward the outer edge */
+/* panels: flat colour, sunburst rays from the lead, halftone dots fading toward the outer edge. The picture is a canvas
+   baked by the look during the lead (look-vs.mjs paintPanel), not CSS gradients: a window-size repeating-conic + tiled
+   radial-gradient halftone cost a 66 ms GPU raster on the first VS of a fresh browser (wave 1 perf P2) */
 .mth-vs-panel { will-change: transform; background: var(--vs-base); }
-.mth-vs-bg {
-  background:
-    radial-gradient(circle at var(--vs-fx) var(--vs-fy), transparent 0 18%, rgb(0 0 0 / .42) 78%),
-    radial-gradient(circle, var(--vs-dot) 0 30%, transparent 33%) 0 0 / var(--vs-pitch) var(--vs-pitch),
-    repeating-conic-gradient(from 3deg at var(--vs-fx) var(--vs-fy), var(--vs-ray) 0 5deg, var(--vs-base) 5deg 12deg);
-}
-.mth-vs-foes .mth-vs-bg {
-  background:
-    radial-gradient(circle at var(--vs-fx) var(--vs-fy), transparent 0 18%, rgb(0 0 0 / .5) 78%),
-    radial-gradient(circle, var(--vs-dot) 0 26%, transparent 29%) 0 0 / var(--vs-pitch) var(--vs-pitch),
-    repeating-conic-gradient(from -4deg at var(--vs-fx) var(--vs-fy), var(--vs-ray) 0 4deg, var(--vs-base) 4deg 13deg);
-}
+.mth-vs-bg canvas { position: absolute; top: 0; height: 100%; display: block; }
 .mth-vs-drift { will-change: transform; transform-origin: 50% 100%; }
 .mth-vs-fig { position: absolute; will-change: transform; }
 .mth-vs-fig canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

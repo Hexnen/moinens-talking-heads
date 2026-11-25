@@ -18,8 +18,9 @@
 //
 // LOOKS (the design agent's hook): registerLook(kind, look) replaces the look of "vs" or "intro". A look is
 //   { id, timeline?(payload, { tableMs, reduced }) -> { enterMs, clashMs, exitMs }, mount(ctx) -> { destroy?(), clash?() },
-//     prepare?(payload, { warm, startPage }) } (prepare: optional, called when a show arrives: bake ahead in idle time, stop
-//     before startPage, the performance.now() of the first frame, so it never delays the start)
+//     prepare?(payload, { warm, startPage, letters, showId, tableMs, reduced }), release?(showId) } (prepare: optional, called
+//     when a show arrives: bake ahead in idle time, stop before startPage, the performance.now() of the first frame, so it
+//     never delays the start; release: the show ended here, also one that never mounted: drop what prepare made for it)
 //   ctx = { root, kind, payload, timeline, reduced, offsetMs, startPage, picture(url), letters, isGM, edgeFade, t }
 //     root      fixed full-window element, empty, already in the DOM (the look owns its children; it is removed after
 //               the end, so destroy() is only for the look's own timers / LETR handles);
@@ -29,7 +30,7 @@
 //     offsetMs  ms into the timeline at mount (> 0 for a late joiner: start WAAPI animations with delay = beat -
 //               offsetMs, negative delays join mid-way); startPage = performance.now() of the timeline's 0 here (LETR
 //               startAt / blowAt);
-//     picture(url) -> { bitmap, w, h } (warmed ImageBitmap, longer side <= 1536) or null (draw a silhouette);
+//     picture(url) -> { bitmap, w, h } (warmed ImageBitmap, longer side <= 1536, up to 1728 unscaled) or null (draw a silhouette);
 //     letters   the LETR engine (L.play, L.impact) or null.
 //   clash() is called at the clash beat (not for a late joiner past it).
 import { MODULE_ID, reducedMotion, edgeFade } from "../constants.mjs";
@@ -37,6 +38,7 @@ import { stageDebug } from "../stage.mjs";
 import { normalizeShow, joinPlan, showIsMine, isLive, uiVolume } from "./show-state.mjs";
 import { normalizeTimeline, defaultTimeline, beatsAhead } from "./timeline.mjs";
 import { payloadImages } from "./cast-pure.mjs";
+import { imageSize, decodeSize } from "./image-size.mjs";
 
 export const HOOK = "moinensTalkingHeads.spectacle";
 export const SHOW_SETTING = "spectacle";
@@ -53,6 +55,8 @@ export async function initClock() {
   return L;
 }
 export const letters = () => L;
+/** The static version on this seat (reduced motion or the seat's "static" setting). */
+export const seatReduced = () => reducedMotion() || seatMode() === "static";
 /** Table time (server ms). */
 export function tableNow() {
   try {
@@ -80,7 +84,33 @@ const here = () => ({ sceneId: canvas?.scene?.id ?? null, combatId: game.combat?
 const cache = new Map(); // url -> { promise, pic: {bitmap, w, h} | null, used, bytes }
 let cacheBytes = 0;
 const route = (p) => (/^https?:/i.test(p) ? p : foundry.utils.getRoute(p));
-/** Fetch + decode one picture into an ImageBitmap (longer side <= 1536). Cached; never rejects (null = failed). */
+const resizeOpts = (d) => (d.resize ? { resizeWidth: d.w, resizeHeight: d.h, resizeQuality: "high" } : {});
+/** Decode off the main thread (wave 1 perf P1): fetch -> Blob -> createImageBitmap(blob, { resize }) decodes AND scales in
+ *  the browser's decoder thread. createImageBitmap(<img>) decoded the picture a second time and resized it on the main
+ *  thread (27-29 ms per 941 x 1672 picture, in the lead of every cold show). The size comes from the file's header
+ *  (image-size.mjs), so the one call can resize; pictures up to 1.125 x MAX_SIDE are not resized at all. An unknown header
+ *  decodes whole (still off-thread) and is scaled from the bitmap. null = this path failed (the caller falls back). */
+async function decodeBlob(src) {
+  if (typeof fetch !== "function") return null;
+  let blob;
+  try { const res = await fetch(src); if (!res.ok) return null; blob = await res.blob(); } catch { return null; }
+  const head = imageSize(new Uint8Array(await blob.slice(0, 65536).arrayBuffer()));
+  if (head) return createImageBitmap(blob, resizeOpts(decodeSize(head.w, head.h, MAX_SIDE)));
+  const full = await createImageBitmap(blob);
+  const d = decodeSize(full.width, full.height, MAX_SIDE);
+  if (!d.resize) return full;
+  try { return await createImageBitmap(full, resizeOpts(d)); } finally { full.close?.(); }
+}
+/** The old path (a picture the fetch cannot read, e.g. a cross-origin URL without CORS): <img> decode + bitmap. */
+async function decodeImg(src) {
+  const img = new Image();
+  img.decoding = "async";
+  img.src = src;
+  await img.decode();
+  return createImageBitmap(img, resizeOpts(decodeSize(img.naturalWidth, img.naturalHeight, MAX_SIDE)));
+}
+/** Fetch + decode one picture into an ImageBitmap (longer side <= 1536, or up to 1.125 x that unscaled). Cached; never
+ *  rejects (null = failed). */
 export function warm(url) {
   if (!url) return Promise.resolve(null);
   const had = cache.get(url);
@@ -88,13 +118,10 @@ export function warm(url) {
   const e = { pic: null, used: performance.now(), promise: null };
   e.promise = (async () => {
     try {
-      const img = new Image();
-      img.decoding = "async";
-      img.src = route(url);
-      await img.decode();
-      const w = img.naturalWidth, h = img.naturalHeight;
-      const k = Math.min(1, MAX_SIDE / Math.max(w, h, 1));
-      const bitmap = await createImageBitmap(img, k < 1 ? { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: "high" } : {});
+      const src = route(url);
+      let bitmap = null;
+      try { bitmap = await decodeBlob(src); } catch { bitmap = null; }
+      if (!bitmap) bitmap = await decodeImg(src);
       e.pic = { bitmap, w: bitmap.width, h: bitmap.height };
       if (cache.get(url) === e) { e.bytes = bitmap.width * bitmap.height * 4; cacheBytes += e.bytes; trimCache(); }
       else { bitmap.close?.(); e.pic = null; }              // evicted while it decoded: nobody keeps it
@@ -237,6 +264,7 @@ export function finish(run, reason = "end") {
   if (rejoin.size > 50) rejoin.delete(rejoin.values().next().value);
   for (const t of run.timers) clearTimeout(t);
   try { run.handle?.destroy?.(); } catch (e) { console.warn(`${MODULE_ID} | spectacle destroy`, e); }
+  try { lookOf(run.show.kind)?.release?.(run.show.id); } catch (e) { console.warn(`${MODULE_ID} | spectacle release`, e); }
   run.root?.remove();
   stat(run, "end", reason);
   stats.push(run.stat); if (stats.length > 50) stats.shift();

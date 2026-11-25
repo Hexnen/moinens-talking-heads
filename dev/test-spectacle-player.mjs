@@ -283,4 +283,24 @@ await test("S7: a show for another scene is not prepared (no download of its cas
   clean();
 });
 
+await test("perf P1: warm() decodes from a fetched Blob (off the main thread) with the size from the header; <img> only as the fallback", async () => {
+  const png = (w, h) => { const b = new Uint8Array(64); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return b; };
+  const files = { "blob/a.png": png(941, 1672), "blob/b.png": png(3000, 2000) };
+  const calls = [];
+  let imgs = 0;
+  const OldImage = globalThis.Image, oldBitmap = globalThis.createImageBitmap, oldFetch = globalThis.fetch;
+  globalThis.Image = class extends OldImage { constructor() { super(); imgs++; } };
+  globalThis.fetch = async (u) => (u = String(u).replace(/^\//, ""), files[u] ? { ok: true, blob: async () => new Blob([files[u]]) } : { ok: false });
+  globalThis.createImageBitmap = async (src, o = {}) => { calls.push({ blob: src instanceof Blob, o }); return { width: o.resizeWidth ?? 941, height: o.resizeHeight ?? 1672, close() {} }; };
+  try {
+    const a = await P.warm("blob/a.png"), b = await P.warm("blob/b.png");
+    assert.equal(imgs, 0, "no <img> on the main path");
+    assert.deepEqual(calls[0], { blob: true, o: {} }, "941 x 1672: decoded as it is, no resize");
+    assert.deepEqual(calls[1], { blob: true, o: { resizeWidth: 1536, resizeHeight: 1024, resizeQuality: "high" } }, "decoded and scaled in one call");
+    assert.deepEqual([a.w, a.h, b.w, b.h], [941, 1672, 1536, 1024]);
+    await P.warm("blob/missing.png");
+    assert.equal(imgs, 1, "a picture the fetch cannot read falls back to <img>");
+  } finally { globalThis.Image = OldImage; globalThis.createImageBitmap = oldBitmap; globalThis.fetch = oldFetch; }
+});
+
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

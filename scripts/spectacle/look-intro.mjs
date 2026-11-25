@@ -19,6 +19,8 @@
 import { MODULE_ID } from "../constants.mjs";
 import { bakeBudget } from "./bake-budget.mjs";
 import { analyse, grown, profile } from "./look-vs.mjs";
+import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
+import { normalizeTimeline } from "./timeline.mjs";
 import { INTRO, bandGeom, ribbonGeom, introBeats, introPalette, fitTitle, fitQuote, placeBalloon, balloonBody, balloonTail, nameDiffers } from "./intro-layout.mjs";
 
 const INK = "#0b0d16", PAPER = "#fffdf3";
@@ -123,81 +125,102 @@ function tinted(src, color) {
 /* ---------------- the panel: rays from the head, halftone, vignette, baked once ---------------- */
 // A canvas, not CSS gradients: a full-window repeating conic + tiled radial-gradient halftone cost ~100 ms of raster on
 // the first show of a page (measured at 165 Hz); the same picture drawn into a canvas during the lead costs a few ms.
-const panels = new Map(); // key -> OffscreenCanvas (window-sized: only the last one, released when its show ends: review S11)
-let lastPanel = null;     // the panel the latest mount drew from
+// Wave 1 perf P2/P5: painted straight into the canvas the show displays (no window-sized copy per show), one layer per
+// idle slot of the lead and rastered there (a software canvas read back once per layer), so neither the copy nor the raster
+// lands in a frame of the show. The show owns its canvas: destroy() shrinks it.
+const panels = new Map(); // key -> { canvas, ctx, layers } baked ahead for the next show (window-sized: at most two)
 const focusOf = (W, H, g) => ({ x: g.head.x, y: Math.max(bandGeom(W, H).top(g.head.x) + 0.1 * H, g.head.y) });
-function panelBake(W, H, pal, g) {
+const panelKey = (W, H, pal, g) => { const f = focusOf(W, H, g); return `${W}x${H}|${pal.base}${pal.ray}${pal.dot}|${Math.round(f.x)},${Math.round(f.y)}`; };
+/** Paint layer `layer` (0 = base + rays, 1 = halftone, 2 = vignette) of the intro panel. */
+function paintPanel(x, W, H, pal, g, layer) {
   const f = focusOf(W, H, g), pitch = Math.max(7, Math.min(W, H) * 0.011);
-  const key = `${W}x${H}|${pal.base}${pal.ray}${pal.dot}|${Math.round(f.x)},${Math.round(f.y)}`;
-  let c = panels.get(key);
-  if (c) return c;
-  c = new OffscreenCanvas(Math.max(2, Math.round(W)), Math.max(2, Math.round(H)));
-  const x = c.getContext("2d");
-  x.fillStyle = pal.base; x.fillRect(0, 0, W, H);
-  // sunburst: 30 rays of 5 deg every 12 deg (CSS conic angles: 0 = up, clockwise; canvas: 0 = right)
-  const R = Math.hypot(W, H) * 1.2, d2r = Math.PI / 180;
-  x.fillStyle = pal.ray; x.beginPath();
-  for (let a = 2; a < 362; a += 12) {
-    const a0 = (a - 90) * d2r, a1 = (a + 5 - 90) * d2r;
-    x.moveTo(f.x, f.y); x.arc(f.x, f.y, R, a0, a1); x.closePath();
+  if (layer === 0) {
+    x.fillStyle = pal.base; x.fillRect(0, 0, W, H);
+    // sunburst: 30 rays of 5 deg every 12 deg (CSS conic angles: 0 = up, clockwise; canvas: 0 = right)
+    const R = Math.hypot(W, H) * 1.2, d2r = Math.PI / 180;
+    x.fillStyle = pal.ray; x.beginPath();
+    for (let a = 2; a < 362; a += 12) {
+      const a0 = (a - 90) * d2r, a1 = (a + 5 - 90) * d2r;
+      x.moveTo(f.x, f.y); x.arc(f.x, f.y, R, a0, a1); x.closePath();
+    }
+    x.fill();
+  } else if (layer === 1) {
+    // halftone: one dot per tile (radius 28 % of the tile's half diagonal), as a pattern
+    const tile = new OffscreenCanvas(Math.max(2, Math.round(pitch * 4)), Math.max(2, Math.round(pitch * 4))), t = tile.getContext("2d");
+    const tp = tile.width / 4, r = tp * Math.SQRT1_2 * 0.295;
+    t.fillStyle = pal.dot;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { t.beginPath(); t.arc(tp * (i + 0.5), tp * (j + 0.5), r, 0, Math.PI * 2); t.fill(); }
+    const pat = x.createPattern(tile, "repeat");
+    pat.setTransform?.(new DOMMatrix().scale(pitch / tp));
+    x.fillStyle = pat; x.fillRect(0, 0, W, H);
+    tile.width = 0; tile.height = 0;
+  } else {
+    // vignette toward the edges, clear round the head
+    const far = Math.max(Math.hypot(f.x, f.y), Math.hypot(W - f.x, f.y), Math.hypot(f.x, H - f.y), Math.hypot(W - f.x, H - f.y));
+    const v = x.createRadialGradient(f.x, f.y, 0, f.x, f.y, far);
+    v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(0.14, "rgba(0,0,0,0)"); v.addColorStop(0.82, "rgba(0,0,0,.45)"); v.addColorStop(1, "rgba(0,0,0,.45)");
+    x.fillStyle = v; x.fillRect(0, 0, W, H);
   }
-  x.fill();
-  // halftone: one dot per tile (radius 28 % of the tile's half diagonal), as a pattern
-  const tile = new OffscreenCanvas(Math.max(2, Math.round(pitch * 4)), Math.max(2, Math.round(pitch * 4))), t = tile.getContext("2d");
-  const tp = tile.width / 4, r = tp * Math.SQRT1_2 * 0.295;
-  t.fillStyle = pal.dot;
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { t.beginPath(); t.arc(tp * (i + 0.5), tp * (j + 0.5), r, 0, Math.PI * 2); t.fill(); }
-  const pat = x.createPattern(tile, "repeat");
-  pat.setTransform?.(new DOMMatrix().scale(pitch / tp));
-  x.fillStyle = pat; x.fillRect(0, 0, W, H);
-  // vignette toward the edges, clear round the head
-  const far = Math.max(Math.hypot(f.x, f.y), Math.hypot(W - f.x, f.y), Math.hypot(f.x, H - f.y), Math.hypot(W - f.x, H - f.y));
-  const v = x.createRadialGradient(f.x, f.y, 0, f.x, f.y, far);
-  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(0.14, "rgba(0,0,0,0)"); v.addColorStop(0.82, "rgba(0,0,0,.45)"); v.addColorStop(1, "rgba(0,0,0,.45)");
-  x.fillStyle = v; x.fillRect(0, 0, W, H);
-  panels.set(key, c);
-  while (panels.size > 1) { const k = panels.keys().next().value, old = panels.get(k); panels.delete(k); if (old !== lastPanel) { old.width = 0; old.height = 0; } }
-  return c;
 }
+/** One layer per call (prepare: one per idle slot). -> true when the panel is complete. */
+function panelStep(W, H, pal, g) {
+  const key = panelKey(W, H, pal, g);
+  let b = panels.get(key);
+  if (!b) {
+    const c = document.createElement("canvas");
+    c.width = Math.max(2, Math.round(W)); c.height = Math.max(2, Math.round(H));
+    b = { canvas: c, ctx: c.getContext("2d", { willReadFrequently: true }), layers: 0 };
+    panels.set(key, b);
+    while (panels.size > 2) { const [k0, o] = panels.entries().next().value; panels.delete(k0); o.canvas.width = 0; o.canvas.height = 0; }
+  }
+  if (b.layers < 3) { paintPanel(b.ctx, W, H, pal, g, b.layers++); b.ctx.getImageData(0, 0, 1, 1); }   // raster now, not in the show
+  return b.layers >= 3;
+}
+/** The panel canvas for a mount (finished here if the lead ran out): the show owns it from here. */
 function panelCanvas(W, H, pal, g) {
-  const src = panelBake(W, H, pal, g), out = document.createElement("canvas");
-  lastPanel = src;
-  out.width = src.width; out.height = src.height;
-  out.getContext("2d").drawImage(src, 0, 0);
-  return out;
+  while (!panelStep(W, H, pal, g)) { /* finish what the lead left */ }
+  const key = panelKey(W, H, pal, g), b = panels.get(key);
+  panels.delete(key);
+  return b.canvas;
 }
 
 const baked = new WeakMap(); // bitmap -> Map(key -> OffscreenCanvas)
 const bakes = bakeBudget({ maxBytes: 48 * 1024 * 1024, perMap: 5 }); // all baked figures together stay under a byte budget (review S11)
+const kept = new WeakSet();   // canvases the budget keeps: shown again by the next show, never shrunk by destroy()
+const drop = (...cs) => { for (const c of cs) { try { if (c && !kept.has(c)) { c.width = 0; c.height = 0; } } catch { /* a test double */ } } };
 /**
  * The figure's canvas: cut-out = accent duplicate (trailing left, the way it came in) + ink outline + the picture;
  * frame = the picture cover-fitted into the band's left part, fading out toward the rays on its right; sil = the
  * silhouette with an accent rim. Returns { canvas, x, y, w, h } in CSS px (outline pad included).
  */
-function figureCanvas(pic, g, accent, dpr) {
+function figureCanvas(pic, g, accent, dpr, used = null) {
   const t = g.kind === "cut" ? Math.max(3, g.h * 0.0085) : g.kind === "sil" ? Math.max(2, g.h * 0.006) : 0;
   const dup = g.kind === "cut" ? { x: -g.h * 0.017, y: g.h * 0.008 } : { x: 0, y: 0 };
   const padX = t + Math.abs(dup.x) + 2, padT = t + Math.abs(dup.y) + 2;
   const k = g.kind === "sil" ? Math.min(dpr, 1) : Math.min(dpr, Math.max(0.25, g.sh / g.h));
   const cw = Math.max(2, Math.round((g.w + padX * 2) * k)), ch = Math.max(2, Math.round((g.h + padT * 2) * k));
   const key = `${g.kind}|${Math.round(g.w)}x${Math.round(g.h)}|${accent}|${Math.round(k * 100)}|${Math.round(g.sx)},${Math.round(g.sy)}`;
+  const boxOf = (canvas) => ({ canvas, x: g.x - padX, y: g.y - padT, w: g.w + padX * 2, h: g.h + padT * 2 });
+  let cache = pic?.bitmap ? baked.get(pic.bitmap) : null;
+  const hit = cache ? bakes.get(cache, key) : null;
+  // wave 1 perf P5: the cached canvas is the one shown (no copy per show); a copy only when it is on screen already
+  if (hit && used && !used.has(hit) && !hit.isConnected) { used.add(hit); return boxOf(hit); }
   const out = document.createElement("canvas");
   out.width = cw; out.height = ch;
   const ox = out.getContext("2d");
-  const box = { canvas: out, x: g.x - padX, y: g.y - padT, w: g.w + padX * 2, h: g.h + padT * 2 };
-  let cache = pic?.bitmap ? baked.get(pic.bitmap) : null;
-  const hit = cache ? bakes.get(cache, key) : null;
+  const box = boxOf(out);
   if (hit) { ox.drawImage(hit, 0, 0); return box; }
   const pw = Math.round(g.w * k), ph = Math.round(g.h * k), X = Math.round(padX * k), Y = Math.round(padT * k);
   const pc = new OffscreenCanvas(cw, ch), p2 = pc.getContext("2d");
-  if (g.kind === "sil") p2.drawImage(silhouette(pw, ph, accent), X, Y);
+  if (g.kind === "sil") { const sil = silhouette(pw, ph, accent); p2.drawImage(sil, X, Y); drop(sil); }
   else p2.drawImage(pic.bitmap, g.sx, g.sy, g.sw, g.sh, X, Y, pw, ph);
   if (g.kind === "cut") {
-    const dupC = grown(pc, t * k, accent), inkC = tinted(dupC, INK);       // one grow, two colours
-    ox.drawImage(grown(dupC, t * 0.55 * k, INK), dup.x * k, dup.y * k);
+    const dupC = grown(pc, t * k, accent), inkC = tinted(dupC, INK), dupInk = grown(dupC, t * 0.55 * k, INK);   // one grow, two colours
+    ox.drawImage(dupInk, dup.x * k, dup.y * k);
     ox.drawImage(dupC, dup.x * k, dup.y * k);
     ox.drawImage(inkC, 0, 0);
     ox.drawImage(pc, 0, 0);
+    drop(dupC, inkC, dupInk);
   } else if (g.kind === "frame") {
     ox.drawImage(pc, 0, 0);
     ox.globalCompositeOperation = "destination-in";
@@ -206,12 +229,16 @@ function figureCanvas(pic, g, accent, dpr) {
     ox.fillStyle = gx; ox.fillRect(0, 0, cw, ch);
     ox.globalCompositeOperation = "source-over";
   } else {
-    ox.drawImage(grown(pc, Math.max(2, g.h * 0.006) * k, accent), 0, 0);
+    const rim = grown(pc, Math.max(2, g.h * 0.006) * k, accent);
+    ox.drawImage(rim, 0, 0);
     ox.drawImage(pc, 0, 0);
+    drop(rim);
   }
+  drop(pc);
   if (pic?.bitmap) {
     if (!cache) { cache = new Map(); baked.set(pic.bitmap, cache); }
-    const keep = new OffscreenCanvas(cw, ch); keep.getContext("2d").drawImage(out, 0, 0); bakes.put(cache, key, keep);
+    bakes.put(cache, key, out); kept.add(out);                          // kept as it is: no second canvas for the cache
+    used?.add(out);
   }
   return box;
 }
@@ -226,19 +253,80 @@ function edgeSvg(W, H, lines, g) {
   return svg;
 }
 
-/** The impact frame at the title hit (LETR, non-scene frames only: plan §3.5 pt 3) round the title's rest box. */
-function titleHit(ctx, fx, box, seed) {
+const hitSpec = (seed) => ({ kind: "hit", magnitude: 1.0, seed: `intro:${seed}`, tone: "hero",
+  frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }],
+  hitstop: false, punch: false, figures: false });
+/** The early call's key: the window and the title's rest box rounded to 2 px (fonts that came late move it: no match). */
+const hitKey = (W, H, box) => `${W}x${H}|${[box.x, box.y, box.w, box.h].map((v) => Math.round(v / 2)).join(",")}`;
+const ahead = impactAhead();
+/** The impact frame at the title hit (LETR, non-scene frames only: plan §3.5 pt 3) round the title's rest box; the one
+ *  prepare() called in the lead when it matches (wave 1 perf P4, impact-ahead.mjs), else a fresh one. */
+function titleHit(ctx, fx, box, seed, W, H) {
   const { timeline: tl, reduced, offsetMs, startPage } = ctx;
   const I = ctx.letters?.impact;
-  if (!I?.play || reduced || offsetMs > tl.clashMs + 200) return null;
+  const pre = ahead.take(ctx.root?.dataset?.show, hitKey(W, H, box), startPage + tl.clashMs);
+  if (!I?.play || reduced || offsetMs > tl.clashMs + 200) { if (pre) { try { pre.handle.stop?.(); } catch { /* gone */ } } return null; }
+  if (pre) { adoptLayer(pre.layer, fx); return pre.handle; }
   const anchor = el("div", "mth-in-anchor");
   Object.assign(anchor.style, { left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h) });
   fx.append(anchor);
   try {
-    return I.play({ kind: "hit", magnitude: 1.0, subject: anchor, seed: `intro:${seed}`, parent: fx, tone: "hero",
-      frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }],
-      hitstop: false, punch: false, figures: false, blowAt: startPage + tl.clashMs }) ?? null;
+    return I.play({ ...hitSpec(seed), subject: anchor, parent: fx, blowAt: startPage + tl.clashMs }) ?? null;
   } catch (e) { console.warn(`${MODULE_ID} | intro impact`, e); return null; }
+}
+
+/** The ribbon's title part, laid out on its elements (mount, and prepare on a hidden copy). -> { titleBox, rh, kh } */
+function layTitle(els, W, H, g, rib, span, bw) {
+  const { ribbon, dupEl, tbox, titleEl, kick } = els;
+  const base = INTRO.title.size * H, floor = INTRO.title.floor * H;
+  const xFrom = Math.max(INTRO.text.from * W, Math.min(g.x + g.w * 0.82, 0.55 * W));
+  const avail = ((INTRO.text.to * W) - xFrom) / rib.cos;
+  titleEl.style.whiteSpace = "nowrap"; titleEl.style.maxWidth = "none"; titleEl.style.width = "max-content"; titleEl.style.fontSize = px(base);
+  const fit = fitTitle(titleEl.offsetWidth, avail, base, floor);
+  titleEl.style.fontSize = px(fit.size);
+  if (fit.wrap) { titleEl.style.whiteSpace = "normal"; titleEl.style.maxWidth = px(avail); }
+  const tw = Math.min(avail, titleEl.offsetWidth), th = titleEl.offsetHeight;
+  const rh = th + fit.size * 0.42 + bw * 2;
+  const left = span / 2 + (xFrom - rib.cx) / rib.cos;                        // local x of the text start
+  Object.assign(ribbon.style, { left: px(rib.cx - span / 2), top: px(rib.cy - rh / 2), width: px(span), height: px(rh), transform: `rotate(${rib.deg.toFixed(3)}deg)` });
+  ribbon.style.setProperty("--in-bw", px(bw));
+  Object.assign(dupEl.style, { top: px(rh * 0.2), height: px(rh) });
+  Object.assign(tbox.style, { left: px(left), top: px((rh - th) / 2 - bw), width: px(tw), height: px(th) });
+  let kh = 0;
+  if (kick) {
+    kick.style.fontSize = px(Math.max(14, Math.min(fit.size * 0.3, H * 0.03)));
+    kh = kick.offsetHeight;
+    Object.assign(kick.style, { left: px(left - kick.offsetHeight * 0.2), top: px(-kh + bw * 0.5) });
+  }
+  // the title's rest box on screen (for the impact frame): the rotated text box's bounds
+  const a = (rib.deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const lx0 = left - span / 2, ly0 = -th / 2;
+  const pts = [[lx0, ly0], [lx0 + tw, ly0], [lx0, ly0 + th], [lx0 + tw, ly0 + th]].map(([x, y]) => [rib.cx + x * ca - y * sa, rib.cy + x * sa + y * ca]);
+  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+  return { titleBox: { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }, rh, kh };
+}
+/** The ribbon's elements (the same classes as the mount's, so the same styles measure the same). */
+function ribbonEls(title, kicker) {
+  const ribbon = el("div", "mth-in-ribbon"), slide = el("div", "mth-in-slide"), dupEl = el("div", "mth-in-dup"), face = el("div", "mth-in-face");
+  const tbox = el("div", "mth-in-tbox"), titleEl = el("div", "mth-in-title", title);
+  tbox.append(titleEl); face.append(tbox);
+  let kick = null;
+  if (kicker) { kick = el("div", "mth-in-kicker", kicker); face.append(kick); }
+  slide.append(dupEl, face); ribbon.append(slide);
+  return { ribbon, slide, dupEl, face, tbox, titleEl, kick };
+}
+const ribbonSpan = (W, rib) => (2 * Math.max(rib.cx, W - rib.cx) + 0.3 * W) / rib.cos;
+const ribbonBw = (H) => Math.max(3, H * 0.0055);
+/** prepare(): the title's rest box, laid out on a hidden copy of the ribbon (one style + layout in an idle slot). */
+function titleBoxAhead(W, H, g, title, kicker) {
+  const host = el("div", "mth-spectacle mth-in");
+  Object.assign(host.style, { visibility: "hidden", pointerEvents: "none" });
+  host.setAttribute("aria-hidden", "true");
+  const rib = ribbonGeom(W, H), els = ribbonEls(title, kicker);
+  host.append(els.ribbon);
+  document.body.append(host);
+  try { return layTitle(els, W, H, g, rib, ribbonSpan(W, rib), ribbonBw(H)).titleBox; }
+  finally { host.remove(); }
 }
 
 /* ---------------- the look ---------------- */
@@ -269,7 +357,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
   push.style.transformOrigin = `${px(g.head.x)} ${px(g.head.y)}`;
   bg.append(panelCanvas(W, H, pal, g));
   push.append(bg); clip.append(push); bandEl.append(clip);
-  const fig = figureCanvas(pic, g, pal.accent, dpr);
+  const fig = figureCanvas(pic, g, pal.accent, dpr, new Set());
   const figIn = el("div", "mth-in-figin"), drift = el("div", "mth-in-drift"), figEl = el("div", `mth-in-fig is-${g.kind}`);
   Object.assign(figEl.style, { left: px(fig.x), top: px(fig.y), width: px(fig.w), height: px(fig.h) });
   fig.canvas.className = "mth-in-pic";
@@ -292,13 +380,9 @@ function mountIntro(ctx, W, H, dpr, seed) {
   stage.append(front);
 
   // ribbon: yellow strip with the accent duplicate under it, steeper than the band, off both window sides
-  const span = (2 * Math.max(rib.cx, W - rib.cx) + 0.3 * W) / rib.cos;
-  const ribbon = el("div", "mth-in-ribbon"), slide = el("div", "mth-in-slide"), dupEl = el("div", "mth-in-dup"), face = el("div", "mth-in-face");
-  const tbox = el("div", "mth-in-tbox"), titleEl = el("div", "mth-in-title", title);
-  tbox.append(titleEl); face.append(tbox);
-  let kick = null;
-  if (kicker) { kick = el("div", "mth-in-kicker", kicker); face.append(kick); }
-  slide.append(dupEl, face); ribbon.append(slide); stage.append(ribbon);
+  const span = ribbonSpan(W, rib);
+  const els = ribbonEls(title, kicker), { ribbon, slide, titleEl, kick } = els;
+  stage.append(ribbon);
 
   // speech balloon (the catchphrase), only with a quote
   let balloon = null, pop = null, quoteEl = null, bsvg = null;
@@ -310,40 +394,16 @@ function mountIntro(ctx, W, H, dpr, seed) {
   }
 
   // text layout (measured; again once the fonts have loaded if they had not)
-  const bw = Math.max(3, H * 0.0055);
+  const bw = ribbonBw(H);
   const lay = {};
   function layoutText() {
-    const base = INTRO.title.size * H, floor = INTRO.title.floor * H;
-    const xFrom = Math.max(INTRO.text.from * W, Math.min(g.x + g.w * 0.82, 0.55 * W));
-    const avail = ((INTRO.text.to * W) - xFrom) / rib.cos;
-    titleEl.style.whiteSpace = "nowrap"; titleEl.style.maxWidth = "none"; titleEl.style.width = "max-content"; titleEl.style.fontSize = px(base);
-    const fit = fitTitle(titleEl.offsetWidth, avail, base, floor);
-    titleEl.style.fontSize = px(fit.size);
-    if (fit.wrap) { titleEl.style.whiteSpace = "normal"; titleEl.style.maxWidth = px(avail); }
-    const tw = Math.min(avail, titleEl.offsetWidth), th = titleEl.offsetHeight;
-    const rh = th + fit.size * 0.42 + bw * 2;
-    const left = span / 2 + (xFrom - rib.cx) / rib.cos;                        // local x of the text start
-    Object.assign(ribbon.style, { left: px(rib.cx - span / 2), top: px(rib.cy - rh / 2), width: px(span), height: px(rh), transform: `rotate(${rib.deg.toFixed(3)}deg)` });
-    ribbon.style.setProperty("--in-bw", px(bw));
-    Object.assign(dupEl.style, { top: px(rh * 0.2), height: px(rh) });
-    Object.assign(tbox.style, { left: px(left), top: px((rh - th) / 2 - bw), width: px(tw), height: px(th) });
-    let kh = 0;
-    if (kick) {
-      kick.style.fontSize = px(Math.max(14, Math.min(fit.size * 0.3, H * 0.03)));
-      kh = kick.offsetHeight;
-      Object.assign(kick.style, { left: px(left - kick.offsetHeight * 0.2), top: px(-kh + bw * 0.5) });
-    }
-    // the title's rest box on screen (for the impact frame): the rotated text box's bounds
-    const a = (rib.deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
-    const lx0 = left - span / 2, ly0 = -th / 2;
-    const pts = [[lx0, ly0], [lx0 + tw, ly0], [lx0, ly0 + th], [lx0 + tw, ly0 + th]].map(([x, y]) => [rib.cx + x * ca - y * sa, rib.cy + x * sa + y * ca]);
-    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
-    lay.titleBox = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
-    lay.rh = rh;
+    const t = layTitle(els, W, H, g, rib, span, bw), kh = t.kh;
+    lay.titleBox = t.titleBox;
+    lay.rh = t.rh;
     if (!quoteEl) return;
     // balloon: right of the head, above the ribbon (and its name plate)
     const gap = 0.025 * H + kh * 0.9;
-    const ribTop = (x) => rib.y(x) - rh / 2 / rib.cos - gap;
+    const ribTop = (x) => rib.y(x) - t.rh / 2 / rib.cos - gap;
     const room = { left: Math.max(g.head.x + 0.04 * W, 0.4 * W), right: 0.965 * W, top: 0.035 * H, bottom: ribTop };
     const qBase = Math.max(INTRO.quote.px, INTRO.quote.size * H), qFloor = Math.max(INTRO.quote.px, INTRO.quote.floor * H);
     const padK = { x: 0.95, y: 0.62 };
@@ -430,33 +490,46 @@ function mountIntro(ctx, W, H, dpr, seed) {
     const s = Math.max(3, Math.min(W, H) * 0.007);
     anim(stage, [{ transform: "none" }, { transform: `translate(${px(-s)}, ${px(s * 0.5)})` }, { transform: `translate(${px(s * 0.7)}, ${px(-s * 0.4)})` }, { transform: `translate(${px(-s * 0.3)}, ${px(s * 0.2)})` }, { transform: "none" }], C, 240, offsetMs, "linear");
   }
-  const hit = titleHit(ctx, fx, lay.titleBox, seed);
+  const hit = titleHit(ctx, fx, lay.titleBox, seed, W, H);
   return hit ? [hit] : [];
 }
 
 const idle = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 100 }) : setTimeout(r, 16)));
-/** Bake ahead during the lead: fonts, the picture, the figure the mount will ask for (never into the start). */
-async function prepare(payload, { warm, startPage = Infinity } = {}) {
+/** Bake ahead during the lead (never into the start): fonts, the picture, the panel (one layer per idle slot), the figure,
+ *  then the title hit's impact frame called with the blow at the clash (wave 1 perf P4). opts (index.mjs prepareLook): warm,
+ *  startPage, letters, showId, tableMs, reduced. */
+async function prepare(payload, { warm, startPage = Infinity, letters: L = null, showId = null, tableMs = 0, reduced = false } = {}) {
   const late = () => performance.now() > startPage - 250;
   const W = document.documentElement.clientWidth || innerWidth, H = document.documentElement.clientHeight || innerHeight;
   const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
-  try { for (const s of [`${Math.round(INTRO.title.size * H)}px Titles`, `${Math.round(INTRO.quote.size * H)}px Comic`, "bold 20px Comic"]) document.fonts.load(s).catch(() => {}); } catch { /* no font API */ }
+  const fonts = [];
+  try { for (const s of [`${Math.round(INTRO.title.size * H)}px Titles`, `${Math.round(INTRO.quote.size * H)}px Comic`, "bold 20px Comic"]) fonts.push(document.fonts.load(s).catch(() => {})); } catch { /* no font API */ }
   if (!payload) return;
   const load = async (url) => (!url || /\.svg([?#]|$)/i.test(url) ? null : await warm(url));
   const pic = (await load(payload.pose)) ?? (await load(payload.img));
-  await idle();
-  if (late()) return;
   const g = figureGeom(pic, W, H), pal = introPalette(payload.color);
-  panelBake(W, H, pal, g);
-  if (!pic) return;
-  await idle();
-  if (late()) return;
-  figureCanvas(pic, g, pal.accent, dpr);
+  for (let done = false; !done;) { await idle(); if (late()) return; done = panelStep(W, H, pal, g); }
+  if (pic) {
+    await idle();
+    if (late()) return;
+    figureCanvas(pic, g, pal.accent, dpr);
+  }
+  const I = L?.impact;
+  if (!I?.play || reduced || showId == null || !Number.isFinite(startPage)) return;
+  await Promise.all(fonts);
+  callBeforeStart(startPage, () => {
+    const title = payload.title || payload.name || "?";
+    const box = titleBoxAhead(W, H, g, title, nameDiffers(payload.name, title) ? payload.name : "");
+    const tl = normalizeTimeline(introBeats(tableMs, reduced), tableMs, reduced);
+    ahead.call(showId, I, { ...hitSpec(String(showId)), subject: box }, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
+  });
 }
 
 export const comicIntro = {
   id: "comic-intro",
   prepare,
+  /** The show ended or was dropped before its mount: the impact called ahead for it goes (player.mjs finish). */
+  release: (showId) => ahead.drop(showId),
   timeline: (payload, { tableMs, reduced }) => introBeats(tableMs, reduced),
   mount(ctx) {
     const { root } = ctx;
@@ -464,12 +537,11 @@ export const comicIntro = {
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
     const seed = String(root.dataset.show ?? "intro");
     const handles = mountIntro(ctx, W, H, dpr, seed);
-    const panel = lastPanel;
     return { destroy() {
       for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } }
-      // the show is over: its window-sized panel goes (a panel another intro baked ahead in the meantime stays)
-      for (const [k, c] of panels) if (c === panel) { panels.delete(k); c.width = 0; c.height = 0; }
-      if (lastPanel === panel) lastPanel = null;
+      // the show is over: its window-sized panel and other own canvases release their pixels now (wave 1 perf P5); the
+      // cached figure stays for the next show; LETR's canvases (fx layer) are the engine's
+      for (const c of root.querySelectorAll?.(".mth-in-stage canvas") ?? []) drop(c);
     } };
   }
 };

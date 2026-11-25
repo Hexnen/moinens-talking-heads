@@ -235,3 +235,62 @@ Notes:
   - GPU effect of dropping the head filter on depth busts.
   - The ai-gen getParameter caching (only node-tested).
   - The DepthView fallback.
+
+## Spectacle fixes P1 / P2 / P4 / P5: before / after (2026-11-25, spectacle perf fixer)
+
+The setup is the same as above: lane 1, one headed Chrome over CDP (temp profile, deleted), 1904x1065 @ dpr 1, framePacing
+`display` (165 Hz; put back to `even`), and a fresh empty scene `ZZ-th-sperf` with 10 tokens and 2 combats (deleted afterwards,
+`ZZ-ultra` active again).
+
+- **Before** = HEAD 55a12bb copies of only the spectacle files (scripts/spectacle/{bake-budget,index,look-intro,look-vs,player}.mjs,
+  styles/spectacle.css), swapped in place. The stage fixer's uncommitted stage/depth changes were in the tree for both runs.
+- **After** = the working tree.
+- One VS or intro per run, sampled from 0.3 s before the show arrives (lead 1200 ms) until 1.5 s after its end.
+- **cold** = page reload. **fresh** = a new browser profile, so a new GPU process.
+- frame = rAF interval in ms against 6.06; drops = frames over 9 ms.
+
+| Scenario | before p50 / p95 / p99 / max, drops | after p50 / p95 / p99 / max, drops | what changed |
+|---|---|---|---|
+| VS 1v1 names, first in a fresh browser (x2) | 6.1 / 6.2 / 6.2-12.1 / **72.7, 66.7**; 7, 11 | 6.1 / 6.2 / 6.2 / 12.2, 24.2, 24.2; 2, 5, 5 | P2: the 65-68 ms GPU raster (`DoEndRasterCHROMIUM`) at the start is gone. The 24 ms frame about 2.7 s in is in before AND after: moinen-maps `gl-warm.mjs` compiles shaders (`GetProgramiv` sync wait, 25 ms) in a fresh browser. Not spectacle. |
+| VS 1v1 names, cold | 6.1 / 6.2 / 6.2 / **66.7**; 5 | 6.1 / 6.2 / 6.2 / 12.1; 1-2 (x3) | P2 + P1 + P4 (the 65 ms GPU raster also showed on a reload in before) |
+| VS 1v1 names, warm | 6.1 / 6.2 / 6.2 / 12.2; 2 | 6.1 / 6.2 / 6.2 / 12.2; 2 | P4: the drops move from the start (1208-1250 ms) into the lead (~230 ms) |
+| VS crowd 4v6 names, cold | 6.1 / 6.2 / 6.3 / **54.5**; 8 | 6.1 / 6.2 / 6.2 / 12.2; 1 | P1 + P4 |
+| VS crowd 4v6 names, warm | 6.1 / 6.2 / 6.2 / 12.2; 3 | 6.1 / 6.2 / 6.2 / 18.2; 1 | P4 (the one drop is in the lead) |
+| VS 1v1 strips, cold | 6.1 / 6.2 / 6.2 / 24.3; 4 | 6.1 / 6.2 / 6.3 / 12.1; 2 | P1 |
+| VS 1v1 strips, warm | 6.1 / 6.2 / 6.2 / 12.2; 3 | 6.1 / 6.2 / 6.2 / 12.1; 1 | P4 |
+| VS crowd strips, cold | 6.1 / 6.2 / 6.3 / **48.5**; 9 | 6.1 / 6.2 / 6.2 / 12.2; 2 | P1 |
+| VS crowd strips, warm | 6.1 / 6.2 / 6.2 / 18.2; 3 | 6.1 / 6.2 / 6.2 / 12.2; 2 | P4 |
+| Intro, cold | 6.1 / 6.2 / 6.3 / 18.1; 5 | 6.1 / 6.2 / 6.2 / 12.1; 2 (x2) | P1 + P4. A first run also had one 24 ms frame from a 25 ms GPU raster near the end; it did not come back in 2 retries and is not attributed. |
+| Intro, warm | 6.1 / 6.2 / 6.2 / 12.1; 2 | 6.1 / 6.2 / 6.2 / 12.1; 1 | P4 |
+| P1 bench: warm() 8 undecoded pictures at once, cold page | max 24.3; 3 drops; 8 x `<img>` decode 1-22 ms sync | max 12.1; 2 drops; createImageBitmap(Blob) 0-0.2 ms sync | P1 |
+| P5: 3 crowd-strip VS in a row, reload, 20 s trace | MajorGC 3 x, max 4.3 ms; JS heap +1.21 MB, embedder +0.80 MB (forced GC before/after) | MajorGC 3 x, max 4.3 ms; JS heap +0.76 MB, embedder +5 KB | P5 |
+
+### Per item
+
+- **P1, fixed.** warm() fetches the file and reads its size from the header (image-size.mjs). It then decodes and scales off
+  the main thread with createImageBitmap(Blob, {resize}). No `<img>` is made any more (counted: 0). The synchronous part is
+  0-0.2 ms per picture (before: 21-29 ms for 941x1672). The old `<img>` path remains only as a fallback.
+- **P2, fixed.** The VS panels (rays, halftone, vignette) are baked into a canvas in prepare(), one layer per idle slot. The
+  canvas is cropped to the side's tear reach. The CSS gradients are removed. The 65-68 ms GPU raster at the first VS is no
+  longer in any run (2 fresh browsers, 5 reloads).
+  - Visual identity: the old CSS and the new canvas were screenshotted at 1904x1065, focus as in a show.
+  - Region colour means agree within 1/255.
+  - Ray angles line up.
+  - Dot pitch and dot size are the same (about 4 px at 11.7 px pitch). The dot grid phase differs by 1-2 px.
+  - Edges are anti-aliased on the canvas. The CSS dots and rays are aliased.
+  - Box-blurred difference: mean 2.8 (heroes) and 4.7 (foes), p99 8 and 16. This comes from the phase and the AA.
+- **P4, partly fixed.** The mount no longer calls L.impact.play: 8-13 ms before, 0 now. The impact is called in the lead,
+  1000 ms before the start, with a box subject equal to the mount anchor and the same blowAt. The mount adopts its layer.
+  - L.measure is warmed in prepare (the settle memo).
+  - In the show itself (start to end) no frame over 9 ms is left in any warm or cold run.
+  - **Not removed:** LETR's paint-ahead still runs on the main thread. It lands right after the early call, at about 200-550 ms
+    of the lead: tasks of 8-13 ms and one 12-18 ms frame (1-2 drops), the same work as before but no longer during the
+    entrance.
+  - Removing it would need a LETR change: a per-frame paint budget, or a raster without the getImageData read-back. LETR was
+    not changed.
+- **P5, not reproduced, partly addressed.** No 24-25 ms MajorGC was seen in this session, before or after (every MajorGC
+  ≤ 6.4 ms; the 13-14 ms `ReduceMemory` only right after a page load, in both).
+  - Changes made anyway: cached figure canvases are reused, so there is no copy per show; scratch and panel canvases are
+    zeroed on destroy; the byte budget never zeroes a canvas that is on screen.
+  - Measured effect: retained JS heap over 3 shows +0.76 MB vs +1.21 MB, embedder +5 KB vs +0.8 MB.
+  - Whether the wave-1 24 ms GC came from these canvases is unverified.

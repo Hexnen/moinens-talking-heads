@@ -46,7 +46,7 @@ function prepareLook() {
     const show = P.readShow();
     if (!show?.kind || show.stop || show.skip || P.seatMode() === "off" || P.tableNow() > show.at) return;
     if (!showIsMine(show, { sceneId: canvas?.scene?.id ?? null, combatId: game.combat?.id ?? null }) || P.breakActive()) return;
-    P.lookOf(show.kind)?.prepare?.(show.payload, { warm: P.warm, startPage: P.toPage(show.at) })?.catch?.(() => {});
+    P.lookOf(show.kind)?.prepare?.(show.payload, { warm: P.warm, startPage: P.toPage(show.at), letters: P.letters(), showId: show.id, tableMs: show.tableMs, reduced: P.seatReduced() })?.catch?.(() => {});
   } catch (e) { console.warn(`${MODULE_ID} | spectacle prepare`, e); }
 }
 

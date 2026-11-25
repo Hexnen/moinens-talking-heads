@@ -449,9 +449,13 @@ test("S11: baked figures share a byte budget (LRU across bitmaps), a per-bitmap 
   B.clear(); assert.deepEqual(B.stats(), { count: 0, bytes: 0 }); assert.equal(m2.size, 0);
   const vs = readFileSync(new URL("../scripts/spectacle/look-vs.mjs", import.meta.url), "utf8");
   const intro = readFileSync(new URL("../scripts/spectacle/look-intro.mjs", import.meta.url), "utf8");
-  for (const src of [vs, intro]) { assert.match(src, /bakes\.put\(cache, key, keep\)/); assert.match(src, /bakes\.get\(cache, key\)/); assert.doesNotMatch(src, /cache\.set\(key, keep\)/); }
-  assert.match(intro, /while \(panels\.size > 1\)/, "one window-sized panel kept");
-  assert.match(intro, /for \(const \[k, c\] of panels\) if \(c === panel\) \{ panels\.delete\(k\)/, "its panel released when the show ends");
+  // wave 1 perf P5: the cached canvas is the one shown (no copy per show): put(cache, key, out), never a raw cache.set
+  for (const src of [vs, intro]) { assert.match(src, /bakes\.put\(cache, key, out\)/); assert.match(src, /bakes\.get\(cache, key\)/); assert.doesNotMatch(src, /cache\.set\(key, (keep|out)\)/); }
+  // window-sized panels (perf P2/P5): at most two baked ahead, the mount takes its own out of the map, destroy() shrinks it
+  assert.match(intro, /while \(panels\.size > 2\)/, "window-sized panels baked ahead are bounded");
+  assert.match(intro, /panels\.delete\(key\);\s*return b\.canvas;/, "the mount takes its panel (the show owns it)");
+  assert.match(intro, /querySelectorAll\?\.\("\.mth-in-stage canvas"\)[^]*?drop\(c\)/, "its canvases released when the show ends");
+  assert.match(vs, /querySelectorAll\?\.\("\.mth-vs-stage canvas"\)[^]*?drop\(c\)/, "VS canvases released when the show ends");
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);
