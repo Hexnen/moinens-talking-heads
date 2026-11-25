@@ -205,9 +205,11 @@ await test("a finished batch with failed depth maps gives one warning (and only 
   const rec = { id: "recF", status: "done", completedAt: Date.now(), items: [{ id: "d1", meta: { apply: `${MODULE_ID}.expr`, payload: { kind: "depth", key: "sad", actorUuid: "Actor.rudy" } } }], failed: [{ id: "d1", error: "content_policy" }] };
   Hooks.callAll("aiImageGen.batchUpdate", rec);
   Hooks.callAll("aiImageGen.batchUpdate", rec);
-  const w = notes.filter(([lvl, m]) => lvl === "warn" && m.includes("DepthBatchFailed"));
+  const w = notes.filter(([lvl, m]) => lvl === "warn" && m.includes("BatchFailedActor"));
   assert.equal(w.length, 1);
-  assert.ok(w[0][1].includes("Rudy sad: content_policy"));
+  assert.ok(w[0][1].includes('\\"name\\":\\"Rudy\\"') || w[0][1].includes('"name":"Rudy"'), "names the character");
+  assert.ok(w[0][1].includes("BatchKind.depth: sad") && w[0][1].includes("content_policy"), "says which map and why");
+  assert.ok(w[0][1].includes("OpenWorkshop"), "offers the workshop");
   Hooks.callAll("aiImageGen.batchUpdate", { ...rec, id: "recOld", completedAt: Date.now() - 3_600_000 });
   assert.equal(notes.filter(([lvl]) => lvl === "warn").length, 1, "old records seen at start-up are not re-announced");
 });

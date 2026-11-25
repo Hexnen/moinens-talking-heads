@@ -186,11 +186,57 @@ await test("H1: failed / refused anchor and expressions of a finished batch: ONE
     [["anchor", "neutral", "moderation", ["smile", "sad"]], ["expr", "worry", "failed", []]]);
   Hooks.callAll("aiImageGen.batchUpdate", rec);
   Hooks.callAll("aiImageGen.batchUpdate", rec);
-  const w = notes.filter(([lvl, m]) => lvl === "warn" && m.includes("PicsBatchFailed"));
-  assert.equal(w.length, 1, "one message per batch, once");
-  assert.match(w[0][1], /AnchorRefusedPart/); assert.match(w[0][1], /smile, sad/); assert.match(w[0][1], /ExprFailedPart/); assert.match(w[0][1], /HTTP 500/);
+  const w = notes.filter(([lvl, m]) => lvl === "warn" && m.includes("BatchFailedActor"));
+  assert.equal(w.length, 1, "one message per character per batch, once (older ai-gen without batch notices)");
+  assert.ok(w[0][1].includes(a.name), "names the character");
+  assert.match(w[0][1], /RefusedPart/); assert.match(w[0][1], /smile, sad/); assert.match(w[0][1], /FailedPart/); assert.match(w[0][1], /HTTP 500/);
+  assert.match(w[0][1], /OpenWorkshop/, "offers the workshop, not ai-gen's batches window");
+  assert.doesNotMatch(w[0][1], /okno batchy|batch window/);
   const prog = G.progress.get(a.uuid);
   assert.equal(prog.get("neutral"), "refused"); assert.equal(prog.get("worry"), "failed"); assert.equal(prog.get("shy"), undefined);
+});
+
+await test("H1 with ai-gen batch notices (registerBatchUi): ai-gen owns the message, the tiles still say refused / failed", async () => {
+  const a = makeActor();
+  notes.length = 0;
+  aigenApi.registerBatchUi = () => () => {};
+  try {
+    const item = (id, payload) => ({ id, meta: { apply: APPLY, payload: { actorUuid: a.uuid, ...payload } } });
+    const rec = {
+      id: "recH1b", status: "done", completedAt: Date.now(),
+      items: [item("anchor-r2", { kind: "anchor", then: { items: [{ key: "smile" }] } }), item("w-2", { kind: "expr", key: "worry" }), item("d-2", { kind: "depth", key: "sad" })],
+      failed: [{ id: "anchor-r2", error: "Your request was rejected by the safety system." }, { id: "w-2", error: "HTTP 500" }, { id: "d-2", error: "HTTP 500" }]
+    };
+    Hooks.callAll("aiImageGen.batchUpdate", rec);
+    assert.equal(notes.filter(([lvl]) => lvl === "warn" || lvl === "error").length, 0, "no second toast next to ai-gen's notice");
+    const prog = G.progress.get(a.uuid);
+    assert.equal(prog.get("neutral"), "refused"); assert.equal(prog.get("worry"), "failed");
+  } finally { delete aigenApi.registerBatchUi; }
+});
+
+await test("batch UI for ai-gen: kind labels name the expression / map / anchor with its waiting expressions; open label set", () => {
+  const a = makeActor();
+  const ui = G.batchUiSpec();
+  assert.equal(typeof ui.open, "function");
+  assert.equal(ui.openLabel, "MTH.Gen.Notify.OpenWorkshop");
+  assert.deepEqual(ui.describe({ meta: { payload: { kind: "expr", key: "smile", actorUuid: a.uuid } } }), { name: a.name, kind: "MTH.Gen.BatchKind.expr: smile" });
+  assert.equal(ui.describe({ meta: { payload: { kind: "depth", key: "sad", actorUuid: a.uuid } } }).kind, "MTH.Gen.BatchKind.depth: sad");
+  assert.match(ui.describe({ meta: { payload: { kind: "anchor", actorUuid: a.uuid, then: { items: [{ key: "smile" }, { key: "sad" }] } } } }).kind, /AnchorThen.*"n":2/);
+  assert.equal(ui.describe({ meta: { payload: { kind: "strip", actorUuid: a.uuid } } }).kind, "MTH.Gen.Strip.Pick");
+  assert.equal(ui.describe({ meta: { payload: { kind: "anchor", actorUuid: a.uuid } } }).kind, "MTH.Gen.BatchKind.anchor");
+  assert.equal(ui.describe({ meta: {} }).kind, "", "not ours: ai-gen's own label stays");
+});
+
+await test("batch UI (pure): failures grouped per character, anchor first; labels from the given L", async () => {
+  const { failuresByActor, batchKindLabel, countParts } = await import("../scripts/expr/batch-ui.mjs");
+  assert.deepEqual(countParts(["a (x)", "b", "a (x)"]), ["a (x) ×2", "b"]);
+  const g = failuresByActor([{ actorUuid: "A", kind: "expr", key: "sad" }, { actorUuid: "B", kind: "depth" }, { actorUuid: "A", kind: "anchor" }]);
+  assert.deepEqual(g.map((x) => [x.actorUuid, x.fails.map((f) => f.kind)]), [["A", ["anchor", "expr"]], ["B", ["depth"]]]);
+  const L = { kind: (k) => ({ expr: "Mina", anchor: "Wzorzec" })[k] ?? "", key: (k) => (k === "smile" ? "Uśmiech" : k), anchorThen: (l, n) => `${l}, potem miny: ${n}` };
+  assert.equal(batchKindLabel({ kind: "expr", key: "smile" }, L), "Mina: Uśmiech");
+  assert.equal(batchKindLabel({ kind: "anchor", then: { items: [{ key: "a" }, {}, { key: "b" }] } }, L), "Wzorzec, potem miny: 2");
+  assert.equal(batchKindLabel({ kind: "pose" }, L), "pose");
+  assert.equal(batchKindLabel(null, L), "");
 });
 
 // ================================================================= H2
@@ -328,8 +374,11 @@ await test("L3: a strip processing error that ai-gen retries is neither recorded
   const it = (id, kind) => ({ id, meta: { apply: APPLY, payload: { kind, actorUuid: a.uuid } } });
   Hooks.callAll("aiImageGen.batchUpdate", { id: "recL3", status: "done", completedAt: Date.now(), items: [it("strip-1", "strip"), it("pose-1", "pose")], failed: [{ id: "strip-1", error: "x (gave up after 3 attempts)" }, { id: "pose-1", error: "y" }] });
   await tick(10);
-  assert.equal(notes.filter(([lvl, m]) => lvl === "error" && m.includes("Strip.Failed")).length, 1);
-  assert.equal(notes.filter(([lvl, m]) => lvl === "error" && m.includes("Pose.Failed")).length, 1);
+  // the final verdict: ONE toast for the character (older ai-gen) naming the strip and the pose; nothing per kind
+  const w = notes.filter(([lvl, m]) => lvl === "warn" && m.includes("BatchFailedActor"));
+  assert.equal(w.length, 1);
+  assert.ok(w[0][1].includes("Strip.Pick") && w[0][1].includes("Pose.Pick") && w[0][1].includes(a.name));
+  assert.equal(notes.filter(([lvl]) => lvl === "error").length, 0);
   assert.equal(normalizeArt(a.getFlag(MODULE_ID, "art")).vsStripGen.error.code, "failed");
 });
 

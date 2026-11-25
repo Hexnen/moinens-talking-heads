@@ -20,6 +20,7 @@ import {
 } from "./strip.mjs";
 import { POSE_KEY, POSE_GEN, POSE_DIR, POSE_REF_MAX_EDGE, posePrompt, poseRefOf, poseRefPaths, poseStems, poseCost, poseBatchFailures } from "./pose.mjs";
 import { chromaCutout, alphaCutout } from "./chroma.mjs";
+import { batchKindLabel, failuresByActor, countParts } from "./batch-ui.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId, exprBatchFailures, pendingKeys } from "./gen-plan.mjs";
 import {
@@ -493,23 +494,75 @@ export async function flushDepthQueue(batchId = null) {
   return Promise.all(ids.map(flushDepth));
 }
 
-/** Anchors / expressions of a finished batch that did not arrive (wave-1 H1): tile status + ONE message for the batch. */
-function reportPictureFailures(rec) {
-  const fails = exprBatchFailures(rec, APPLY_ID);
-  if (!fails.length) return;
-  const nameOf = (uuid) => game.actors?.find?.((a) => a.uuid === uuid)?.name ?? "";
-  const parts = fails.map((f) => {
-    setProgress(f.actorUuid, f.key, f.code === "moderation" ? "refused" : "failed");
-    const name = nameOf(f.actorUuid);
-    const base = f.kind === "anchor"
-      ? game.i18n.format(f.code === "moderation" ? "MTH.Gen.Notify.AnchorRefusedPart" : "MTH.Gen.Notify.AnchorFailedPart", { name, error: f.error })
-      : game.i18n.format(f.code === "moderation" ? "MTH.Gen.Notify.ExprRefusedPart" : "MTH.Gen.Notify.ExprFailedPart", { name, key: f.key, error: f.error });
-    return f.notSent.length ? `${base} ${game.i18n.format("MTH.Gen.Notify.NotSentPart", { keys: f.notSent.join(", ") })}` : base;
-  });
-  ui.notifications?.warn(game.i18n.format("MTH.Gen.Notify.PicsBatchFailed", { list: parts.join("; ") }), { permanent: true });
+// ------------------------------------------------------------------------------------------------ batch outcomes in the UI
+
+/** The GM-facing name of an expression key (catalogue label, else the key). */
+const keyLabel = (key) => (game.i18n.has?.(`MTH.Expr.${key}`) ? game.i18n.localize(`MTH.Expr.${key}`) : String(key ?? ""));
+const KIND_LABEL = { anchor: "MTH.Gen.BatchKind.anchor", expr: "MTH.Gen.BatchKind.expr", depth: "MTH.Gen.BatchKind.depth", strip: "MTH.Gen.Strip.Pick", pose: "MTH.Gen.Pose.Pick" };
+const kindLabels = {
+  kind: (k) => (KIND_LABEL[k] ? game.i18n.localize(KIND_LABEL[k]) : k),
+  key: keyLabel,
+  anchorThen: (label, n) => game.i18n.format("MTH.Gen.BatchKind.AnchorThen", { kind: label, n })
+};
+/** "Mina: Uśmiech", "Wzorzec, potem miny: 6" (ai-gen's batches window and notices: "Battle Beast · Mina: Uśmiech"). */
+export const batchItemKind = (payload, { then = true } = {}) => batchKindLabel(then ? payload : { ...payload, then: null }, kindLabels);
+
+/** Open this character's expression workshop (the place that shows the tiles and can generate again). */
+async function openWorkshopFor(actorUuid) {
+  const actor = actorUuid ? await fromUuid(actorUuid).catch(() => null) : null;
+  if (!actor) { ui.notifications?.warn(game.i18n.localize("MTH.Gen.Notify.ActorGone")); return; }
+  const { openWorkshop } = await import("./workshop.mjs");
+  openWorkshop(actor);
 }
 
-// one message per finished batch with pictures / depth maps that did not arrive (ai-gen's batch window has the details and retry)
+/** ai-gen's batch UI hooks for our items (registerBatchUi, or the third argument of registerBatchApply). */
+export const batchUiSpec = () => ({
+  describe: ({ meta } = {}) => {
+    const p = meta?.payload ?? {};
+    return { name: game.actors?.find?.((a) => a.uuid === p.actorUuid)?.name ?? "", kind: batchItemKind(p) };
+  },
+  open: ({ item } = {}) => openWorkshopFor(item?.meta?.payload?.actorUuid ?? ""),
+  openLabel: game.i18n.localize("MTH.Gen.Notify.OpenWorkshop")
+});
+
+/**
+ * ai-gen with its own batch notices (they came with registerBatchUi) announces every finished batch itself (one
+ * aggregated toast, a digest when the GM was away, a toolbar badge): it owns the failure message, Talking Heads keeps
+ * the tile state. Only an older ai-gen gets Talking Heads' own toasts.
+ */
+const aigenAnnounces = () => typeof aigen()?.registerBatchUi === "function";
+
+/** A permanent warning that opens the character's workshop on click (built up front like ai-gen's clickable toasts). */
+function workshopToast(actorUuid, text) {
+  const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
+  const action = game.i18n.localize("MTH.Gen.Notify.OpenWorkshop");
+  const n = ui.notifications?.warn?.(`${esc(text)} <u>${esc(action)}</u>`, { permanent: true });
+  if (!n || typeof n !== "object") return n;
+  try {
+    if (!n.element) {
+      const li = document.createElement("li");
+      li.classList.add("notification", n.type ?? "warning", "permanent");
+      li.dataset.id = String(n.id);
+      li.innerHTML = `<p>${n.message}</p> <span class="pct"></span>`;
+      n.element = li;
+    }
+    n.element.style.cursor = "pointer";
+    n.element.setAttribute("role", "button");
+    n.element.addEventListener("click", () => openWorkshopFor(actorUuid).catch((e) => console.error(`${MODULE_ID} | open workshop`, e)));
+  } catch { /* best effort: the text still names the character */ }
+  return n;
+}
+
+/** One failure as a short part: "Mina: Uśmiech (HTTP 500)", "Wzorzec (odrzucone przez moderację) (niewysłane: Uśmiech, Smutek)". */
+function failurePart(f) {
+  const what = batchItemKind({ kind: f.kind, key: f.key }, { then: false });
+  const base = f.code === "moderation" ? game.i18n.format("MTH.Gen.Notify.RefusedPart", { what })
+    : game.i18n.format("MTH.Gen.Notify.FailedPart", { what, error: f.error });
+  return f.notSent?.length ? `${base} ${game.i18n.format("MTH.Gen.Notify.NotSentPart", { keys: f.notSent.map(keyLabel).join(", ") })}` : base;
+}
+
+// A finished batch with pictures / depth maps / strip / pose that did not arrive: the tiles say failed / refused (always),
+// and the message is ai-gen's aggregated notice, or (older ai-gen) ONE toast per character that opens its workshop.
 const reportedBatches = new Set();
 function onBatchUpdate(rec) {
   if (!game.user?.isGM || !rec?.id) return;
@@ -519,20 +572,29 @@ function onBatchUpdate(rec) {
   if (reportedBatches.has(rec.id)) return;
   if (!rec.completedAt || Date.now() - rec.completedAt > 15 * 60_000) return;   // old records seen at start-up
   reportedBatches.add(rec.id);
-  reportPictureFailures(rec);
+  const toast = !aigenAnnounces();
+  const actorOf = (uuid) => game.actors?.find?.((a) => a.uuid === uuid) ?? null;
+  const fails = [];
+  for (const f of exprBatchFailures(rec, APPLY_ID)) {
+    setProgress(f.actorUuid, f.key, f.code === "moderation" ? "refused" : "failed");
+    fails.push(f);
+  }
   for (const f of stripBatchFailures(rec, APPLY_ID)) {
-    const actor = game.actors?.find?.((a) => a.uuid === f.actorUuid);
-    if (actor) stripFailed(actor, { code: f.code, message: f.error });
+    const actor = actorOf(f.actorUuid);
+    if (actor) stripFailed(actor, { code: f.code, message: f.error }, { toast: false });
+    fails.push({ ...f, kind: STRIP_KEY });
   }
   for (const f of poseBatchFailures(rec, APPLY_ID)) {
-    const actor = game.actors?.find?.((a) => a.uuid === f.actorUuid);
-    if (actor) poseFailed(actor, { code: f.code, message: f.error });
+    const actor = actorOf(f.actorUuid);
+    if (actor) poseFailed(actor, { code: f.code, message: f.error }, { toast: false });
+    fails.push({ ...f, kind: POSE_KEY });
   }
-  const fails = depthBatchFailures(rec, APPLY_ID);
-  if (!fails.length) return;
-  const nameOf = (uuid) => game.actors?.find?.((a) => a.uuid === uuid)?.name ?? "";
-  const list = fails.map((f) => `${nameOf(f.actorUuid)} ${f.key}: ${f.error}`.trim()).join("; ");
-  ui.notifications?.warn(game.i18n.format("MTH.Gen.Notify.DepthBatchFailed", { n: fails.length, list }), { permanent: true });
+  for (const f of depthBatchFailures(rec, APPLY_ID)) fails.push({ ...f, kind: "depth" });
+  if (!toast) return;
+  for (const g of failuresByActor(fails)) {
+    const name = actorOf(g.actorUuid)?.name ?? "";
+    workshopToast(g.actorUuid, game.i18n.format("MTH.Gen.Notify.BatchFailedActor", { name, list: countParts(g.fails.map(failurePart)).join("; ") }));
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ flag queue
@@ -1065,12 +1127,14 @@ export async function recropActorStrip(actor, crop) {
   } finally { setProgress(actor.uuid, STRIP_KEY, null); }
 }
 
-/** A strip try failed: remember it on the actor and tell the GM (a refusal clearly: the VS uses the face band). */
-export async function stripFailed(actor, err) {
+/** A strip try failed: remember it on the actor and tell the GM (a refusal clearly: the VS uses the face band).
+ *  `toast: false` = a batch outcome (ai-gen's notice or onBatchUpdate's per-character toast tells the GM). */
+export async function stripFailed(actor, err, { toast = true } = {}) {
   const code = err?.code === "moderation" ? "moderation" : stripErrorCode(err);
   const text = String(err?.message ?? err ?? "").slice(0, 300);
   setProgress(actor.uuid, STRIP_KEY, null);
   try { await writeArt(actor, (a) => setStripError(a, { code, text, at: Date.now() })); } catch (e) { console.warn(`${MODULE_ID} | strip error note`, e); }
+  if (!toast) return code;
   if (code === "moderation") ui.notifications?.warn(game.i18n.format("MTH.Gen.Strip.Refused", { name: actor.name }), { permanent: true });
   else ui.notifications?.error(game.i18n.format("MTH.Gen.Strip.Failed", { name: actor.name, error: text }), { permanent: true });
   return code;
@@ -1200,12 +1264,14 @@ export async function processPose({ actor, rawPath, keyColor: keyId, model, qual
   }
 }
 
-/** A pose try failed: remember it on the actor and tell the GM (a refusal clearly: the intro shows the portrait). */
-export async function poseFailed(actor, err) {
+/** A pose try failed: remember it on the actor and tell the GM (a refusal clearly: the intro shows the portrait).
+ *  `toast: false` = a batch outcome (ai-gen's notice or onBatchUpdate's per-character toast tells the GM). */
+export async function poseFailed(actor, err, { toast = true } = {}) {
   const code = err?.code === "moderation" ? "moderation" : stripErrorCode(err);
   const text = String(err?.message ?? err ?? "").slice(0, 300);
   setProgress(actor.uuid, POSE_KEY, null);
   try { await writeArt(actor, (a) => setPoseError(a, { code, text, at: Date.now() })); } catch (e) { console.warn(`${MODULE_ID} | pose error note`, e); }
+  if (!toast) return code;
   if (code === "moderation") ui.notifications?.warn(game.i18n.format("MTH.Gen.Pose.Refused", { name: actor.name }), { permanent: true });
   else ui.notifications?.error(game.i18n.format("MTH.Gen.Pose.Failed", { name: actor.name, error: text }), { permanent: true });
   return code;
@@ -1274,7 +1340,8 @@ function registerWithAigen(api) {
         refPurpose: "max", output: { maxEdge: 0, format: "png", quality: 1 } }
     });
   } catch (e) { console.warn(`${MODULE_ID} | ai-gen image type`, e); }
-  try { api.registerBatchApply?.(APPLY_ID, onBatchResult); } catch (e) { console.warn(`${MODULE_ID} | ai-gen batch handler`, e); }
+  // the third argument (ai-gen with batch notices) names our items ("Battle Beast · Mina: Uśmiech") and opens the workshop
+  try { api.registerBatchApply?.(APPLY_ID, onBatchResult, batchUiSpec()); } catch (e) { console.warn(`${MODULE_ID} | ai-gen batch handler`, e); }
   if (pendingBatches().length) startPolling();
   try { requeuePendingDepth(); } catch (e) { console.warn(`${MODULE_ID} | depth orders after start-up`, e); }
 }
