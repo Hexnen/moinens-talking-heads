@@ -239,6 +239,8 @@
   "MTH.Show.Intro.Save": "Zapisz",
   "MTH.Show.Err.WriterSilent": "{name} (użytkownik, który zapisuje pokazy) nie odpowiada.",
   "MTH.Show.Err.emptyCast": "W tej walce nie ma nikogo, kogo można pokazać na ekranie VS.",
+  "MTH.Show.Err.queueFull": "Czeka już zbyt wiele pokazów. Spróbuj ponownie, gdy któryś się skończy.",
+  "MTH.Show.Err.queueFullVs": "Czekało zbyt wiele pokazów, więc ekran VS się nie odtworzył. Możesz go odtworzyć z trackera walki.",
   "MTH.Show.Err.notActor": "To nie jest postać.",
   "MTH.Show.Err.noCombat": "Nie ma walki.",
   "MTH.Show.Err.notOwner": "Nie jesteś właścicielem tej postaci.",
@@ -296,6 +298,14 @@
   "MTH.Gen.Notify.ExprFailedPart": "{name} {key}: {error}",
   "MTH.Gen.Notify.ExprRefusedPart": "{name} {key}: odrzucona przez moderację",
   "MTH.Gen.Notify.NotSentPart": "(niewysłane: {keys})",
-  "MTH.Gen.Confirm.Pending": "Już w oczekującym batchu: {keys}. Potwierdzenie zapłaci za nie ponownie.",
-  "MTH.Gen.DepthPending": "Talking Heads: mapa głębi już w batchu, nie zamawiam ponownie: {keys}."
+  "MTH.Gen.Confirm.Pending": "Już w toku lub czeka (batch, trwające generowanie albo opłacony obraz do ponownego przetworzenia): {keys}. Potwierdzenie zapłaci za nie ponownie.",
+  "MTH.Gen.DepthPending": "Talking Heads: mapa głębi już w batchu, nie zamawiam ponownie: {keys}.",
+  "MTH.Gen.Status.unprocessed": "opłacony, nieprzetworzony",
+  "MTH.Gen.Reprocess": "Przetwórz opłacony obraz jeszcze raz (za darmo: bez nowego zapytania)",
+  "MTH.Gen.Notify.KeptPart": "(opłacony obraz zachowany: przetwórz go ponownie z kafelka, za darmo)",
+  "MTH.Gen.Notify.Reprocessed": "Talking Heads: {name} / {key} przetworzony.",
+  "MTH.Gen.Notify.RescueLost": "nie udało się zapisać opłaconego obrazu ({error}); przepadł",
+  "MTH.Gen.Notify.ThenNotSent": "Talking Heads: wzorzec postaci {name} gotowy, ale nie udało się wysłać min ({error}). Niewysłane: {keys}. Zostają zaznaczone w warsztacie; Generuj je wyśle.",
+  "MTH.Gen.Notify.ThenAnchorReplaced": "Talking Heads: {name} dostał inny wzorzec, gdy ten był zapisywany; miny, które miały z niego powstać, nie zostały wysłane: {keys}.",
+  "MTH.Gen.ThenFailedNote": "Niewysłane po wzorcu: {keys} ({error}). Są zaznaczone; Generuj je wyśle."
 }

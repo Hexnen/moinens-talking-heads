@@ -239,6 +239,8 @@
   "MTH.Show.Intro.Save": "Save",
   "MTH.Show.Err.WriterSilent": "{name} (the user who writes shows) did not answer.",
   "MTH.Show.Err.emptyCast": "Nobody in this combat can be shown in the VS screen.",
+  "MTH.Show.Err.queueFull": "Too many shows are already waiting. Try again when one has ended.",
+  "MTH.Show.Err.queueFullVs": "Too many shows were waiting, so the VS screen did not play. You can play it from the combat tracker.",
   "MTH.Show.Err.notActor": "That is not a character.",
   "MTH.Show.Err.noCombat": "There is no combat.",
   "MTH.Show.Err.notOwner": "You do not own this character.",
@@ -296,6 +298,14 @@
   "MTH.Gen.Notify.ExprFailedPart": "{name} {key}: {error}",
   "MTH.Gen.Notify.ExprRefusedPart": "{name} {key}: refused by moderation",
   "MTH.Gen.Notify.NotSentPart": "(not sent: {keys})",
-  "MTH.Gen.Confirm.Pending": "Already in a pending batch: {keys}. Confirming pays for them again.",
-  "MTH.Gen.DepthPending": "Talking Heads: depth map already in a batch, not ordered again: {keys}."
+  "MTH.Gen.Confirm.Pending": "Already being made or waiting (a batch, a run in progress, or a paid picture to process again): {keys}. Confirming pays for them again.",
+  "MTH.Gen.DepthPending": "Talking Heads: depth map already in a batch, not ordered again: {keys}.",
+  "MTH.Gen.Status.unprocessed": "paid, not processed",
+  "MTH.Gen.Reprocess": "Process the paid picture again (free: no new call)",
+  "MTH.Gen.Notify.KeptPart": "(the paid picture is kept: process it again from its tile, free)",
+  "MTH.Gen.Notify.Reprocessed": "Talking Heads: {name} / {key} processed.",
+  "MTH.Gen.Notify.RescueLost": "the paid picture could not be saved ({error}) and is lost",
+  "MTH.Gen.Notify.ThenNotSent": "Talking Heads: the anchor of {name} is ready, but its expressions could not be sent ({error}). Not sent: {keys}. They stay selected in the workshop; Generate sends them.",
+  "MTH.Gen.Notify.ThenAnchorReplaced": "Talking Heads: {name} got another anchor while this one was being applied; the expressions to be made from it were not sent: {keys}.",
+  "MTH.Gen.ThenFailedNote": "Not sent after the anchor: {keys} ({error}). They are selected; Generate sends them."
 }

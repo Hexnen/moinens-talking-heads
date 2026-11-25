@@ -157,9 +157,17 @@ export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = 
   for (let i = 0; i < N; i++) { const v = Math.round(alpha[i] * 255); rgba[i * 4 + 3] = v; if (!v) transparent++; }
 
   // 7. bleed the figure's colour into a=0 (3 passes, front by front)
+  bleed(rgba, w, h);
+
+  return { rgba, stats: { key: k.map((v) => Math.round(v * 10) / 10), tIn: Math.round(tIn * 1e4) / 1e4, transparent: Math.round((transparent / N) * 1e4) / 1e4 } };
+}
+
+/** Bleed the colour of pixels with alpha > 0 into the a=0 pixels around them (`passes` fronts, 4-neighbours), in place. */
+function bleed(rgba, w, h, passes = CHROMA.BLEED_PASSES) {
+  const N = w * h;
   let filled = new Uint8Array(N);
   for (let i = 0; i < N; i++) filled[i] = rgba[i * 4 + 3] > 0 ? 1 : 0;
-  for (let p = 0; p < C.BLEED_PASSES; p++) {
+  for (let p = 0; p < passes; p++) {
     const next = filled.slice();
     let any = false;
     for (let i = 0; i < N; i++) {
@@ -177,6 +185,55 @@ export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = 
     filled = next;
     if (!any) break;
   }
+}
 
-  return { rgba, stats: { key: k.map((v) => Math.round(v * 10) / 10), tIn: Math.round(tIn * 1e4) / 1e4, transparent: Math.round((transparent / N) * 1e4) / 1e4 } };
+// ------------------------------------------------------------------------------------------------ native alpha
+// OpenAI image edits sent with TWO reference pictures (e.g. a pose with art.refSheet) come back as an RGBA PNG whose
+// background is ALREADY transparent instead of the asked key colour (2026-11-25); chromaCutout then finds no key band.
+// Such a result is used as it is: its alpha is normalised (near-transparent -> 0, near-opaque -> 255), the figure's
+// colour is bled into the transparent area like stage 7, and a keyed picture (the figure flattened on the key colour,
+// opaque) is made for the steps that need one (depth map, the anchor as the expressions' edit source). No crop, like
+// the chroma path.
+export const NATIVE_ALPHA = Object.freeze({ BG: 8, OPAQUE: 248, MIN_FRAC: 0.05, BORDER_FRAC: 0.6, MIN_FIGURE: 0.01 });
+
+/**
+ * Is this RGBA picture already cut out? A "substantial" transparent area: at least MIN_FRAC of all pixels and
+ * BORDER_FRAC of the left / right / top band (CHROMA.BAND) have alpha < BG, and at least MIN_FIGURE of them are not.
+ */
+export function hasNativeAlpha(src, w, h, { channels = 4 } = {}) {
+  if (channels !== 4 || !src || src.length < w * h * 4) return false;
+  const A = NATIVE_ALPHA, N = w * h, B = CHROMA.BAND;
+  let clear = 0, bandN = 0, bandClear = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const t = src[(y * w + x) * 4 + 3] < A.BG;
+    if (t) clear++;
+    if (x < B || x >= w - B || y < B) { bandN++; if (t) bandClear++; }
+  }
+  return clear >= N * A.MIN_FRAC && bandClear >= bandN * A.BORDER_FRAC && N - clear >= N * A.MIN_FIGURE;
+}
+
+/**
+ * The cutout of a picture that came back with its own transparency (see above), or null when it has none (-> chroma).
+ * @param {Uint8Array|Uint8ClampedArray} src  RGBA pixels (straight alpha, as getImageData gives them)
+ * @param {{key?:number[]}} [o]  key = the key colour [r, g, b] the keyed picture is flattened on (default cyan)
+ * @returns {{rgba:Uint8ClampedArray, keyed:Uint8ClampedArray, stats:{key:number[], native:true, transparent:number}}|null}
+ */
+export function alphaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = {}) {
+  if (!hasNativeAlpha(src, w, h, { channels })) return null;
+  const A = NATIVE_ALPHA, N = w * h;
+  const rgba = new Uint8ClampedArray(N * 4), keyed = new Uint8ClampedArray(N * 4);
+  let transparent = 0;
+  for (let i = 0; i < N; i++) {
+    const o = i * 4;
+    let a = src[o + 3];
+    if (a < A.BG) a = 0; else if (a >= A.OPAQUE) a = 255;
+    if (!a) { transparent++; rgba[o] = rgba[o + 1] = rgba[o + 2] = 0; }
+    else { rgba[o] = src[o]; rgba[o + 1] = src[o + 1]; rgba[o + 2] = src[o + 2]; }
+    rgba[o + 3] = a;
+    const f = a / 255;
+    for (let c = 0; c < 3; c++) keyed[o + c] = Math.round(src[o + c] * f + key[c] * (1 - f));
+    keyed[o + 3] = 255;
+  }
+  bleed(rgba, w, h);
+  return { rgba, keyed, stats: { key: [...key], native: true, transparent: Math.round((transparent / N) * 1e4) / 1e4 } };
 }

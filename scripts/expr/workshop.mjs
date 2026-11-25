@@ -7,9 +7,9 @@ import { normalizeArt, revertExpression, expressionStatus, revertStrip, pickPose
 import { STRIP_KEY, STRIP_DEFAULTS, STRIP_GEN, stripStatus, cleanCrop, cropRange } from "./strip.mjs";
 import { POSE_KEY, POSE_DEFAULTS, poseStatus, poseRefPaths } from "./pose.mjs";
 import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY, cleanLevel, cleanKeyId } from "./catalog.mjs";
-import { planJobs, overCap, defaultSelection, missingSelection, pendingInJobs, pendingKeys } from "./gen-plan.mjs";
+import { planJobs, overCap, defaultSelection, missingSelection, pendingInJobs, pendingKeys, inFlightRows } from "./gen-plan.mjs";
 import {
-  aigen, canGenerate, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, writeArt,
+  aigen, canGenerate, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, writeArt, reprocessUnprocessed,
   regenerateDepth, startPolling, depthStatus, estimateGenDepth, styleRefFor, STYLE_SETTING, submitDepthBatch,
   estimateStrip, runStripNow, submitStrip, recropActorStrip, stripRefFor, estimatePose, runPoseNow, submitPose, poseRefFor
 } from "./generate.mjs";
@@ -63,11 +63,30 @@ export class ExpressionWorkshop extends ApplicationV2 {
       stripCrop: ExpressionWorkshop.#onStripCrop,
       poseRegen: ExpressionWorkshop.#onPoseRegen,
       posePick: ExpressionWorkshop.#onPosePick,
-      poseClear: ExpressionWorkshop.#onPoseClear
+      poseClear: ExpressionWorkshop.#onPoseClear,
+      reprocess: ExpressionWorkshop.#onReprocess
     }
   };
 
   static #open = new Map();
+  // busy / inFlight belong to the ACTOR, not to one window (wave-2 M1): a run keeps going when its window is closed, and
+  // a window opened again for the same actor must not start a second, paid run of the same pictures
+  static #runs = new Map();   // actorUuid -> {busy, inFlight}
+  #runState() {
+    let s = ExpressionWorkshop.#runs.get(this.actor.uuid);
+    if (!s) ExpressionWorkshop.#runs.set(this.actor.uuid, s = { busy: false, inFlight: false });
+    return s;
+  }
+  get busy() { return this.#runState().busy; }
+  set busy(v) {
+    const s = this.#runState(), was = s.busy;
+    s.busy = !!v;
+    // the window open now for this actor (another instance than the one running) follows
+    const other = ExpressionWorkshop.#open.get(this.actor.uuid);
+    if (was !== s.busy && other && other !== this && other.rendered) other.render();
+  }
+  get inFlight() { return this.#runState().inFlight; }
+  set inFlight(v) { this.#runState().inFlight = !!v; }
   /** Open (or bring up) the workshop of an actor (the BASE actor of a token). */
   static open(actor) {
     if (!game.user.isGM) return null;
@@ -85,9 +104,10 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.prefs = prefs();
     this.levels = {};      // key -> 1..3 (this window; default 2)
     this.selected = null;  // Set of keys ("neutral" = the anchor), null = default selection
-    this.busy = false;
-    this.inFlight = false; // set synchronously by #run / #depthFor before their first await (wave-1 M1: no double pay)
-    this.canvasSize = null;
+    // busy / inFlight (accessors above, per actor): set synchronously by #run / #depthFor before their first await
+    // (wave-1 M1: no double pay)
+    this.canvasSize = null; // the set's canvas (its pictures' size), else the portrait's
+    this.srcSize = null;    // {src, size}: the portrait's natural size (a new anchor is made at it: wave-2 L5)
     this.stripCrop = null; // the band centre on the slider (null = the strip's own)
     this.hooks = [];
   }
@@ -96,8 +116,32 @@ export class ExpressionWorkshop extends ApplicationV2 {
 
   #art() { return normalizeArt(this.actor.getFlag(MODULE_ID, "art")); }
 
-  /** What the set lacks, minus what a pending batch is already bringing (gen-plan defaultSelection; wave-1 H2). */
-  #defaultSelection(art) { return defaultSelection(art, pendingBatches(this.actor.uuid)); }
+  /**
+   * What is already coming for this actor: pending batch rows plus pictures in flight in this browser (a Now run, also
+   * one started from a window closed since) and paid Now pictures kept unprocessed (wave-2 M1, L6).
+   */
+  #pending(art = this.#art()) { return [...pendingBatches(this.actor.uuid), ...inFlightRows(progress.get(this.actor.uuid), art)]; }
+
+  /** What the set lacks, minus what is already coming (gen-plan defaultSelection; wave-1 H2, wave-2 M1). */
+  #defaultSelection(art) { return defaultSelection(art, this.#pending(art)); }
+
+  /** The portrait's natural size (cached per portrait path; `fresh` reads it again). null without a portrait. */
+  async #srcSize(fresh = false) {
+    const src = sourceOf(this.actor);
+    if (!src) return null;
+    if (fresh || this.srcSize?.src !== src) this.srcSize = { src, size: await imageSize(src).catch(() => null) };
+    return this.srcSize.size;
+  }
+
+  /**
+   * The size a run's pictures are made at (wave-2 L5): a new anchor at the portrait's CURRENT size (runNow / runBatch),
+   * and the expressions after it at the new anchor's size; without a new anchor, the set's canvas.
+   */
+  async #runCanvas(jobs, fresh = false) {
+    const set = this.#art().sets[SET];
+    if (jobs.anchor) return this.#srcSize(fresh);
+    return set.canvas ?? this.canvasSize ?? this.#srcSize(fresh);
+  }
 
   async _prepareContext() {
     const art = this.#art();
@@ -105,14 +149,14 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.selected ??= this.#defaultSelection(art);
     const gen = canGenerate();
     const src = sourceOf(this.actor);
-    if (!this.canvasSize) {
-      this.canvasSize = set.canvas ?? (src ? await imageSize(src).catch(() => null) : null);
-    }
+    this.canvasSize = set.canvas ?? await this.#srcSize();   // never cached across actor updates (wave-2 L5)
+    const jobs = this.#jobs(art);
+    const runCanvas = await this.#runCanvas(jobs);
     // whether new pictures will get their map automatically (model in this browser's cache, WebGPU, settings), or, with
     // depth through the API, what a map costs and which style example it gets
     const depthEngine = cleanDepthEngine(this.prefs.depthEngine);
     const depthMode = cleanDepthMode(this.prefs.depthMode);
-    const genDepth = gen && depthEngine === "generative" ? await this.#genDepthInfo() : null;
+    const genDepth = gen && depthEngine === "generative" ? await this.#genDepthInfo(runCanvas) : null;
     const depth = gen && !genDepth ? await depthStatus() : null;
     const pend = pendingBatches(this.actor.uuid);
     const pendKeys = new Map();
@@ -121,22 +165,22 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const keys = ["neutral", ...GENERATED_KEYS, ...set.order.filter((k) => !CATALOG[k])];
     const tiles = keys.map((key) => {
       const it = set.items[key];
-      const status = prog.get(key) ?? pendKeys.get(key) ?? expressionStatus(art, key);
+      const unprocessed = !!set.unprocessed?.[key];
+      const status = prog.get(key) ?? pendKeys.get(key) ?? (unprocessed ? "unprocessed" : expressionStatus(art, key));
       return {
         key, label: game.i18n.has(`MTH.Expr.${key}`) ? game.i18n.localize(`MTH.Expr.${key}`) : (it?.label || key),
-        img: it?.img ?? "", status, isAnchor: key === "neutral",
+        img: it?.img ?? "", status, isAnchor: key === "neutral", unprocessed,
         level: cleanLevel(this.levels[key] ?? it?.level ?? DEFAULT_LEVEL), catalog: !!CATALOG[key],
         selected: this.selected.has(key), canRevert: !!it?.history?.length, hasKeyed: !!it?.keyed,
         info: it ? [it.model, it.quality, it.level ? `L${it.level}` : "", it.cost ? usd(it.cost) : ""].filter(Boolean).join(" · ") : ""
       };
     });
     let est = null, estError = "";
-    const jobs = this.#jobs(art);
     const stripEst = gen ? estimateStrip(this.#stripOpts()) : null;
     const poseEst = gen ? estimatePose(this.#poseOpts(), this.#poseRefs()) : null;
     const pics = !!(jobs.anchor || jobs.items.length);
-    if (gen && (pics ? !!this.canvasSize : jobs.strip || jobs.pose)) {
-      try { est = this.#estimate(jobs, genDepth, stripEst, poseEst); } catch (e) { estError = e.message; }
+    if (gen && (pics ? !!runCanvas : jobs.strip || jobs.pose)) {
+      try { est = this.#estimate(jobs, genDepth, stripEst, poseEst, this.prefs, runCanvas); } catch (e) { estError = e.message; }
     }
     const strip = this.#stripContext(art, prog, pendKeys, stripEst);
     const pose = this.#poseContext(art, prog, pendKeys, poseEst);
@@ -150,13 +194,14 @@ export class ExpressionWorkshop extends ApplicationV2 {
       strip, stripQualities: stripCur?.qualities ?? null, pose, poseQualities: poseCur?.qualities ?? null,
       gen, src, set, tiles, est, estError, jobs, models, cur, pend, prefs: this.prefs, busy: this.busy,
       noAigen: !aigen(), canBatch: !!cur?.batch, qualities: cur?.qualities ?? null,
-      canvas: this.canvasSize, onStage: !!this.#entryId(), depth, genDepth, depthEngine, depthMode, depthChoice: depthChoiceOf(this.prefs)
+      canvas: (pics && runCanvas) || this.canvasSize, onStage: !!this.#entryId(), depth, genDepth, depthEngine, depthMode, depthChoice: depthChoiceOf(this.prefs),
+      thenFailed: set.anchor?.thenFailed ?? null
     };
   }
 
   /** Depth through the API: cost of one map (batch or now) + the style examples of the anchor and of an expression (never throws). */
-  async #genDepthInfo() {
-    const est = await estimateGenDepth(this.canvasSize, cleanDepthMode(this.prefs.depthMode));
+  async #genDepthInfo(canvas = null) {
+    const est = await estimateGenDepth(canvas ?? this.#art().sets[SET].canvas ?? this.canvasSize, cleanDepthMode(this.prefs.depthMode));
     let anchor = null, expr = null;
     try { [anchor, expr] = await Promise.all([styleRefFor(this.actor, "neutral"), styleRefFor(this.actor, "smile")]); }
     catch (e) { console.warn(`${MODULE_ID} | depth style example`, e); }
@@ -251,6 +296,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
           ${x.catalog && !x.isAnchor ? `<select name="level-${esc(x.key)}" data-tooltip="${esc(t("Level.Hint"))}"${c.busy ? " disabled" : ""}>${LEVELS.map((l) => opt(l, t(`Level.${l}`), l === x.level)).join("")}</select>` : ""}
           ${c.gen ? `<button type="button" data-action="regen" data-key="${esc(x.key)}" data-tooltip="${esc(t(x.isAnchor ? "RegenAnchor" : "Regen"))}"${c.busy ? " disabled" : ""}><i class="fa-solid fa-rotate"></i></button>` : ""}
           ${x.canRevert ? `<button type="button" data-action="revert" data-key="${esc(x.key)}" data-tooltip="${esc(t("Revert"))}"${c.busy ? " disabled" : ""}><i class="fa-solid fa-clock-rotate-left"></i></button>` : ""}
+          ${x.unprocessed && c.gen ? `<button type="button" data-action="reprocess" data-key="${esc(x.key)}" data-tooltip="${esc(t("Reprocess"))}"${c.busy ? " disabled" : ""}><i class="fa-solid fa-gears"></i></button>` : ""}
           ${x.hasKeyed && c.gen ? `<button type="button" data-action="depth" data-key="${esc(x.key)}" data-tooltip="${esc(t(c.depthEngine === "generative" ? "DepthGen" : "Depth"))}"${c.busy ? " disabled" : ""}><i class="fa-solid fa-layer-group"></i></button>` : ""}
           ${x.img ? `<button type="button" data-action="stage" data-key="${esc(x.key)}" data-tooltip="${esc(t("Stage"))}"><i class="fa-solid fa-masks-theater"></i></button>` : ""}
         </div>
@@ -269,6 +315,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
          ${esc(t("DepthStyleLine", { anchor: styleText(g.styleAnchor), expr: styleText(g.styleExpr) }))}${g.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}</p>`)
       : !d ? "" : d.ok ? `<p class="hint mth-ws-depth">${esc(t("DepthReady", { model: `${dStep.label} ${dStep.dtype}` }))}</p>`
       : `<p class="notification warning mth-ws-depth">${esc(game.i18n.format(`MTH.Gen.DepthProblem.${d.code}`, { model: dStep?.label ?? "", size: dStep?.sizeMB ? `${dStep.sizeMB} MB` : "" }).replace(/^Talking Heads: /, ""))}</p>`;
+    const thenFailed = c.thenFailed ? `<p class="notification warning mth-ws-then-failed">${esc(t("ThenFailedNote", { keys: c.thenFailed.keys.join(", "), error: c.thenFailed.error }))}</p>` : "";
     const pend = c.pend.length ? `<p class="mth-ws-pending"><i class="fa-solid fa-hourglass-half"></i> ${esc(t("Pending", { n: c.pend.length }))}
       <button type="button" data-action="check">${esc(t("CheckNow"))}</button></p>` : "";
     const settings = !c.gen ? `<p class="notification warning">${esc(t(c.noAigen ? "NoAigen" : "NoApi"))}</p>` : `
@@ -299,7 +346,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="mth-ws-about"><p>${esc(t("About"))}</p>${c.set.anchor ? "" : `<p class="hint">${esc(t("NoAnchorYet"))}</p>`}${!c.src ? `<p class="notification warning">${esc(t("NoPortrait"))}</p>` : ""}</div>
       </div>`;
     const div = document.createElement("div");
-    div.innerHTML = `${head}${settings}${depthLine}<div class="mth-ws-grid">${tiles}</div>${this.#stripHTML(c)}${this.#poseHTML(c)}${pend}${estLine}
+    div.innerHTML = `${head}${settings}${depthLine}${thenFailed}<div class="mth-ws-grid">${tiles}</div>${this.#stripHTML(c)}${this.#poseHTML(c)}${pend}${estLine}
       ${c.gen ? `<footer class="form-footer">
         <button type="button" data-action="selectMissing"${c.busy ? " disabled" : ""}><i class="fa-solid fa-list-check"></i> ${esc(t("SelectMissing"))}</button>
         <button type="button" data-action="depthSelected"${c.busy ? " disabled" : ""} data-tooltip="${esc(t(c.depthEngine === "generative" ? "DepthSelectedGen" : "DepthSelectedLocal"))}"><i class="fa-solid fa-layer-group"></i> ${esc(t("DepthSelected"))}</button>
@@ -395,7 +442,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     // the band follows the slider while it moves (no render)
     this.element.addEventListener("input", (ev) => { if (ev.target.name === "stripCrop") { this.stripCrop = cleanCrop(ev.target.value); this.#syncCrop(ev.target); } });
     const refresh = foundry.utils.debounce(() => { if (this.rendered) this.render(); }, 150);
-    this.hooks.push(["updateActor", Hooks.on("updateActor", (a) => { if (a.uuid === this.actor.uuid) refresh(); })]);
+    this.hooks.push(["updateActor", Hooks.on("updateActor", (a) => { if (a.uuid === this.actor.uuid) { this.srcSize = null; refresh(); } })]);
     this.hooks.push(["aiImageGen.batchUpdate", Hooks.on("aiImageGen.batchUpdate", refresh)]);
     this.hooks.push([`${MODULE_ID}.genProgress`, Hooks.on(`${MODULE_ID}.genProgress`, (uuid) => { if (uuid === this.actor.uuid) refresh(); })]);
     this.hooks.push([`moinensTalkingHeads.stageChanged`, Hooks.on("moinensTalkingHeads.stageChanged", refresh)]);
@@ -444,9 +491,11 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.#fitPrefs();
     const p = { ...this.prefs, mode: this.prefs.mode === "batch" && aigen().providers.supportsBatchFor(this.prefs.provider, this.prefs.model) ? "batch" : "now" };
     const pics = !!(jobs.anchor || jobs.items.length);
-    const canvas = pics ? this.canvasSize ?? await imageSize(sourceOf(this.actor)) : null;
+    // the size the pictures will really be made at (a new anchor: the portrait's current size, read again now: wave-2 L5)
+    const canvas = pics ? await this.#runCanvas(jobs, true) : null;
+    if (pics && !canvas) return ui.notifications.warn(t("NoPortrait"));
     // depth through the API: one paid map per picture, confirmed together with the pictures
-    const genDepth = pics && cleanDepthEngine(p.depthEngine) === "generative" ? await this.#genDepthInfo() : null;
+    const genDepth = pics && cleanDepthEngine(p.depthEngine) === "generative" ? await this.#genDepthInfo(canvas) : null;
     const so = this.#stripOpts();
     const stripEst = jobs.strip ? estimateStrip(so) : null;
     const po = this.#poseOpts();
@@ -459,7 +508,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (genDepth) p.depthGen = { approved: genDepth.perMap, mode: genDepth.mode === "batch" ? "batch" : "now" };
     const lines = [
       jobs.anchor ? `<li>${esc(t("Anchor"))} (${esc(p.anchorQuality)}): ${usd(est.anchor)}</li>` : "",
-      jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => `${i.key} L${i.level}`).join(", "))}</small></li>` : "",
+      jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => `${i.key} L${i.level}`).join(", "))} · ${canvas.w}×${canvas.h}</small></li>` : "",
       est.strip ? `<li>${esc(t("Strip.Short"))} (${esc(`${est.strip.modelLabel} ${est.strip.quality}`)}, ${esc(t(est.strip.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.strip.cost)}<br><small>${esc(t("Strip.RefLine", { ref: t(`Strip.Ref.${stripRefFor(this.actor)?.source ?? "none"}`) }))}</small></li>` : "",
       est.pose ? `<li>${esc(t("Pose.Short"))} (${esc(`${est.pose.modelLabel} ${est.pose.quality}`)}, ${esc(t(est.pose.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.pose.cost)}<br><small>${esc(t("Strip.RefLine", { ref: t(`Strip.Ref.${poseRefFor(this.actor, po.keyColor)?.source ?? "none"}`) + (poseRefFor(this.actor, po.keyColor)?.sheet ? ` + ${t("Pose.Sheet")}` : "") }))}</small></li>` : "",
       est.depth ? `<li>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}<br><small>${esc(`${genDepth.modelLabel} ${genDepth.quality} · ${t(genDepth.mode === "batch" ? "DepthEngine.batch" : "DepthEngine.now")}`)} · ${esc(t("DepthStyleLine", { anchor: this.#styleText(genDepth.styleAnchor), expr: this.#styleText(genDepth.styleExpr) }))}</small></li>` : ""
@@ -467,8 +516,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
     // a strip / pose alone may go Now although the mode is Batch (its model has no Batch API, e.g. 2.6 Sunburst)
     const extras = [est.strip, est.pose].filter(Boolean);
     const headMode = pics ? p.mode : extras.every((e) => e.mode === "batch") ? "batch" : "now";
-    // items a pending batch is already bringing (a deliberate regeneration stays possible, but never unnoticed)
-    const dup = pendingInJobs(jobs, pendingBatches(this.actor.uuid));
+    // items a pending batch / a run in flight is already bringing (a deliberate regeneration stays possible, but never unnoticed)
+    const dup = pendingInJobs(jobs, this.#pending());
     const dupLine = dup.length ? `<p class="notification warning">${esc(t("Confirm.Pending", { keys: dup.join(", ") }))}</p>` : "";
     const ok = await DialogV2.confirm({
       window: { title: t("Confirm.Title") },
@@ -486,7 +535,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       } else if (pics) {
         const r = await runNow(this.actor, jobs, p);
         const msg = t("Notify.NowDone", { name: this.actor.name, done: r.done.length, cost: usd(r.cost) });   // a depth batch reports itself
-        if (r.failed.length) ui.notifications.warn(`${msg} ${t("Notify.Failed", { list: r.failed.map((f) => `${f.key}: ${f.error}`).join("; ") })}`);
+        if (r.failed.length) ui.notifications.warn(`${msg} ${t("Notify.Failed", { list: r.failed.map((f) => `${f.key}: ${f.error}${f.kept ? ` ${t("Notify.KeptPart")}` : ""}`).join("; ") })}`);
         else ui.notifications.info(msg);
       }
       if (jobs.strip) await this.#runStrip(so, est.strip.mode);
@@ -535,6 +584,21 @@ export class ExpressionWorkshop extends ApplicationV2 {
   }
 
   static async #onPoseRegen() { await this.#run({ anchor: false, anchorPrompt: "", items: [], pose: true }); }
+
+  /** A paid Now picture whose processing failed: process it again from its kept raw picture (free; wave-2 L6). */
+  static async #onReprocess(_ev, el) {
+    const key = el.dataset.key;
+    if (this.busy || this.inFlight) return;
+    this.inFlight = true;
+    this.busy = true; this.render();
+    try {
+      await reprocessUnprocessed(this.actor, key);
+      ui.notifications.info(t("Notify.Reprocessed", { name: this.actor.name, key }));
+    } catch (e) {
+      console.error(`${MODULE_ID} | process again ${key}`, e);
+      ui.notifications.error(t("Notify.Error", { error: e.message }));
+    } finally { this.busy = false; this.inFlight = false; if (this.rendered) this.render(); }
+  }
 
   static async #onPosePick(_ev, el) {
     if (this.busy) return;
@@ -670,7 +734,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   static #onCheck() { aigen()?.batch?.checkBatches?.({ force: true }); }
 
   static #onSelectMissing() {
-    this.selected = missingSelection(this.#art(), pendingBatches(this.actor.uuid));   // minus pending keys (wave-1 H2)
+    this.selected = missingSelection(this.#art(), this.#pending());   // minus pending / in-flight keys (wave-1 H2, wave-2 M1)
     this.render();
   }
 }

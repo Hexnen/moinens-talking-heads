@@ -167,6 +167,21 @@ export function missingSelection(art, pend = []) {
   return sel;
 }
 
+/** Progress states of a picture being made right now in this browser (a Now run, a result being cut out, its map). */
+export const BUSY_STATES = Object.freeze(["generating", "processing", "depth"]);
+
+/**
+ * Rows in the shape of pendingBatches for what is in flight here and not in a batch (wave-2 M1): keys whose progress
+ * state (generate.mjs `progress`, actorUuid -> Map(key -> state)) is a BUSY_STATES one, and paid Now pictures kept
+ * unprocessed (set.unprocessed: processed again for free from the tile, never paid again by default).
+ */
+export function inFlightRows(prog, art = null) {
+  const out = [];
+  for (const [key, state] of prog instanceof Map ? prog : []) if (BUSY_STATES.includes(state)) out.push({ kind: "now", key, then: [] });
+  for (const key of Object.keys(art?.sets?.[SET]?.unprocessed ?? {})) out.push({ kind: "unprocessed", key, then: [] });
+  return out;
+}
+
 /** Keys of a run's jobs ({anchor, items, strip, pose}) that a pending batch is already bringing (the confirm warns). */
 export function pendingInJobs(jobs, pend = []) {
   const { pics } = pendingKeys(pend);

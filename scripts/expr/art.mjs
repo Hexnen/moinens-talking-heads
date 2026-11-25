@@ -10,7 +10,10 @@
 //       id, canvas: {w, h} | null, default: "neutral", order: [key...],
 //       anchor: null | { img, depth, raw, keyed, keyColor, src, model, quality, cost, at },     phase 2 (generation)
 //       items: { [key]: { label, img, depth, origin, at,
-//                         raw?, keyed?, level?, model?, quality?, cost?, anchorAt?, history?: [{img, depth, raw, keyed, level, at}] } } } } }
+//                         raw?, keyed?, level?, model?, quality?, cost?, anchorAt?, history?: [{img, depth, raw, keyed, level, at}],
+//                         depthPending?: {approved, at, tries} } },                 a batch depth map approved, not yet ordered (wave-2 L2)
+//       unprocessed?: { [key]: {raw, kind, r, ...} } } } }        paid Now pictures whose processing failed (wave-2 L6)
+//   anchor.thenFailed?: {keys, error, at}: the expressions this batch anchor was to send could not be sent (wave-2 L1)
 //   vsStrip?: path of the VS eye strip (4 : 1 band), vsStripGen?: {raw, crop, model, quality, cost, at, error?, history?}
 //   (how the workshop made it, strip.mjs: the raw picture is kept so the band can be cut again without a new call)
 //   introPose?: path of the character intro's POSE picture (a dramatic full-figure pose cut out on transparency;
@@ -82,7 +85,38 @@ function cleanItem(raw) {
   genFields(raw, it);
   const history = cleanHistory(raw.history);
   if (history.length) it.history = history;
+  const dp = cleanDepthPending(raw.depthPending);
+  if (dp) it.depthPending = dp;
   return it;
+}
+
+/** item.depthPending (wave-2 L2): the GM approved a batch depth map for this picture; cleared once it is ordered. */
+function cleanDepthPending(raw) {
+  if (!isObj(raw)) return null;
+  const approved = finite(raw.approved);
+  if (approved === undefined || approved < 0) return null;
+  const tries = Number.isSafeInteger(raw.tries) && raw.tries > 0 ? Math.min(raw.tries, 99) : 0;
+  return { approved, at: finite(raw.at) ?? 0, ...(tries ? { tries } : {}) };
+}
+
+/** set.unprocessed[key] (wave-2 L6): a paid Now picture whose processing failed; enough to process it again for free. */
+function cleanUnprocessedNote(raw) {
+  if (!isObj(raw)) return null;
+  const n = genFields(raw, {});
+  delete n.keyed;
+  if (!n.raw) return null;
+  n.kind = raw.kind === "anchor" ? "anchor" : "expr";
+  n.r = typeof raw.r === "string" && /^[a-z0-9]{1,12}$/i.test(raw.r) ? raw.r : "";
+  if (["cyan", "magenta", "green"].includes(raw.keyColor)) n.keyColor = raw.keyColor;
+  const w = posInt(own(raw.canvas, "w")), h = posInt(own(raw.canvas, "h"));
+  if (w && h) n.canvas = { w, h };
+  if (/^[A-Za-z0-9_-]{1,40}$/.test(raw.setId ?? "")) n.setId = raw.setId;
+  const src = cleanPath(raw.src); if (src) n.src = src;
+  const ap = finite(own(raw.depthGen, "approved"));
+  if (ap !== undefined && ap >= 0) n.depthGen = { approved: ap, mode: raw.depthGen.mode === "batch" ? "batch" : "now" };
+  n.error = cleanText(raw.error, 300);
+  n.at = finite(raw.at) ?? 0;
+  return n;
 }
 
 function cleanAnchor(raw) {
@@ -95,6 +129,11 @@ function cleanAnchor(raw) {
   a.at = Number.isFinite(raw.at) ? raw.at : 0;
   // when the expressions this anchor was to send (a batch's `then`) went out: a replayed batch result sends them once
   if (Number.isFinite(raw.thenAt)) a.thenAt = raw.thenAt;
+  // ... and when that could not be done (wave-2 L1): the keys stay missing and the workshop says why
+  if (isObj(raw.thenFailed) && Array.isArray(raw.thenFailed.keys)) {
+    const keys = [...new Set(raw.thenFailed.keys.map(cleanKey).filter(Boolean))].slice(0, MAX_ITEMS);
+    if (keys.length) a.thenFailed = { keys, error: cleanText(raw.thenFailed.error, 300), at: finite(raw.thenFailed.at) ?? 0 };
+  }
   return a;
 }
 
@@ -117,6 +156,14 @@ function cleanSet(raw) {
   }
   const d = cleanKey(raw.default);
   set.default = set.items[d] ? d : set.items.neutral ? "neutral" : (set.order[0] ?? "");
+  if (isObj(raw.unprocessed)) {
+    const un = {};
+    for (const k of Object.keys(raw.unprocessed).slice(0, MAX_ITEMS)) {
+      const key = cleanKey(k), n = key ? cleanUnprocessedNote(own(raw.unprocessed, k)) : null;
+      if (n) un[key] = n;
+    }
+    if (Object.keys(un).length) set.unprocessed = un;
+  }
   return set;
 }
 
@@ -301,6 +348,7 @@ export function putAnchor(art, { setId, canvas, anchor }) {
   if (!set.order.includes("neutral")) set.order.unshift("neutral");
   set.order = sortOrder(set.order);
   if (!set.default || !set.items[set.default]) set.default = "neutral";
+  if (set.unprocessed) delete set.unprocessed.neutral;   // a new anchor replaces a paid one that was never processed
   return normalizeArt(a);
 }
 
@@ -314,6 +362,52 @@ export function putExpression(art, key, item) {
   if (!set.order.includes(key)) set.order.push(key);
   set.order = sortOrder(set.order);
   if (!set.default || !set.items[set.default]) set.default = set.items.neutral ? "neutral" : key;
+  if (set.unprocessed) delete set.unprocessed[key];
+  const tf = set.anchor?.thenFailed;
+  if (tf) { tf.keys = tf.keys.filter((k) => k !== key); if (!tf.keys.length) delete set.anchor.thenFailed; }
+  return normalizeArt(a);
+}
+
+/**
+ * Mark (pending = {approved, at, tries?}) or clear (null) the approved batch depth map of `keys` (wave-2 L2). Only items
+ * that exist; null when nothing changes (so the caller writes nothing).
+ */
+export function setDepthPending(art, keys, pending) {
+  const a = clone(normalizeArt(art));
+  const items = a.sets[SET].items;
+  let changed = false;
+  for (const k of keys ?? []) {
+    const it = items[k];
+    if (!it) continue;
+    if (pending) { it.depthPending = { approved: Number(pending.approved) || 0, at: Number(pending.at) || 0, ...(pending.tries ? { tries: pending.tries } : {}) }; changed = true; }
+    else if (it.depthPending) { delete it.depthPending; changed = true; }
+  }
+  return changed ? normalizeArt(a) : null;
+}
+
+/** Keys of a set whose approved batch depth map was not ordered yet: [[key, depthPending]]. */
+export function depthPendingOf(art) {
+  const items = normalizeArt(art).sets[SET].items;
+  return Object.entries(items).filter(([, it]) => it.depthPending).map(([k, it]) => [k, it.depthPending]);
+}
+
+/** The expressions batch anchor `raw` was to send could not be sent (wave-2 L1). null = not this anchor. */
+export function setAnchorThenFailed(art, raw, { keys, error, at }) {
+  const a = clone(normalizeArt(art));
+  const an = a.sets[SET].anchor;
+  if (!an || !raw || an.raw !== raw) return null;
+  an.thenFailed = { keys: [...(keys ?? [])], error: String(error ?? ""), at: Number(at) || 0 };
+  return normalizeArt(a);
+}
+
+/** Remember (note = {raw, kind, r, ...}) or forget (null) a paid Now picture whose processing failed (wave-2 L6). */
+export function setUnprocessed(art, key, note) {
+  if (!KEY_RE.test(key ?? "")) return null;
+  const a = clone(normalizeArt(art));
+  const set = a.sets[SET];
+  if (note) set.unprocessed = { ...(set.unprocessed ?? {}), [key]: note };
+  else if (set.unprocessed?.[key]) delete set.unprocessed[key];
+  else return null;
   return normalizeArt(a);
 }
 
@@ -346,6 +440,7 @@ export function setExpressionDepth(art, key, depth) {
   const it = a.sets[SET].items[key];
   if (!it) return null;
   it.depth = depth || "";
+  if (it.depth) delete it.depthPending;
   if (key === "neutral" && a.sets[SET].anchor && it.img === a.sets[SET].anchor.img) a.sets[SET].anchor.depth = it.depth;
   return normalizeArt(a);
 }
