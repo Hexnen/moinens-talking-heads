@@ -14,6 +14,8 @@ export async function resolve(spec, ctx, next) {
 
 /* ---------------- virtual clock ---------------- */
 let now = 100000, tid = 0;
+// the server's clock (table time) = this page's clock + clockShift; a server restart moves it back by hours (wave 2 live QA F1)
+let clockShift = 0;
 const timers = new Map();
 globalThis.setTimeout = (fn, ms = 0) => { const id = ++tid; timers.set(id, { at: now + Math.max(0, Number(ms) || 0), fn }); return id; };
 globalThis.clearTimeout = (id) => { timers.delete(id); };
@@ -77,7 +79,7 @@ globalThis.game = {
   user: me,
   users: { getDesignatedUser: (fn) => (fn(me) ? me : null) },
   i18n: { localize: (k) => k, format: (k) => k },
-  time: { get serverTime() { return now; } },
+  time: { get serverTime() { return now + clockShift; } },
   combat: null,
   combats: { get: (id) => combats.get(id), get contents() { return [...combats.values()]; }, find: (fn) => [...combats.values()].find(fn), [Symbol.iterator]: () => combats.values() },
   modules: { get: (id) => (id === "moinens-technical-break" ? { active: true } : id === "moinens-talking-heads" ? { api: null } : null) },
@@ -109,9 +111,9 @@ const intro = { name: "X", img: "", pose: "", title: "", quote: "", color: "" };
 const vsPl = { layout: "auto", sides: { heroes: [{ name: "M", img: "", strip: "", count: 1, color: "", tier: "pc" }], foes: [{ name: "F", img: "", strip: "", count: 1, color: "", tier: "named" }] }, more: { heroes: 0, foes: 0 } };
 const KEY = "moinens-talking-heads.spectacle";
 let n = 0;
-/** The writer writes the next show (the same reducer as show-writer), every seat's onChange runs syncFromSetting. */
-const write = (req) => { const { show } = S.startShow(settings.get(KEY), { tableMs: req.kind === "vs" ? 4000 : 3000, ...req }, { now, lead: 1200, newId: () => `id${++n}` }); settings.set(KEY, show); P.syncFromSetting(); return show; };
-const stopAll = () => { const next = S.stopShow(settings.get(KEY), now); if (next) { settings.set(KEY, next); P.syncFromSetting(); } return next; };
+/** The writer writes the next show (the same reducer as show-writer, on the table clock), every seat's onChange runs syncFromSetting. */
+const write = (req) => { const { show } = S.startShow(settings.get(KEY), { tableMs: req.kind === "vs" ? 4000 : 3000, ...req }, { now: P.tableNow(), lead: 1200, newId: () => `id${++n}` }); settings.set(KEY, show); P.syncFromSetting(); return show; };
+const stopAll = () => { const next = S.stopShow(settings.get(KEY), P.tableNow()); if (next) { settings.set(KEY, next); P.syncFromSetting(); } return next; };
 const ids = () => P.currentRuns().map((r) => `${r.id}:${r.mounted ? "on" : "wait"}`).sort();
 const clean = () => { P.skipLocal(); advance(20000); settings.set(KEY, {}); played.length = 0; hookLog.length = 0; };
 
@@ -356,6 +358,81 @@ await test("wave 2 T6: a JPEG turned 90 degrees by EXIF (orientation 6) over 172
     assert.deepEqual(calls[1].o, { resizeWidth: 1152, resizeHeight: 1536, resizeQuality: "high" }, "scaled from the turned bitmap");
     assert.deepEqual([p.w, p.h], [1152, 1536], "portrait, not stretched");
   } finally { globalThis.createImageBitmap = oldBitmap; globalThis.fetch = oldFetch; }
+});
+
+/* ---------------- wave 2 live QA F1: a server restart turns the table clock back ---------------- */
+const restart = (uptime = 202783) => { clockShift = uptime - now; };   // the new server's clock starts near 0
+const oldRun = (uptime = 35800000) => { clockShift = uptime - now; };  // the old server had run ~10 h
+
+await test("F1: after a restart the writer schedules from now, the stale queue is gone, expect() has no stale tail, the new show plays", async () => {
+  const idx = await import("../scripts/spectacle/index.mjs");
+  const api = idx.spectacleApi();
+  P.registerLook("vs", look); P.registerLook("intro", look);   // registerSpectacle (S7) put the real looks back
+  const flags = {};
+  const combat = { id: "C11", round: 0, scene: { id: "S1" }, active: true, combatants: combats.get("C8").combatants, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } };
+  combats.set("C11", combat);
+  oldRun();
+  write({ kind: "intro", sceneId: "S1", payload: intro });
+  write({ kind: "vs", sceneId: "S1", combatId: "CX", payload: vsPl });
+  advance(1300);
+  assert.equal(api.vs.expectWhy(combat), "");
+  assert.ok(api.vs.expect(combat).deadlineMs > 6000, "on its own clock the queue counts");
+  // the server restarts; every client reloads (nothing of the old runs is left on this seat)
+  P.skipLocal(); hookLog.length = 0; mounts.length = 0;
+  restart();
+  const stale = settings.get(KEY);
+  assert.ok(stale.until - P.tableNow() > 3.5e7, "the setting still holds the old run's times");
+  assert.equal(S.isStale(stale, P.tableNow()), true);
+  assert.deepEqual(api.vs.expect(combat), { deadlineMs: 1200 + S.DEADLINE_PAD }, "no 9.9 h deadline");
+  assert.deepEqual(await W.showOp({ type: "stop" }), { ok: false, reason: "nothingLive" }, "nothing live to stop");
+  const res = await W.showOp({ type: "vs", combatId: "C11", force: true });
+  assert.ok(res.ok, JSON.stringify(res));
+  assert.equal(res.at, P.tableNow() + 1200, "scheduled from now + lead");
+  assert.deepEqual(settings.get(KEY).queue, [], "the stale entries are not queued ahead");
+  P.syncFromSetting();
+  assert.ok(P.busyMs() <= 5200, `busy ${P.busyMs()}`);
+  advance(1200);
+  assert.ok(mounts.some((m) => m.id === res.id), "the new VS is on screen at its start");
+  assert.ok(hookLog.some((e) => e.phase === "start" && e.id === res.id));
+  advance(4000);
+  assert.ok(hookLog.some((e) => e.phase === "end" && e.id === res.id));
+  combats.delete("C11");
+  clockShift = 0; clean();
+});
+
+await test("F1: a late joiner / reload / scene change does not play a show from the old clock", () => {
+  // the old server had run only ~31 s: its last show starts 20 s ahead of the new clock (under FUTURE_MAX), written after now
+  const oldNow = 30000;
+  const st = S.startShow(null, { kind: "intro", sceneId: "S1", payload: intro, tableMs: 3000 }, { now: oldNow, lead: 1200, newId: () => "oldShort" }).show;
+  restart(oldNow - 18800);
+  settings.set(KEY, st);
+  P.syncFromSetting();                                    // ready / onChange on a fresh seat
+  assert.deepEqual(P.currentRuns(), [], "not scheduled 20 s ahead");
+  P.onSceneChange();
+  assert.deepEqual(P.currentRuns(), []);
+  // a show this seat left with its scene (rejoin), then the restart: coming back does not rejoin it
+  clockShift = 0;
+  canvas.scene = { id: "S2" };
+  const R = write({ kind: "intro", sceneId: "S1", payload: intro });
+  assert.deepEqual(P.currentRuns(), []);
+  restart();
+  canvas.scene = { id: "S1" };
+  P.onSceneChange();
+  assert.ok(!P.currentRuns().some((r) => r.id === R.id), "no rejoin of a stale show");
+  clockShift = 0; clean();
+});
+
+await test("F1: a run already scheduled keeps its page time when the table clock jumps; busyMs() never reports the jump", () => {
+  mounts.length = 0;
+  const D = write({ kind: "intro", sceneId: "S1", payload: intro });
+  restart(5000);                                           // the clock jumps back before the start
+  assert.ok(P.busyMs() <= 4200, `busy ${P.busyMs()}`);
+  assert.ok(P.currentRuns().every((r) => r.untilMs <= 4200));
+  advance(1200);
+  assert.ok(mounts.some((m) => m.id === D.id), "mounted at its page time");
+  advance(3000);
+  assert.equal(P.busyMs(), 0);
+  clockShift = 0; clean();
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

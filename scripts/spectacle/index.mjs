@@ -7,7 +7,7 @@
 // api.vs.expect(combat) -> null | { deadlineMs } (synchronous, this seat's own data), api.vs.busyMs().
 import { MODULE_ID } from "../constants.mjs";
 import { stageWriter } from "../writer.mjs";
-import { LENGTH, LEAD, expectVs, expectWhy, startShow, showIsMine, tailOf } from "./show-state.mjs";
+import { LENGTH, LEAD, expectVs, expectWhy, startShow, showIsMine, tailOf, isLive } from "./show-state.mjs";
 import { vsPayload, payloadImages } from "./cast-pure.mjs";
 import { registerShowWriter, showOp, vsFlag } from "./show-writer.mjs";
 import { recordsOf, recordOf, seenHere, sidesApi } from "./adapter.mjs";
@@ -44,7 +44,9 @@ function registerSettings() {
 function prepareLook() {
   try {
     const show = P.readShow();
-    if (!show?.kind || show.stop || show.skip || P.seatMode() === "off" || P.tableNow() > show.at) return;
+    // not live (stop, skip, over, or stale: another run of the server's clock, wave 2 live QA F1) or started already
+    const now = P.tableNow();
+    if (!isLive(show, now) || P.seatMode() === "off" || now > show.at) return;
     if (!showIsMine(show, { sceneId: canvas?.scene?.id ?? null, combatId: game.combat?.id ?? null }) || P.breakActive()) return;
     P.lookOf(show.kind)?.prepare?.(show.payload, { warm: P.warm, startPage: P.toPage(show.at), letters: P.letters(), showId: show.id, tableMs: show.tableMs, reduced: P.seatReduced() })?.catch?.(() => {});
   } catch (e) { console.warn(`${MODULE_ID} | spectacle prepare`, e); }
@@ -62,6 +64,7 @@ function expectInput(combat) {
     mode: P.seatMode(),
     lead: game.settings.get(MODULE_ID, "spectacleLead"),
     // the VS is queued behind every live show (also one for another scene this seat does not play): wait for those too (review S5)
+    // (tailOf ignores a stale show: one from before a server restart, wave 2 live QA F1)
     busy: Math.max(P.busyMs(), Math.max(0, tailOf(P.readShow(), P.tableNow()) - P.tableNow()))
   };
 }
@@ -101,7 +104,7 @@ export function spectacleApi() {
       /** GM: the VS of a combat on this screen only (nothing written). */
       preview: (combat) => {
         const c = combatOf(combat); if (!c || !game.user.isGM) return null;
-        const { show } = startShow(null, { kind: "vs", payload: vsPayload(recordsOf(c)), tableMs: game.settings.get(MODULE_ID, "vsLength") },
+        const { show } = startShow(null, { kind: "vs", payload: vsPayload(recordsOf(c), { names: game.settings.get(MODULE_ID, "vsNames") !== false }), tableMs: game.settings.get(MODULE_ID, "vsLength") },
           { now: P.tableNow(), lead: 300, newId: () => `p${foundry.utils.randomID(10)}` });
         return P.playLocal(show);
       },

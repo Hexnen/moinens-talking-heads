@@ -166,3 +166,71 @@ Everything was restored afterwards and the workshops closed.
   meaningful. Rates were measured in the headless recorder instead (check 19).
 - The plus-ultra combat banner toast area sits under the initiative bar: the player's notification was partly covered
   by the combat tracker strip. This is outside Talking Heads.
+
+## Fixes (F1, F3)
+
+Fix agent, 2026-11-25. Node tests only; Foundry and the browser were not opened. Nothing committed.
+
+F2 was already fixed by 66e2743, checked by reading the code only. `recordOf` on a token (not a combatant) now takes
+`combatantName` from the tracker (`trackerName(token.name, combatantsOfToken(token)...)`), so `opIntro`'s
+`recordOf(token ?? actor)` masks a combatant renamed in the tracker. The test-spectacle-player test "wave 2 T1" covers it.
+
+### F1: show state after a server restart (fixed)
+
+- `show-state.mjs`: new `isStale(show, now)` and `CLOCK_SKEW` (15 s). A show is stale when any of these holds:
+  - it was written after `now`: `wrote - now > CLOCK_SKEW`. The clock went back, which is what a server restart does.
+  - it starts more than `FUTURE_MAX` (60 s) ahead, or ends more than `FUTURE_MAX + LENGTH.vs.max` ahead. These are
+    absurd forward values.
+  - `now` is not finite.
+
+  A stale show and its whole queue count as finished in `isLive`, `liveEntries`, `tailOf`, `busyMs`, `joinPlan` and
+  `stopShow`. A queue entry with absurd times is dropped on its own. `phaseOf` says `"stale"`. So `startShow` schedules
+  the next show from `now + lead` with an empty queue, stale shows never make the queue "full", and the GM's stop says
+  `nothingLive`. The 15 s margin keeps the old behaviour of a seat up to 10 s behind (it still waits).
+  - Residual case: the old server ran only a few seconds longer than the new one has. Then the old show is not stale.
+    It can hold the next show back by at most `CLOCK_SKEW` + one queue (about 40 s), not hours.
+- `player.mjs`: a run fixes its start and end on the page clock when it is scheduled (`run.startPage` / `run.endPage`).
+  - A table clock that jumps afterwards cannot move a run that is already scheduled.
+  - `busyMs()` and `current()` cannot report the jump as hours left.
+  - A reload, late joiner or rejoin goes through `joinPlan` / `isLive`, which now refuse a stale show.
+- `index.mjs`:
+  - `expect()`: `busy` comes from `tailOf`, which ignores a stale show. The 9.9 h deadline is gone.
+  - `prepareLook`: it now uses `isLive` (it no longer bakes a stale show's cast).
+- plus-ultra 0.20.15, defence in depth: `spectacle-gate.mjs` `expected()` caps `deadlineMs` at `SAFETY_MAX` (60 s).
+  An old Talking Heads with the bug can no longer hold the start banner for hours.
+- Not done: the writer does not clear the stale setting on `ready`. Every reader treats it as finished, and the next
+  write replaces it.
+
+### F3: VS names / eye strips frozen into the show (fixed)
+
+- `cast-pure.mjs`:
+  - `vsPayload(records, { names })` writes `names: true | false` into the payload.
+  - `sanitizePayload("vs")` keeps it. Only `false` turns names off. A missing flag (a payload written before this fix)
+    counts as names.
+- `look-vs.mjs`: `showNames(payload)` reads `payload.names` in both `prepare` and `mount`. The live `vsNames` setting
+  is no longer read by the look. Every seat, a late joiner and a reload draw the layout the writer chose.
+- `index.mjs`: the GM's `api.vs.preview` freezes the current setting into its payload too.
+
+### Tests
+
+- `dev/test-spectacle.mjs`, 54 (+4):
+  - F1 stale after a restart (old run of ~10 h, new uptime 202 783 ms): nothing live, no tail, no join, no stop,
+    phase `"stale"`;
+  - the next show from now with no stale queue; `expectVs` deadline = lead + pad; a skip carries no stale queue;
+    QUEUE_MAX stale shows are not "full";
+  - absurd forward values (start, end, queue entry, NaN clock) and the 10 s-behind seat still pending;
+  - F3 payload flag.
+  - The closed-fields test now expects `names: true`.
+- `dev/test-spectacle-player.mjs`, 16 (+3). A fake `game.time.serverTime = page clock + clockShift` simulates the
+  restart.
+  - The real writer, `api.vs.expect` and the player after a restart: a 3200 ms deadline (was hours); stop =
+    `nothingLive`; the VS written at now + 1200 with an empty queue, mounted and ended on time.
+  - A late joiner / `syncFromSetting` / `onSceneChange` (rejoin) does not schedule a stale show. This includes a
+    short-uptime case 20 s ahead (under `FUTURE_MAX`), which the old code would have scheduled.
+  - A run scheduled before the jump mounts at its page time; `busyMs` stays at most 4.2 s.
+  - The test's `write()` helper now uses `P.tableNow()`.
+- `dev/test-spectacle-wave2.mjs`, 9 (+1): the real look-vs `prepare` loads strips for `names: false` with the setting
+  ON, and figures for `names: true` with the setting OFF. `vsNames` is never read.
+- All new tests fail on the HEAD code (checked on a scratch copy) and pass now. All 20 TH node suites pass.
+- plus-ultra `scripts/combat/check-gate.mjs`: 30 checks (+4: absurd deadline capped, normal one unchanged, YOUR TURN
+  and the banner's `waitStart` end at SAFETY_MAX at the latest), 0 failed.

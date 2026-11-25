@@ -142,4 +142,29 @@ await test("T8: both looks bake through bakeIdle (no forced 100 ms timeout of th
   }
 });
 
+/* ---------------- wave 2 live QA F3: the layout comes from the show's payload, not the live vsNames setting ---------------- */
+await test("F3: the VS look draws names / eye strips from payload.names; the live vsNames setting is not read", async () => {
+  const oldGet = game.settings.get;
+  const asked = [];
+  const sc = (name) => ({ name, img: `img/${name}.webp`, strip: `strip/${name}.webp`, count: 1, color: "", tier: "named" });
+  const pl = (names) => ({ layout: "auto", names, sides: { heroes: [sc("M")], foes: [sc("F")] }, more: { heroes: 0, foes: 0 } });
+  const loads = async (payload, setting, id) => {
+    const urls = [];
+    game.settings.get = (m, k) => { asked.push(k); return k === "vsNames" ? setting : true; };
+    try { await VS.comicVs.prepare(payload, { warm: async (u) => { urls.push(u); return pic; }, startPage: performance.now() + 60000, showId: id, tableMs: 4000 }); }
+    finally { game.settings.get = oldGet; VS.comicVs.release(id); }
+    return urls;
+  };
+  // written with names off, the GM switched the setting on during the lead: still eye strips
+  const strips = await loads(pl(false), true, "F3a");
+  assert.ok(strips.some((u) => u.startsWith("strip/")) && !strips.some((u) => u.startsWith("img/")), strips.join());
+  // written with names on, the setting is off now (a late joiner after a change): still figures
+  const figs = await loads(pl(true), false, "F3b");
+  assert.ok(figs.some((u) => u.startsWith("img/")) && !figs.some((u) => u.startsWith("strip/")), figs.join());
+  assert.ok(!asked.includes("vsNames"), "vsNames is never read by the look");
+  const src = (await import("node:fs")).readFileSync(new URL("../scripts/spectacle/look-vs.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /"vsNames"\)/, "no settings read of vsNames left in the look");
+  assert.match(src, /showNames\(ctx\.payload\) \? mountFigures/, "mount takes the payload's choice");
+});
+
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

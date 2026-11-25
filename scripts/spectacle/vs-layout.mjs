@@ -214,6 +214,13 @@ export function settleBoxes(boxes, W, H, pad = 4) {
 // Pictures only (world setting vsNames off): every character is a wide band of its eyes (art.vsStrip, else a band cut
 // round the face from its picture). A small fight (at most two a side) stacks full-width bands, heroes above and foes
 // below the clash line; a bigger one puts two columns of bands either side of the torn gutter.
+// Eyes only, at every count and window (user 2026-11-25: "paski oczu", never the whole head, 1v1 above all): no band is
+// ever taller than its width / STRIP_EYES.ratio (the strip's own 4 : 1, expr/strip.mjs STRIP_RATIO), so a strip is never
+// cut narrower than the band it was made as and a face band never reaches the forehead or chin. A side with few
+// characters does not grow its bands to fill the column: the side's comic panel (rays, halftone) shows round them.
+/** Eye strips: ratio = the least width : height of a band (and of what is cut into it); band = the eye band's height in
+ *  heads, for a band cut from a picture (brows to just under the eyes). */
+export const STRIP_EYES = Object.freeze({ ratio: 4, band: 0.42 });
 export const STRIP_MAX = Object.freeze({ rows: 2, cols: 5 });
 export const stripMode = (nHeroes, nFoes) => (nHeroes <= 2 && nFoes <= 2 ? "rows" : "cols");
 
@@ -235,7 +242,7 @@ export function stripBands(nH, nF, mode, W, H) {
   if (mode === "rows") {
     const clash = H * 0.13;
     const n = Math.max(1, nH + nF);
-    const bh = Math.min(W / 4.2, (H - clash - gap * (n + 1)) / n);
+    const bh = Math.min(W / (STRIP_EYES.ratio * 1.05), (H - clash - gap * (n + 1)) / n);
     const stackH = bh * n + gap * Math.max(0, n - 1) + clash;
     let y = (H - stackH) / 2;
     for (let i = 0; i < nH; i++) { out.push({ side: "heroes", i, x: 0, y, w: W, h: bh, inner: null }); y += bh + gap; }
@@ -247,13 +254,14 @@ export function stripBands(nH, nF, mode, W, H) {
     if (!n) continue;
     const colW = side === "heroes" ? tearX(W, H, H / 2) - gap * 1.6 : W - tearX(W, H, H / 2) - gap * 1.6;
     // crowd tier (STRIP_CROWD.from bands or more): the lead's band is taller and the bands part a little more, so a
-    // full column reads as a lead and a line-up instead of a stack of equal slats; up to three it is as approved
+    // full column reads as a lead and a line-up instead of a stack of equal slats; up to three it is as approved.
+    // Eyes only: the tallest band (the lead's) is at most colW / STRIP_EYES.ratio, the others keep their share of it
     const crowd = n >= STRIP_CROWD.from;
     const g = crowd ? gap * STRIP_CROWD.gap : gap;
     const wt = (i) => (crowd && i === 0 ? STRIP_CROWD.lead : 1);
     const sum = n - 1 + wt(0);
-    const unit = Math.min((H - g * (n + 1)) / sum, colW / 2.6);
-    const hOf = (i) => Math.min(unit * wt(i), colW / 2.3);
+    const unit = Math.min((H - g * (n + 1)) / sum, colW / STRIP_EYES.ratio / wt(0));
+    const hOf = (i) => unit * wt(i);
     let total = g * (n - 1);
     for (let i = 0; i < n; i++) total += hOf(i);
     let y = (H - total) / 2;
@@ -275,17 +283,23 @@ export const STRIP_CROWD = Object.freeze({ from: 4, lead: 1.55, gap: 1.6 });
  * the picture). p = { w, h, alpha, top, bottom, left, right, footW } in source px (bounding box of the opaque part,
  * footW = the opaque share of its lowest row). Returns { sx, sy, sw, sh } with sw : sh = ratio (or the widest the
  * picture allows). headX (optional) = the middle of the topmost opaque rows (the head of a leaning figure).
- * A whole standing figure (feet, no straight cut): the eyes about a twelfth down, the band three heads wide; a cut-out
- * bust: about an eighth down (never past 0.24 of its width); a full frame (no alpha): about a fifth down.
+ * A whole standing figure (feet, no straight cut): the eyes about a twelfth down, a head 1/7.5 of it; a cut-out bust:
+ * the eyes 0.15 down (never past 0.27 of its width; measured on the module's 941x1672 busts), a head 0.44 of its width;
+ * a full frame (no alpha): about a fifth down. Eyes only: the band is STRIP_EYES.band heads high, whatever the ratio; a
+ * wider ratio only widens it, and the ratio is never under STRIP_EYES.ratio (a taller cut would reach forehead and chin).
+ * A guess from the outline: a crest, hair, a raised fist or a non-human shape can put it off the eyes (the generated
+ * strip, art.vsStrip, is the sure way).
  */
-export function faceBand(p, ratio = 4) {
+export function faceBand(p, ratio = STRIP_EYES.ratio) {
+  ratio = Math.max(STRIP_EYES.ratio, Number(ratio) || 0);
   const bw = Math.max(1, p.right - p.left), bh = Math.max(1, p.bottom - p.top);
   const whole = p.alpha && p.footW < 0.3 && bh / bw > 1.1;
-  let cy, sw;
-  if (whole) { const head = bh / 7.5; cy = p.top + head * 0.62; sw = Math.min(bw, head * 3.4); }
-  else if (p.alpha) { cy = p.top + Math.min(bh * 0.125, bw * 0.24); sw = bw * 0.85; }
-  else { cy = p.top + bh * 0.21; sw = bw; }
-  const sh = sw / ratio;
+  let cy, head;
+  if (whole) { head = bh / 7.5; cy = p.top + head * 0.62; }
+  else if (p.alpha) { cy = p.top + Math.min(bh * 0.15, bw * 0.27); head = Math.min(bw * 0.44, bh * 0.3); }
+  else { const d = bh * 0.21; cy = p.top + d; head = d / 0.55; }
+  let sh = head * STRIP_EYES.band, sw = sh * ratio;
+  if (sw > p.w) { sw = p.w; sh = sw / ratio; }
   const cx = Number.isFinite(p.headX) ? p.headX : p.left + bw / 2;
   let sx = cx - sw / 2, sy = cy - sh / 2;
   sx = Math.max(0, Math.min(p.w - sw, sx)); sy = Math.max(0, Math.min(p.h - sh, sy));

@@ -12,6 +12,11 @@
 //          how a skip write keeps the queue's end (review S4).
 //   stopped: [id] the shows this write stopped for everyone (the GM's "skip for everyone").
 // A new show never overlaps the earlier ones: it starts at max(now + lead, the end of every live show in the queue).
+// Stale state (wave 2 live QA F1): table time is the SERVER's clock (its uptime), which starts again near 0 after a
+// server restart while the setting keeps the old run's times. A show written "after now" (wrote > now + CLOCK_SKEW) or
+// starting further ahead than FUTURE_MAX is from another clock: it and its whole queue count as finished everywhere
+// (isLive, liveEntries, tailOf, joinPlan, busyMs, stopShow, startShow), so the next show is scheduled from now and
+// expect() carries no stale tail. A queue entry further ahead than FUTURE_MAX is dropped on its own.
 import { sanitizePayload } from "./cast-pure.mjs";
 
 export const SHOW_VERSION = 1;
@@ -22,6 +27,9 @@ export const LENGTH = Object.freeze({ vs: { min: 3500, max: 4500, def: 4000 }, i
 export const LEAD = Object.freeze({ min: 300, max: 5000, def: 1200 });
 /** A start further ahead of this seat's clock than this is another clock's time (a broken clock): refused. */
 export const FUTURE_MAX = 60000;
+/** A show written more than this after a seat's `now` was written on another clock (the server restarted since: wave 2
+ *  live QA F1). A seat's table clock is the server's, within a round trip; 15 s also lets a seat 10 s behind still wait. */
+export const CLOCK_SKEW = 15000;
 /** A seat joining with less than this left does not start the show any more (a flash of the last frames). */
 export const LATE_TAIL = 250;
 /** How long plus-ultra waits for "start" beyond the lead before it decides that no VS comes (plan §2.4). */
@@ -75,13 +83,25 @@ export function normalizeShow(raw) {
   return s;
 }
 
-/** Is `show` still running (or waiting for its start) at table time `now`? */
-export const isLive = (show, now) => !!show?.kind && !show.stop && !show.skip && now < show.until;
+/** Is `show` from another run of the server's clock (wave 2 live QA F1)? Written after `now` (beyond CLOCK_SKEW: the clock
+ *  went back, a server restart), or starting more than FUTURE_MAX ahead (nonsense, or the same). Not a finite `now`:
+ *  nothing can be judged, so stale too. A stale show and its queue are finished. */
+export function isStale(show, now) {
+  if (!show?.kind) return false;
+  if (!Number.isFinite(now)) return true;
+  return fin(show.wrote) - now > CLOCK_SKEW || fin(show.at) - now > FUTURE_MAX || fin(show.until) - now > FUTURE_MAX + LENGTH.vs.max;
+}
+const entryLive = (e, now) => now < e.until && e.at - now <= FUTURE_MAX && e.until - now <= FUTURE_MAX + LENGTH.vs.max;
 
-/** The shows still running or waiting at `now`: the queue's live entries, then `show` itself when live. [{ id, at, until }] */
+/** Is `show` still running (or waiting for its start) at table time `now`? */
+export const isLive = (show, now) => !!show?.kind && !show.stop && !show.skip && now < show.until && !isStale(show, now);
+
+/** The shows still running or waiting at `now`: the queue's live entries, then `show` itself when live. [{ id, at, until }]
+ *  A stale show (isStale) leaves nothing live, its queue neither. */
 export function liveEntries(show, now) {
   const s = normalizeShow(show);
-  const out = s.queue.filter((e) => now < e.until);
+  if (isStale(s, now)) return [];
+  const out = s.queue.filter((e) => entryLive(e, now));
   if (isLive(s, now)) out.push({ id: s.id, at: s.at, until: s.until });
   return out;
 }
@@ -134,9 +154,11 @@ export function stopShow(prev, now) {
   return next;
 }
 
-/** "none" | "pending" (before at) | "playing" | "over" | "stopped" | "skipped" at table time `now`. */
+/** "none" | "stale" (another clock's show: isStale) | "pending" (before at) | "playing" | "over" | "stopped" | "skipped"
+ *  at table time `now`. */
 export function phaseOf(show, now) {
   if (!show?.kind) return "none";
+  if (isStale(show, now)) return "stale";
   if (show.skip) return "skipped";
   if (show.stop) return "stopped";
   if (now >= show.until) return "over";
@@ -145,12 +167,12 @@ export function phaseOf(show, now) {
 
 /**
  * Should THIS seat play `show` now, and from where? null when not (none, stopped, skipped, over, too little left, or
- * a start further ahead than FUTURE_MAX: a clock that cannot be right). Else { offset, remaining }: offset = ms into
+ * stale: a start further ahead than FUTURE_MAX or written after now, a clock that cannot be right, isStale). Else { offset, remaining }: offset = ms into
  * the timeline (negative = wait that long; a late joiner starts in the middle), remaining = ms until the end.
  */
 export function joinPlan(show, now) {
   if (!show?.kind || show.stop || show.skip) return null;
-  if (show.at - now > FUTURE_MAX) return null;
+  if (isStale(show, now)) return null;
   const remaining = show.until - now;
   if (remaining <= LATE_TAIL) return null;
   return { offset: now - show.at, remaining };

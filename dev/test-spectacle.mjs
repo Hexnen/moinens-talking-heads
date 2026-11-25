@@ -62,7 +62,7 @@ test("sanitizePayload keeps only the closed list of fields", () => {
   const raw = { layout: "auto", uuid: "Actor.abc", combatantId: "x", sides: { heroes: [{ name: "A", img: "a.webp", strip: "s/a.webp", count: 2, color: "#AABBCC", tier: "pc", uuid: "Actor.x", actorId: "y", tokenUuid: "Scene.s.Token.t" }], foes: [], extra: [{ name: "Z" }] },
     more: { heroes: 1, foes: 0, ids: ["x"] }, secret: "yes" };
   const p = C.sanitizePayload("vs", raw);
-  assert.deepEqual(p, { layout: "auto", sides: { heroes: [{ name: "A", img: "a.webp", strip: "s/a.webp", count: 2, color: "#aabbcc", tier: "pc" }], foes: [] }, more: { heroes: 1, foes: 0 } });
+  assert.deepEqual(p, { layout: "auto", names: true, sides: { heroes: [{ name: "A", img: "a.webp", strip: "s/a.webp", count: 2, color: "#aabbcc", tier: "pc" }], foes: [] }, more: { heroes: 1, foes: 0 } });
   const i = C.sanitizePayload("intro", { name: "N", img: "x.webp", title: "T", quote: "Q", color: "red", actorUuid: "Actor.a", sound: "s.ogg" });
   assert.deepEqual(i, { name: "N", img: "x.webp", pose: "", title: "T", quote: "Q", color: "" });
   assert.equal(C.sanitizePayload("boss", {}), null);
@@ -350,8 +350,36 @@ test("VS strips layout: bands inside the window, no overlap, rows for small figh
     const mode = V.stripMode(h, f);
     assert.equal(mode, h <= 2 && f <= 2 ? "rows" : "cols");
     const L = V.stripBands(Math.min(h, V.STRIP_MAX[mode]), Math.min(f, V.STRIP_MAX[mode]), mode, W, H);
-    for (const b of L) assert.ok(b.x >= -1 && b.y >= -1 && b.x + b.w <= W + 1 && b.y + b.h <= H + 1 && b.w / b.h >= 2.2, JSON.stringify(b));
+    for (const b of L) assert.ok(b.x >= -1 && b.y >= -1 && b.x + b.w <= W + 1 && b.y + b.h <= H + 1 && b.w / b.h >= V.STRIP_EYES.ratio - 1e-9, JSON.stringify(b));
     for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) { const a = L[i], o = L[j]; assert.ok(!(a.x < o.x + o.w - 1 && o.x < a.x + a.w - 1 && a.y < o.y + o.h - 1 && o.y < a.y + a.h - 1), "bands overlap"); }
+  }
+});
+
+test("VS strips are eyes only: no band taller than width / 4 at any count or window, a lone band no taller than a full side's", () => {
+  assert.equal(V.STRIP_EYES.ratio, 4, "the strip's own 4 : 1 (expr/strip.mjs STRIP_RATIO)");
+  const screens = [[1366, 768], [1920, 1080], [2560, 1440], [3840, 2160], [2560, 1080], [1280, 1024], [1024, 768], [900, 1200]];
+  for (const [W, H] of screens) for (const [h, f] of [[1, 1], [1, 2], [2, 2], [1, 3], [3, 1], [2, 5], [5, 5], [1, 8], [8, 8]]) {
+    const mode = V.stripMode(h, f);
+    const L = V.stripBands(Math.min(h, V.STRIP_MAX[mode]), Math.min(f, V.STRIP_MAX[mode]), mode, W, H);
+    for (const b of L) assert.ok(b.w / b.h >= V.STRIP_EYES.ratio - 1e-9, `${W}x${H} ${h}v${f} ${mode}: band ${b.w.toFixed(0)}x${b.h.toFixed(0)}`);
+    // the 1v1 case of the report: a lone band per side is a strip, not a head (1v3: the lone hero's band = a foe's)
+    if (mode === "cols" && h === 1 && f <= 3) { const one = L.find((b) => b.side === "heroes"); assert.ok(one.h <= one.w / V.STRIP_EYES.ratio + 1e-9); }
+  }
+  const one = V.stripBands(1, 3, "cols", 1920, 1080), hero = one.find((b) => b.side === "heroes"), foe = one.find((b) => b.side === "foes");
+  assert.ok(Math.abs(hero.h - foe.h) < 2, "1v3: the lone hero's band is as tall as each foe's, not grown to show a head");
+});
+
+test("VS strips: a band cut from a picture spans brows to under the eyes (0.42 head), never forehead to chin, at any ratio", () => {
+  const whole = { w: 600, h: 1400, alpha: true, top: 20, bottom: 1380, left: 120, right: 480, footW: 0.12, headX: 330 };
+  const bust = { w: 800, h: 900, alpha: true, top: 30, bottom: 900, left: 40, right: 760, footW: 0.9 };
+  const frame = { w: 1000, h: 1000, alpha: false, top: 0, bottom: 1000, left: 0, right: 1000, footW: 1 };
+  const heads = [[whole, 1360 / 7.5, 20 + (1360 / 7.5) * 0.62], [bust, Math.min(720 * 0.44, 870 * 0.3), 30 + Math.min(870 * 0.15, 720 * 0.27)], [frame, 210 / 0.55, 210]];
+  for (const [p, head, eyeY] of heads) for (const ratio of [1.5, 2.3, 4, 4.2, 8.7]) {
+    const b = V.faceBand(p, ratio);
+    assert.ok(b.sw / b.sh >= V.STRIP_EYES.ratio - 1e-9, `ratio ${ratio}: cut ${b.sw.toFixed(0)}x${b.sh.toFixed(0)}`);
+    assert.ok(b.sh <= head * V.STRIP_EYES.band + 1e-6, `ratio ${ratio}: ${b.sh.toFixed(0)} px high, head ${head.toFixed(0)}`);
+    assert.ok(b.sy <= eyeY && b.sy + b.sh >= eyeY, "the eye line inside the cut");
+    assert.ok(b.sx >= 0 && b.sy >= 0 && b.sx + b.sw <= p.w + 1e-6 && b.sy + b.sh <= p.h + 1e-6, "inside the picture");
   }
 });
 
@@ -438,7 +466,7 @@ test("VS crowd eye strips: 4+ bands = a taller lead band and wider gaps, all ins
       for (const side of ["heroes", "foes"]) {
         const b = L.filter((v) => v.side === side);
         assert.ok(b[0].h > b[1].h * 1.3, `${W}x${H} n=${n}: the lead's band stands out`);
-        assert.ok(b.every((v) => v.y >= -0.5 && v.y + v.h <= H + 0.5 && v.w / v.h >= 2.2), `${W}x${H} n=${n} inside`);
+        assert.ok(b.every((v) => v.y >= -0.5 && v.y + v.h <= H + 0.5 && v.w / v.h >= V.STRIP_EYES.ratio - 1e-9), `${W}x${H} n=${n} inside`);
         for (let i = 1; i < b.length; i++) assert.ok(b[i].y >= b[i - 1].y + b[i - 1].h + 6, "bands apart");
       }
     }
@@ -615,6 +643,79 @@ test("wave 2 T5: a disguised character joins the card of the people it is dresse
   // dressed as nobody else on the field: its own card; two such impostors share one
   assert.deepEqual(cards([villain]), ["Guard x1 named"]);
   assert.deepEqual(cards([villain, { ...villain, id: "v2" }]), ["Guard x2 group"]);
+});
+
+/* ---------------- wave 2 live QA F1: a server restart turns the table clock back ---------------- */
+// Table time is the server's uptime: after a restart it starts near 0 while the setting keeps the old run's times.
+const restartCase = () => {
+  // the old server ran ~10 h: an intro on screen and a VS queued behind it
+  const a = S.startShow(null, req({ kind: "intro", payload: { name: "I" }, tableMs: 3000 }), ctxAt(35800000, "oldA")).show;
+  const b = S.startShow(a, req(), ctxAt(35800500, "oldB")).show;
+  return { a, b, now: 202783 };                                                   // the new server's uptime
+};
+
+test("F1: a show written on the old server's clock is stale after a restart: nothing live, no tail, no join", () => {
+  const { b, now } = restartCase();
+  assert.equal(b.queue.length, 1, "the old VS carries the old intro in its queue");
+  assert.equal(S.isStale(b, now), true);
+  assert.equal(S.isLive(b, now), false);
+  assert.deepEqual(S.liveEntries(b, now), [], "the stale queue goes with it");
+  assert.equal(S.tailOf(b, now), -Infinity);
+  assert.equal(S.joinPlan(b, now), null, "a late joiner / reload does not schedule it");
+  assert.equal(S.busyMs(b, now), 0);
+  assert.equal(S.phaseOf(b, now), "stale");
+  assert.equal(S.stopShow(b, now), null, "nothing to stop");
+  // the same show is live on its own clock
+  assert.equal(S.isStale(b, 35801000), false); assert.equal(S.liveEntries(b, 35801000).length, 2);
+});
+
+test("F1: after a restart the next show is scheduled from now, carries no stale queue, and expect() has no stale tail", () => {
+  const { b, now } = restartCase();
+  const { show, error } = S.startShow(b, req({ kind: "intro", payload: { name: "New" }, tableMs: 3000 }), ctxAt(now, "fresh1"));
+  assert.equal(error, null);
+  assert.equal(show.at, now + 1200, "from now + lead, not hours ahead");
+  assert.deepEqual(show.queue, [], "no stale entry rides along");
+  assert.equal(S.isStale(show, now), false);
+  assert.deepEqual(S.joinPlan(show, now), { offset: -1200, remaining: 4200 });
+  // the expect() input: busy = tailOf(setting) - now
+  const busy = Math.max(0, S.tailOf(b, now) - now);
+  assert.equal(busy, 0);
+  assert.deepEqual(S.expectVs({ enabled: true, writer: true, relevant: true, mode: "full", lead: 1200, busy }), { deadlineMs: 1200 + S.DEADLINE_PAD });
+  // a skip after the restart does not carry the stale queue either
+  const k = S.startShow(b, req({ skip: true }), ctxAt(now, "skipR")).show;
+  assert.deepEqual(k.queue, []); assert.equal(k.at, now);
+  // QUEUE_MAX stale shows do not make the queue "full"
+  let full = null;
+  for (let i = 1; i <= S.QUEUE_MAX; i++) full = S.startShow(full, req({ kind: "intro", payload: { name: `Q${i}` }, tableMs: 3000 }), ctxAt(35800000 + i, `q${i}`)).show;
+  assert.equal(S.liveEntries(full, 35800010).length, S.QUEUE_MAX);
+  assert.equal(S.startShow(full, req(), ctxAt(now, "afterFull")).error, null);
+});
+
+test("F1: absurd forward values are stale (start, end, a queue entry); a seat 10 s behind still waits", () => {
+  const now = 50000;
+  const base = S.startShow(null, req(), ctxAt(now, "base")).show;                // 51200..55200
+  assert.equal(S.isStale({ ...base, at: now + S.FUTURE_MAX + 1, until: now + S.FUTURE_MAX + 4001 }, now), true);
+  assert.equal(S.isStale(S.normalizeShow({ ...base, wrote: 1e15, at: 1e15, until: 1e15 + 4000 }), now), true);
+  assert.equal(S.isStale(base, NaN), true, "no usable clock: nothing is judged live");
+  // one queue entry with nonsense times is dropped, a sane one stays
+  const withQ = S.normalizeShow({ ...base, queue: [{ id: "sane", at: now - 1000, until: now + 2000 }, { id: "wild", at: now + 1e9, until: now + 1e9 + 3000 }, { id: "long", at: now, until: now + 1e9 }] });
+  assert.deepEqual(S.liveEntries(withQ, now).map((e) => e.id), ["sane", "base"]);
+  // a seat whose clock is 10 s behind the writer's (inside CLOCK_SKEW): still pending, not stale
+  assert.equal(S.isStale(base, now - 10000), false); assert.equal(S.phaseOf(base, now - 10000), "pending");
+  assert.equal(S.isStale(base, now - S.CLOCK_SKEW - 1), true, "written beyond CLOCK_SKEW after now: another clock");
+});
+
+/* ---------------- wave 2 live QA F3: the VS's names / strips choice is frozen into the payload ---------------- */
+test("F3: vsPayload carries names: true / false; sanitizePayload keeps it, a missing flag (older payload) = names", () => {
+  const recs = [rec({ owned: true, disposition: D.FRIENDLY, combatantName: "Hero" }), rec({ combatantName: "Villain" })];
+  assert.equal(C.vsPayload(recs).names, true);
+  const off = C.vsPayload(recs, { names: false });
+  assert.equal(off.names, false);
+  assert.ok(!/Hero|Villain/.test(JSON.stringify(off)));
+  assert.equal(C.sanitizePayload("vs", { ...off }).names, false, "survives the sanitizer (every seat reads it back)");
+  assert.equal(S.normalizeShow(S.startShow(null, req({ payload: off }), ctxAt(0, "f3")).show).payload.names, false, "and the show state");
+  assert.equal(C.sanitizePayload("vs", { sides: {} }).names, true);
+  assert.equal(C.sanitizePayload("vs", { names: "no", sides: {} }).names, true, "only false turns names off");
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

@@ -203,12 +203,15 @@ export function schedule(show, { local = false } = {}) {
   const now = tableNow();
   const plan = joinPlan(show, now);
   if (!plan) { done.add(show.id); return null; }
-  const run = { show, local, timers: [], mounted: false, handle: null, root: null, images: payloadImages(show.kind, show.payload), stat: { id: show.id, kind: show.kind, local } };
+  // the run's start and end on THIS page's clock, fixed now: a table clock that jumps later (a server restart: wave 2
+  // live QA F1) cannot move a run that is already scheduled, nor make busyMs() report the old run's hours
+  const startPage = toPage(show.at), endPage = toPage(show.until);
+  const run = { show, local, timers: [], mounted: false, handle: null, root: null, startPage, endPage, images: payloadImages(show.kind, show.payload), stat: { id: show.id, kind: show.kind, local } };
   stat(run, "recvMs", Math.round(now - show.wrote));
   stat(run, "lateMs", Math.max(0, Math.round(plan.offset)));
   runs.set(show.id, run);
   Promise.all(run.images.map(warm)).then(() => { stat(run, "readyMs", Math.round(tableNow() - show.wrote)); stat(run, "readyBeforeStartMs", Math.round(show.at - tableNow())); });
-  const startIn = Math.max(0, toPage(show.at) - performance.now());
+  const startIn = Math.max(0, startPage - performance.now());
   run.timers.push(setTimeout(() => mount(run), startIn));
   return run;
 }
@@ -220,7 +223,7 @@ function mount(run) {
   const look = lookOf(show.kind);
   if (!look) return finish(run, "noLook");
   const reduced = reducedMotion() || seatMode() === "static";
-  const startPage = toPage(show.at);
+  const startPage = run.startPage;
   const offsetMs = Math.max(0, performance.now() - startPage);
   let tl;
   try { tl = normalizeTimeline(look.timeline?.(show.payload, { tableMs: show.tableMs, reduced }) ?? defaultTimeline(show.kind, show.tableMs, { reduced }), show.tableMs, reduced); }
@@ -289,7 +292,7 @@ export const showing = () => [...runs.values()].some((r) => r.mounted);
 /** ms until the end of what this seat plays or waits to play (0 = nothing). */
 export function busyMs() {
   let ms = 0;
-  for (const r of runs.values()) ms = Math.max(ms, toPage(r.show.until) - performance.now());
+  for (const r of runs.values()) ms = Math.max(ms, r.endPage - performance.now());
   return Math.max(0, Math.round(ms));
 }
 
@@ -358,4 +361,4 @@ export function playLocal(show) {
 }
 
 export const spectacleStats = () => stats.slice();
-export const currentRuns = () => [...runs.values()].map((r) => ({ id: r.show.id, kind: r.show.kind, mounted: r.mounted, local: r.local, combatId: r.show.combatId, untilMs: Math.round(toPage(r.show.until) - performance.now()) }));
+export const currentRuns = () => [...runs.values()].map((r) => ({ id: r.show.id, kind: r.show.kind, mounted: r.mounted, local: r.local, combatId: r.show.combatId, untilMs: Math.round(r.endPage - performance.now()) }));

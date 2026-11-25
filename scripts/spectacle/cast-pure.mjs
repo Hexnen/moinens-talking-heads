@@ -210,12 +210,13 @@ export function fitSide(cards, max = PAYLOAD_LIMITS.cards) {
 
 /** The VS payload from records: both sides capped at the payload limit with "+N" counts. names: false (the world's
  *  "names on the VS" is off) = no name reaches the setting at all, every card says "?" (review S7: the setting is
- *  readable on every seat). */
+ *  readable on every seat). The choice is frozen into the payload (`names`), so every seat and a late joiner draw the
+ *  same layout (figures with names, or eye strips) whatever the setting says later (wave 2 live QA F3). */
 export function vsPayload(records, { names = true } = {}) {
   const cast = buildCast(records);
   const h = fitSide(cast.heroes), f = fitSide(cast.foes);
   if (names === false) for (const c of [...h.cards, ...f.cards]) c.name = "";
-  return sanitizePayload("vs", { layout: "auto", sides: { heroes: h.cards, foes: f.cards }, more: { heroes: h.more, foes: f.more } });
+  return sanitizePayload("vs", { layout: "auto", names: names !== false, sides: { heroes: h.cards, foes: f.cards }, more: { heroes: h.more, foes: f.more } });
 }
 
 const cleanCard = (c) => {
@@ -236,7 +237,8 @@ const nonNeg = (v) => { const n = Math.round(Number(v)); return Number.isFinite(
 /**
  * The closed list of payload fields (§2.1): everything else is dropped, so no UUID, document id or path of anything
  * off screen can ride along. Every client reads the world setting, so this is what the whole table can see.
- *   vs:    { layout, sides: { heroes: [card], foes: [card] }, more: { heroes, foes } },  card = { name, img, strip, count, color, tier }
+ *   vs:    { layout, names, sides: { heroes: [card], foes: [card] }, more: { heroes, foes } },  card = { name, img, strip, count, color, tier }
+ *          names: false = the eye-strip layout (no names), anything else (also missing: a payload from before) = figures
  *   intro: { name, img, pose, title, quote, color }   (pose: the art's intro pose, "" = none)
  * Returns null for an unknown kind.
  */
@@ -250,6 +252,7 @@ export function sanitizePayload(kind, raw) {
     const overflow = (k) => headcount((Array.isArray(sides[k]) ? sides[k] : []).slice(PAYLOAD_LIMITS.cards).map(cleanCard).filter(Boolean));
     return {
       layout: LAYOUTS.includes(p.layout) ? p.layout : "auto",
+      names: p.names !== false,
       sides: { heroes: side("heroes"), foes: side("foes") },
       more: { heroes: nonNeg(more.heroes) + (cut("heroes") ? overflow("heroes") : 0), foes: nonNeg(more.foes) + (cut("foes") ? overflow("foes") : 0) }
     };

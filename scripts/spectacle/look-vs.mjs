@@ -11,13 +11,14 @@
 // LETR word as its one still.
 //
 // World setting "vsNames" (GM): false = pictures only (no name captions; a group keeps its ×N badge, the side its "+N").
+// The writer freezes it into the payload (`names`); the look reads only the payload (wave 2 live QA F3).
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square cuts in at the show's start, top-left
 // (dev/spectacle-sync.mjs reads x 10, y 10). Off by default: it is a test mark, not part of the look.
 import { MODULE_ID, EDGE } from "../constants.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
 import { bakeBudget, bakeOwners, bakeIdle } from "./bake-budget.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
-import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX, isCrowd, cellFit, cellNameSize } from "./vs-layout.mjs";
+import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX, STRIP_EYES, isCrowd, cellFit, cellNameSize } from "./vs-layout.mjs";
 
 const SIDE = {
   heroes: { accent: "#ffe72a", dark: "#0b1a3a", base: "#1c4c9c", ray: "#2f6fd0", dot: "#6f9cf0", capBg: "#ffe72a", capInk: "#0b0d16", capEdge: "#0b0d16", tilt: -2.2 },
@@ -210,7 +211,10 @@ export function profile(pic) {
 }
 
 /** The band's picture: the eye strip cover-fitted round its middle, else a band cut round the face of the picture
- *  (on the side's dark tone), else the silhouette's head. Drawn once onto a canvas of the band's size x dpr. */
+ *  (on the side's dark tone), else the silhouette's head. Drawn once onto a canvas of the band's size x dpr.
+ *  Eyes only: what is drawn is never taller than its width / STRIP_EYES.ratio (stripBands keeps every band so; a taller
+ *  band would get the eyes as a centred stripe on the dark), and a "strip" that is no band (a portrait set by hand,
+ *  under 2.5 : 1) is cut round its face like a picture instead of showing its middle. */
 function bandCanvas(strip, pic, w, h, side, dpr) {
   const s = SIDE[side];
   const c = document.createElement("canvas");
@@ -218,17 +222,19 @@ function bandCanvas(strip, pic, w, h, side, dpr) {
   c.width = Math.max(2, Math.round(w * k)); c.height = Math.max(2, Math.round(h * k));
   const x = c.getContext("2d");
   x.fillStyle = s.dark; x.fillRect(0, 0, c.width, c.height);
-  const ratio = w / h;
-  if (strip?.bitmap) {
+  const ratio = Math.max(STRIP_EYES.ratio, w / h);
+  const dh = Math.min(c.height, c.width / ratio), dy = (c.height - dh) / 2;
+  if (strip?.bitmap && strip.w / strip.h >= 2.5) {
     let sw = strip.w, sh = sw / ratio;
     if (sh > strip.h) { sh = strip.h; sw = sh * ratio; }
-    x.drawImage(strip.bitmap, (strip.w - sw) / 2, (strip.h - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+    x.drawImage(strip.bitmap, (strip.w - sw) / 2, (strip.h - sh) / 2, sw, sh, 0, dy, c.width, dh);
     return { canvas: c, from: "strip" };
   }
+  if (strip?.bitmap && !pic?.bitmap) pic = strip;
   if (pic?.bitmap) {
     const b = faceBand(profile(pic), ratio);
-    const dw = Math.min(c.width, (b.sw / b.sh) * c.height);
-    x.drawImage(pic.bitmap, b.sx, b.sy, b.sw, b.sh, (c.width - dw) / 2, 0, dw, c.height);
+    const dw = Math.min(c.width, (b.sw / b.sh) * dh);
+    x.drawImage(pic.bitmap, b.sx, b.sy, b.sw, b.sh, (c.width - dw) / 2, dy, dw, dh);
     if (dw < c.width - 2) {                                  // a narrow picture: soft sides into the dark
       x.globalCompositeOperation = "destination-over";
       x.fillStyle = s.dark; x.fillRect(0, 0, c.width, c.height);
@@ -250,7 +256,9 @@ function bandCanvas(strip, pic, w, h, side, dpr) {
 /* ---------------- shared pieces ---------------- */
 // a vector icon (Foundry's mystery-man and friends) is a placeholder, not a picture: it gets the silhouette
 const picOf = (ctx, url) => (!url || /\.svg([?#]|$)/i.test(url) ? null : ctx.picture(url));
-function showNames() { try { return game.settings.get(MODULE_ID, "vsNames") !== false; } catch { return true; } }
+/** Figures with names, or eye strips: the show's own choice, frozen into its payload when it was written (wave 2 live QA
+ *  F3), never the live "vsNames" setting (a GM who switches it during the lead, a late joiner after a change). */
+const showNames = (payload) => payload?.names !== false;
 function probeOn() { try { return globalThis.localStorage?.getItem("mth.spectacleProbe") === "1"; } catch { return false; } }
 
 function dimIn(dim, tl, offsetMs, reduced) {
@@ -785,7 +793,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
   const load = async (url) => (!url || /\.svg([?#]|$)/i.test(url) ? null : await warm(url));
   if (!payload?.sides) return;
-  const names = showNames();
+  const names = showNames(payload);
   const seed = String(payload.id ?? showId ?? "vs");
   const place = vsPlace(payload, W, H, names);
   const tl = normalizeTimeline(vsBeats(tableMs, reduced), tableMs, reduced);
@@ -839,7 +847,7 @@ export const comicVs = {
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
     const seed = String(ctx.payload?.id ?? root.dataset.show ?? "vs");
     const used = new Set();
-    const handles = showNames() ? mountFigures(ctx, W, H, dpr, seed, used) : mountStrips(ctx, W, H, dpr, seed);
+    const handles = showNames(ctx.payload) ? mountFigures(ctx, W, H, dpr, seed, used) : mountStrips(ctx, W, H, dpr, seed);
     return { destroy() {
       for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } }
       // this show's own canvases (panels, bands, echoes, copies) release their pixels now; the cached figures stay for the
