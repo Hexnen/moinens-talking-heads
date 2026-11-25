@@ -466,4 +466,4 @@ Każde znalezisko sprawdzone w kodzie przed decyzją.
 - Test 2.5 Sunburst, pozy w stylu JoJo, 1024x1536, chroma + wycięcie: Omni-Man i Szara w low/medium/high, razem $0.172 (sync). Batch to połowa ceny: low ~$0.006–0.009, medium ~$0.009–0.011, high ~$0.024–0.027.
 - Użytkownik: Omni-Man wyszedł dobrze.
 - **Na potem (użytkownik):** Szara ma we wszystkich trzech jakościach trzy nogi. To błąd anatomii modelu, nie jakości. Do rozwiązania później: sprawdzanie anatomii, poprawka promptu albo ponowna generacja.
-- Domyślna jakość póz: medium (tymczasowo, tak jak przy minach; użytkownik nie wybrał).
+- Domyślna jakość póz: medium (decyzja użytkownika 2026-11-25).
