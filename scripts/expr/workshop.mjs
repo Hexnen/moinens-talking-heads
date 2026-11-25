@@ -453,7 +453,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   #walletHTML(ui, c) {
     if (!ui || !c.gen || typeof ui.wallet !== "function") return "";
     // ai-gen R-14: one row (title + sum, bar, what is left) so the action bar leaves the grid its room at 1366x768
-    try { return `<div class="mth-ws-wallet">${ui.moneyMeterHTML(ui.wallet(c.est ? orderOf(c.est) : 0), { compact: true, line: true })}</div>`; }
+    try { return `<div class="mth-ws-wallet">${ui.moneyMeterHTML(ui.wallet(c.est ? orderOf(c.est, { batch: c.prefs.mode === "batch" && c.canBatch, depthBatch: c.genDepth?.mode === "batch" }) : 0), { compact: true, line: true })}</div>`; }
     catch (e) { console.warn(`${MODULE_ID} | money meter`, e); return ""; }
   }
 

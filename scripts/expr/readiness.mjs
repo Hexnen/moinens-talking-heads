@@ -26,6 +26,12 @@ import { anchorCell, exprCell, stripCell, poseCell, eyesCell, introCell, exprToM
 import { TH_ID, CUSTOM_ID, prefsFromRecipe, fitPrefsWith, levelsOf, recipeKeys, wantsPart } from "./recipe.mjs";
 
 const L = (k, data) => (data ? game.i18n.format(`MTH.Ready.${k}`, data) : game.i18n.localize(`MTH.Ready.${k}`));
+/**
+ * ai-gen bugfix L-4: a quality word as label data. The plan stores the key + data (ai-gen plan.mjs jobLabel) so a stored
+ * plan is shown in the language of the browser that renders it; `qText` is the same word for the label made now.
+ */
+const qRef = (q) => ({ i18n: `AIIMG.Quality.${q}`, raw: String(q ?? ""), lower: true });
+const qText = (q) => (game.i18n.has(`AIIMG.Quality.${q}`) ? game.i18n.localize(`AIIMG.Quality.${q}`).toLocaleLowerCase() : String(q ?? ""));
 const DEFAULT_CANVAS = Object.freeze({ w: 1024, h: 1536 });
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
 /** A plan's run may cost at most this much over the price it was approved at (rounding only; R-18). */
@@ -101,7 +107,7 @@ async function planAnchor(actor, recipe) {
   if (!Number.isFinite(est.anchor)) throw new Error(L("Err.price"));
   const cost = r6(est.anchor + d.cost);
   return [{
-    column: "anchor", label: L("Plan.anchor", { q: p.anchorQuality }), count: 1 + d.n, mode: specMode(p), tier: tierOf(recipe, "anchor"),
+    column: "anchor", label: L("Plan.anchor", { q: qText(p.anchorQuality) }), labelKey: "MTH.Ready.Plan.anchor", labelData: { q: qRef(p.anchorQuality) }, count: 1 + d.n, mode: specMode(p), tier: tierOf(recipe, "anchor"),
     deps: ["portrait"], est: { cost, low: cost, source: est.source === "table" ? "table" : "learned", n: 1 + d.n },
     params: { prefs: p, depthPerMap: d.perMap }
   }];
@@ -124,7 +130,7 @@ async function planExpressions(actor, recipe) {
   if (!Number.isFinite(est.expressions)) throw new Error(L("Err.price"));
   const cost = r6(est.expressions + d.cost);
   return [{
-    column: "expressions", label: L("Plan.expressions", { n: keys.length, q: p.quality }), count: keys.length + d.n, mode: specMode(p),
+    column: "expressions", label: L("Plan.expressions", { n: keys.length, q: qText(p.quality) }), labelKey: "MTH.Ready.Plan.expressions", labelData: { n: keys.length, q: qRef(p.quality) }, count: keys.length + d.n, mode: specMode(p),
     tier: tierOf(recipe, "expressions"), deps: ["anchor"], est: { cost, low: cost, source: est.source === "table" ? "table" : "learned", n: keys.length + d.n },
     params: { prefs: p, keys, levels, depthPerMap: d.perMap }
   }];
@@ -145,7 +151,7 @@ async function planPart(actor, recipe, column) {
   if (!e.ok || !Number.isFinite(e.cost)) throw new Error(e.error || L("Err.price"));
   const fromAnchor = !!art.sets[SET].anchor || wantsPart(recipe, "anchor") || (recipe?.id === CUSTOM_ID);
   return [{
-    column, label: L(`Plan.${column}`, { q: e.quality }), count: 1, mode: e.mode === "batch" ? "batch" : "fast", tier: tierOf(recipe, column),
+    column, label: L(`Plan.${column}`, { q: qText(e.quality) }), labelKey: `MTH.Ready.Plan.${column}`, labelData: { q: qRef(e.quality) }, count: 1, mode: e.mode === "batch" ? "batch" : "fast", tier: tierOf(recipe, column),
     deps: fromAnchor ? ["anchor"] : ["portrait"], est: { cost: r6(e.cost), low: r6(e.cost), source: "learned", n: 1 },
     params: { prefs: p }
   }];

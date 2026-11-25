@@ -39,18 +39,28 @@ export function statusPillFor(ui, status, label) {
 export const kitSource = (src) => (src === "table" ? "table" : src === "learned" || src === "measured" ? "learned" : "");
 
 /**
- * The order the money meter shows for a workshop run: the run's known total, the dearest single image (for the
- * per-image limit) and the number of images. Batch size is not checked here: the run goes out as several batches.
- * @param {{total:number, parts:{n:number, per?:number, cost?:number}[]}} est  workshop estimate (#estimate)
+ * The order the money meter shows for a workshop run: the run's known total, the number of images and (ai-gen bugfix
+ * L-7) the requests the run really sends, so ai-gen's meter checks the per-image and batch-size limits per request, as
+ * the send does: in Partia every part goes out as its own partia ({cost, count: n, batch: true}; ai-gen checks one image
+ * = cost / n and the partia's size), in Teraz every picture is its own request ({cost: one picture, count: 1}).
+ * `perImage` (the dearest single image) stays for an ai-gen without `requests`.
+ * @param {{total:number, parts:{part:string, n:number, per?:number, cost?:number}[], strip?:{mode?:string}, pose?:{mode?:string}}} est
+ *   workshop estimate (#estimate)
+ * @param {{batch?:boolean, depthBatch?:boolean}} [modes]  pictures (anchor + expressions) / depth maps sent as a partia;
+ *   the strip and the pose use their own estimate's mode
  */
-export function orderOf(est) {
+export function orderOf(est, { batch = false, depthBatch = false } = {}) {
   const parts = Array.isArray(est?.parts) ? est.parts : [];
   let count = 0, perImage = 0;
+  const requests = [];
   for (const p of parts) {
     const n = Math.max(1, Math.floor(Number(p?.n) || 1));
     count += n;
     const unit = Number.isFinite(Number(p?.per)) && Number(p.per) > 0 ? Number(p.per) : (Number(p?.cost) || 0) / n;
     if (unit > perImage) perImage = unit;
+    const cost = Number.isFinite(Number(p?.cost)) && Number(p.cost) >= 0 ? Number(p.cost) : unit * n;
+    const own = p?.part === "strip" || p?.part === "pose" ? est?.[p.part]?.mode === "batch" : p?.part === "depth" ? depthBatch : batch;
+    requests.push(own ? { cost, count: n, batch: true } : { cost: unit, count: 1, batch: false });
   }
-  return { cost: Math.max(0, Number(est?.total) || 0), perImage, count: Math.max(1, count) };
+  return { cost: Math.max(0, Number(est?.total) || 0), perImage, count: Math.max(1, count), requests };
 }
