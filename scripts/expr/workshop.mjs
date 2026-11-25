@@ -23,6 +23,8 @@ import {
   migrateDepthPrefs, DEPTH_PREFS_V
 } from "./depth-plan.mjs";
 import { kit, statusPillFor, kitSource, orderOf } from "./kit.mjs";
+import { CUSTOM_ID, prefsFromRecipe, recipeFromPrefs, filterSelection, levelsOf, recipeKeys } from "./recipe.mjs";
+import { registerReadiness } from "./readiness.mjs";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
@@ -66,7 +68,44 @@ function prefs() {
   if (m.changed && Object.keys(p).length) savePrefs(out);   // once: the old saved "browser" was the old default
   return out;
 }
-const savePrefs = (p) => game.settings.set(MODULE_ID, PREFS, p).catch(() => {});
+const savePrefs = (p) => { const r = game.settings.set(MODULE_ID, PREFS, p).catch(() => {}); syncCustomSoon(); return r; };
+/** The workshop's own saved settings (= the "Własny" recipe), for the readiness board. */
+export const workshopPrefs = () => prefs();
+
+// ai-gen UX phase 4 (I-4): RECIPES. The workshop takes a recipe (client setting genRecipe; default "custom" = Własny = the
+// workshop's own settings above, so nothing changes until the GM picks another). ai-gen keeps the recipes (world
+// setting); the workshop keeps its "Własny" in step there. Feature-detected: without api.recipes the old settings show.
+const RECIPE_PREF = "genRecipe";
+/** ai-gen's recipes api (GM, ai-gen with apiVersion >= 3), or null. */
+function recipesApi() {
+  const r = aigen()?.recipes;
+  return game.user?.isGM && r && typeof r.list === "function" && typeof r.saveCustom === "function" ? r : null;
+}
+const recipeId = () => { try { return game.settings.get(MODULE_ID, RECIPE_PREF) || CUSTOM_ID; } catch { return CUSTOM_ID; } };
+/** The recipe the workshop uses now (null without ai-gen recipes; Własny when the chosen one is gone). */
+function currentRecipe() {
+  const api = recipesApi();
+  if (!api) return null;
+  return api.get(recipeId()) ?? api.get(CUSTOM_ID) ?? null;
+}
+/** Keep ai-gen's "Własny" equal to the saved workshop settings (debounced: one write after a burst of changes). */
+let customTimer = null;
+function syncCustomSoon() {
+  if (!recipesApi()) return;
+  clearTimeout(customTimer);
+  customTimer = setTimeout(() => {
+    const api = recipesApi();
+    if (api) api.saveCustom(recipeFromPrefs(prefs())).catch((e) => console.warn(`${MODULE_ID} | recipe Własny`, e));
+  }, 800);
+}
+/** First start with an ai-gen that has recipes: "Własny" is created from the saved workshop settings (once). */
+async function migrateCustom(api) {
+  const r = api?.recipes;
+  if (!game.user?.isGM || !r?.saveCustom || (game.users?.activeGM && !game.users.activeGM.isSelf)) return;
+  const cur = r.get(CUSTOM_ID);
+  if (cur && Object.keys(cur.options?.[MODULE_ID] ?? {}).length) return;
+  try { await r.saveCustom(recipeFromPrefs(prefs())); } catch (e) { console.warn(`${MODULE_ID} | recipe Własny`, e); }
+}
 
 /** ai-gen's Pracownia opener (GM only, feature-detected: older ai-gen has none), or null. */
 function pracowniaOpener() {
@@ -100,7 +139,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
       eyesClear: ExpressionWorkshop.#onEyesClear,
       eyesSuggest: ExpressionWorkshop.#onEyesSuggest,
       eyesZoom: ExpressionWorkshop.#onEyesZoom,
-      reprocess: ExpressionWorkshop.#onReprocess
+      reprocess: ExpressionWorkshop.#onReprocess,
+      recipeMore: ExpressionWorkshop.#onRecipeMore,
+      recipes: ExpressionWorkshop.#onRecipes
     }
   };
 
@@ -110,6 +151,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
    * The per-run cap can also be edited in Moinens AI Gen's settings hub (it writes this same client setting). Open
    * workshops take the stored cap at once, so their next whole-prefs save cannot put back a stale value.
    */
+  static recipesChanged() { for (const app of ExpressionWorkshop.#open.values()) app.recipesChanged(); }
+
   static syncCap(stored) {
     const cap = Number(stored?.cap);
     if (!Number.isFinite(cap)) return;
@@ -139,7 +182,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   get inFlight() { return this.#runState().inFlight; }
   set inFlight(v) { this.#runState().inFlight = !!v; }
   /** Open (or bring up) the workshop of an actor (the BASE actor of a token). */
-  static open(actor) {
+  static open(actor, { focus = null } = {}) {
     if (!game.user.isGM) return null;
     const a = actor?.token?.baseActor ?? actor?.baseActor ?? actor;
     if (!a?.uuid) return null;
@@ -151,6 +194,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       app = new ExpressionWorkshop({ id: `mth-workshop-${a.id}`, position }, a);
       ExpressionWorkshop.#open.set(a.uuid, app);
     }
+    app.focus = focus;
     app.render({ force: true });
     return app;
   }
@@ -158,7 +202,10 @@ export class ExpressionWorkshop extends ApplicationV2 {
   constructor(options, actor) {
     super(options);
     this.actor = actor;
-    this.prefs = prefs();
+    this.recipe = currentRecipe();   // ai-gen UX phase 4: the recipe this window follows (null = no recipes: the old way)
+    this.prefs = this.#effectivePrefs();
+    this.moreOpen = false; // "Zmień…": the full settings under the recipe line
+    this.focus = null;     // a slot to scroll to after the next render (the readiness board's cell)
     this.levels = {};      // key -> 1..3 (this window; default 2)
     this.selected = null;  // Set of keys ("neutral" = the anchor), null = default selection
     // busy / inFlight (accessors above, per actor): set synchronously by #run / #depthFor before their first await
@@ -174,6 +221,31 @@ export class ExpressionWorkshop extends ApplicationV2 {
   get title() { return `${game.i18n.localize("MTH.Gen.Title")}: ${this.actor.name}`; }
 
   #art() { return normalizeArt(this.actor.getFlag(MODULE_ID, "art")); }
+
+  /** The prefs a run uses: the recipe's (a non-"Własny" recipe on top of the saved settings), else the saved settings. */
+  #effectivePrefs() {
+    const base = prefs();
+    return this.recipe && this.recipe.id !== CUSTOM_ID ? prefsFromRecipe(this.recipe, base) : base;
+  }
+
+  /** A recipe with its own expression levels (not Własny): level of `key` there (0 = not in the recipe), else null. */
+  #recipeLevel(key) {
+    if (!this.recipe || this.recipe.id === CUSTOM_ID) return null;
+    const l = levelsOf(this.recipe)[key];
+    return l > 0 ? l : null;
+  }
+  #levelOf(key, it) { return cleanLevel(this.levels[key] ?? this.#recipeLevel(key) ?? it?.level ?? DEFAULT_LEVEL); }
+
+  /**
+   * One of the old settings changed under a recipe that is not "Własny": the workshop switches to "Własny", which takes
+   * what the GM sees now (the recipe's values) plus the change, so nothing jumps back.
+   */
+  #toCustom() {
+    if (!this.recipe || this.recipe.id === CUSTOM_ID) return;
+    const api = recipesApi();
+    this.recipe = api?.get(CUSTOM_ID) ?? { id: CUSTOM_ID };
+    game.settings.set(MODULE_ID, RECIPE_PREF, CUSTOM_ID).catch(() => {});
+  }
 
   /**
    * What is already coming for this actor: pending batch rows plus pictures in flight in this browser (a Now run, also
@@ -205,7 +277,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   async _prepareContext() {
     const art = this.#art();
     const set = art.sets[SET];
-    this.selected ??= this.#defaultSelection(art);
+    this.selected ??= filterSelection(this.#defaultSelection(art), this.recipe);
     const gen = canGenerate();
     const src = sourceOf(this.actor);
     this.canvasSize = set.canvas ?? await this.#srcSize();   // never cached across actor updates (wave-2 L5)
@@ -229,7 +301,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       return {
         key, label: game.i18n.has(`MTH.Expr.${key}`) ? game.i18n.localize(`MTH.Expr.${key}`) : (it?.label || key),
         img: it?.img ?? "", status, isAnchor: key === "neutral", unprocessed,
-        level: cleanLevel(this.levels[key] ?? it?.level ?? DEFAULT_LEVEL), catalog: !!CATALOG[key],
+        level: this.#levelOf(key, it), catalog: !!CATALOG[key],
         selected: this.selected.has(key), canRevert: !!it?.history?.length, hasKeyed: !!it?.keyed,
         info: it ? [it.model, it.quality, it.level ? `L${it.level}` : "", it.cost ? usd(it.cost) : ""].filter(Boolean).join(" · ") : ""
       };
@@ -346,7 +418,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const sel = this.selected ?? new Set();
     const keys = GENERATED_KEYS.filter((k) => sel.has(k));
     const hasAnchor = !!art.sets[SET].anchor;
-    const levels = Object.fromEntries(keys.map((k) => [k, cleanLevel(this.levels[k] ?? art.sets[SET].items[k]?.level ?? DEFAULT_LEVEL)]));
+    const levels = Object.fromEntries(keys.map((k) => [k, this.#levelOf(k, art.sets[SET].items[k])]));
     const jobs = planJobs({ keys, levels, anchor: sel.has("neutral") || (!hasAnchor && keys.length > 0), keyColor: cleanKeyId(this.prefs.keyColor) });
     return { ...jobs, strip: sel.has(STRIP_KEY), pose: sel.has(POSE_KEY) };
   }
@@ -366,6 +438,61 @@ export class ExpressionWorkshop extends ApplicationV2 {
     try { return `<div class="mth-ws-wallet">${ui.moneyMeterHTML(ui.wallet(c.est ? orderOf(c.est) : 0), { compact: true, line: true })}</div>`; }
     catch (e) { console.warn(`${MODULE_ID} | money meter`, e); return ""; }
   }
+
+  /** A short line of what the recipe makes and how: "Partia · GPT Image 2.5 Flare · wzorzec high · miny medium · 3 miny · …". */
+  #recipeSummary(c) {
+    const p = c.prefs, r = this.recipe;
+    const model = c.cur?.label ?? `${p.provider}: ${p.model}`;
+    const bits = [game.i18n.localize(`MTH.Ready.Mode.${p.mode === "batch" && c.canBatch ? "batch" : "now"}`), model, `${t("Anchor")} ${p.anchorQuality}`, `${t("Expression")} ${p.quality}`];
+    if (r && r.id !== CUSTOM_ID) {
+      const n = recipeKeys(r).length;
+      bits.push(game.i18n.format("MTH.Ready.Summary.expr", { n, of: GENERATED_KEYS.length }));
+      const extra = [r.assets?.strip?.on ? t("Strip.Short") : "", r.assets?.pose?.on ? t("Pose.Short") : ""].filter(Boolean);
+      if (extra.length) bits.push(extra.join(" + "));
+    }
+    bits.push(t(`Key.${cleanKeyId(p.keyColor)}`).replace(/\s*\(.*\)\s*$/, ""), game.i18n.localize(`MTH.Ready.Depth.${c.depthChoice}`));
+    return bits.join(" · ");
+  }
+
+  /** ai-gen UX phase 4: "Przepis: [Własny ▾] summary [Zmień…] [Przepisy…]" (old controls behind Zmień…). "" without recipes. */
+  #recipeLineHTML(c) {
+    const api = recipesApi();
+    if (!api) return "";
+    const cur = this.recipe?.id ?? CUSTOM_ID;
+    const list = api.list();
+    const opts = list.map((r) => `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(api.name(r))}</option>`).join("");
+    const dis = c.busy ? " disabled" : "";
+    return `<div class="mth-ws-recipe">
+        <label for="mth-ws-recipe-${esc(this.actor.id)}">${esc(game.i18n.localize("MTH.Ready.Recipe"))}</label>
+        <select id="mth-ws-recipe-${esc(this.actor.id)}" name="recipe"${dis}>${opts}</select>
+        <span class="mth-ws-recipe-sum">${esc(this.#recipeSummary(c))}</span>
+        <button type="button" data-action="recipeMore" aria-expanded="${this.moreOpen ? "true" : "false"}"${dis}><i class="fa-solid fa-sliders"></i> ${esc(game.i18n.localize(this.moreOpen ? "MTH.Ready.Less" : "MTH.Ready.More"))}</button>
+        ${typeof api.open === "function" ? `<button type="button" data-action="recipes" data-tooltip="${esc(game.i18n.localize("MTH.Ready.RecipesTip"))}"><i class="fa-solid fa-book"></i> ${esc(game.i18n.localize("MTH.Ready.Recipes"))}</button>` : ""}
+      </div>`;
+  }
+
+  /** Another recipe picked: its prefs, its default selection and levels. */
+  #setRecipe(id) {
+    const api = recipesApi();
+    this.recipe = api?.get(id) ?? api?.get(CUSTOM_ID) ?? null;
+    game.settings.set(MODULE_ID, RECIPE_PREF, this.recipe?.id ?? CUSTOM_ID).catch(() => {});
+    this.prefs = this.#effectivePrefs();
+    this.#fitPrefs();
+    this.levels = {};
+    this.selected = null;
+    this.render();
+  }
+
+  /** Recipes changed in ai-gen (editor, another GM): follow the current one again. */
+  recipesChanged() {
+    const id = this.recipe?.id ?? recipeId();
+    this.recipe = recipesApi()?.get(id) ?? currentRecipe();
+    if (this.recipe && this.recipe.id !== CUSTOM_ID) { this.prefs = { ...this.#effectivePrefs(), cap: this.prefs.cap }; this.#fitPrefs(); }
+    if (this.rendered) this.render();
+  }
+
+  static #onRecipeMore() { this.moreOpen = !this.moreOpen; this.render(); }
+  static #onRecipes() { recipesApi()?.open?.({ id: this.recipe?.id }); }
 
   async _renderHTML(c) {
     const opt = (v, label, sel, dis = false) => `<option value="${esc(v)}"${sel ? " selected" : ""}${dis ? " disabled" : ""}>${esc(label)}</option>`;
@@ -413,8 +540,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
       ? `<button type="button" class="mth-ws-linkbtn" data-action="pracownia" data-tooltip="${esc(t("PendingLinkTip"))}">${esc(t("PendingLink", { n: c.pend.length }))}</button> ${esc(t("PendingHint"))}`
       : esc(t("Pending", { n: c.pend.length }))}
       <button type="button" data-action="check">${esc(t("CheckNow"))}</button></p>` : "";
-    const settings = !c.gen ? `<p class="notification warning">${esc(t(c.noAigen ? "NoAigen" : "NoApi"))}</p>` : `
-      <fieldset class="mth-ws-settings"><legend>${esc(t("Settings"))}</legend>
+    const settings = !c.gen ? `<p class="notification warning">${esc(t(c.noAigen ? "NoAigen" : "NoApi"))}</p>` : `${this.#recipeLineHTML(c)}
+      <fieldset class="mth-ws-settings"${recipesApi() && !this.moreOpen ? " hidden" : ""}><legend>${esc(t("Settings"))}</legend>
         <div class="form-group"><label>${esc(t("Model"))}</label><div class="form-fields"><select name="model"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.provider}|${c.prefs.model}`)).join("")}</select></div></div>
         <div class="form-group"><label>${esc(t("Mode.label"))}</label><div class="form-fields"><select name="mode"${c.busy ? " disabled" : ""}>
           ${opt("batch", t("Mode.batch"), c.prefs.mode === "batch" && c.canBatch, !c.canBatch)}${opt("now", t("Mode.now"), c.prefs.mode !== "batch" || !c.canBatch)}</select></div>
@@ -707,18 +834,21 @@ export class ExpressionWorkshop extends ApplicationV2 {
   _onRender(context, options) {
     super._onRender?.(context, options);
     this.#eyesInit();
+    this.#scrollToFocus();
     if (!options.isFirstRender) return;
     this.element.addEventListener("pointerdown", (ev) => this.#eyesPointer(ev));
     this.element.addEventListener("pointermove", (ev) => this.#eyesHover(ev));
     this.element.addEventListener("wheel", (ev) => this.#eyesWheel(ev), { passive: false });
     this.element.addEventListener("change", (ev) => {
       const el = ev.target;
+      if (el.closest?.(".mth-ws-settings") && el.name !== "cap") this.#toCustom();   // an old setting under a recipe: Własny
       if (el.name === "sel") { el.checked ? this.selected.add(el.value) : this.selected.delete(el.value); }
       else if (el.name?.startsWith("level-")) this.levels[el.name.slice(6)] = cleanLevel(el.value);
+      else if (el.name === "recipe") { this.#setRecipe(el.value); return; }
       else if (el.name === "model") { const [provider, model] = el.value.split("|"); Object.assign(this.prefs, { provider, model }); this.#fitPrefs(); savePrefs(this.prefs); }
       else if (["mode", "quality", "anchorQuality", "keyColor"].includes(el.name)) { this.prefs[el.name] = el.value; savePrefs(this.prefs); }
       else if (el.name === "depthChoice") { Object.assign(this.prefs, depthPrefsOf(el.value), { depthV: DEPTH_PREFS_V }); savePrefs(this.prefs); }
-      else if (el.name === "cap") { this.prefs.cap = Math.max(0, Number(el.value) || 0); savePrefs(this.prefs); }
+      else if (el.name === "cap") { this.prefs.cap = Math.max(0, Number(el.value) || 0); savePrefs({ ...prefs(), cap: this.prefs.cap }); }   // the cap is no recipe field
       else if (el.name === "stripModel") { const [stripProvider, stripModel] = el.value.split("|"); Object.assign(this.prefs, { stripProvider, stripModel }); this.#fitPrefs(); savePrefs(this.prefs); }
       else if (el.name === "stripQuality") { this.prefs.stripQuality = el.value; savePrefs(this.prefs); }
       else if (el.name === "poseModel") { const [poseProvider, poseModel] = el.value.split("|"); Object.assign(this.prefs, { poseProvider, poseModel }); this.#fitPrefs(); savePrefs(this.prefs); }
@@ -734,6 +864,19 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.hooks.push(["aiImageGen.batchUpdate", Hooks.on("aiImageGen.batchUpdate", refresh)]);
     this.hooks.push([`${MODULE_ID}.genProgress`, Hooks.on(`${MODULE_ID}.genProgress`, (uuid) => { if (uuid === this.actor.uuid) refresh(); })]);
     this.hooks.push([`moinensTalkingHeads.stageChanged`, Hooks.on("moinensTalkingHeads.stageChanged", refresh)]);
+  }
+
+  /** The readiness board opened this window at a slot: scroll it into view (once) and mark it for a moment. */
+  #scrollToFocus() {
+    const f = this.focus;
+    if (!f) return;
+    this.focus = null;
+    const sel = { anchor: '.mth-ws-tile[data-key="neutral"]', expressions: ".mth-ws-grid", strip: ".mth-ws-strip:not(.mth-ws-pose)", eyes: ".mth-ws-eyes-box", pose: ".mth-ws-pose" }[f];
+    const el = sel ? this.element?.querySelector(sel) : null;
+    if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    el.classList.add("mth-ws-focus");
+    setTimeout(() => el.classList.remove("mth-ws-focus"), 1600);
   }
 
   /** A model without batch falls back to Now; a quality the model lacks falls back to its default. */
@@ -924,7 +1067,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   static async #onRegen(_ev, el) {
     const key = el.dataset.key;
     const art = this.#art();
-    const level = cleanLevel(this.levels[key] ?? art.sets[SET].items[key]?.level ?? DEFAULT_LEVEL);
+    const level = this.#levelOf(key, art.sets[SET].items[key]);
     const jobs = key === "neutral" ? planJobs({ anchor: true, keyColor: cleanKeyId(this.prefs.keyColor) })
       : planJobs({ keys: [key], levels: { [key]: level }, anchor: !art.sets[SET].anchor, keyColor: cleanKeyId(this.prefs.keyColor) });
     await this.#run(jobs);
@@ -1041,6 +1184,16 @@ function onActorContext(_app, options) {
 }
 
 export function registerWorkshop() {
+  game.settings.register(MODULE_ID, RECIPE_PREF, { scope: "client", config: false, type: String, default: CUSTOM_ID });
+  // ai-gen UX phase 4: our columns on its "Gotowość" board + "Własny" from the saved settings (feature-detected)
+  const withAigen = async (api) => {
+    if (!api?.readiness && !api?.recipes) return;
+    await registerReadiness(api, { prefs, openWorkshop: (actor, o) => ExpressionWorkshop.open(actor, o) });
+    await migrateCustom(api);
+  };
+  Hooks.on("aiImageGen.ready", (api) => { withAigen(api).catch((e) => console.warn(`${MODULE_ID} | readiness`, e)); });
+  Hooks.once("ready", () => { withAigen(aigen()).catch((e) => console.warn(`${MODULE_ID} | readiness`, e)); });
+  Hooks.on("moinensAiGen.recipesUpdate", () => ExpressionWorkshop.recipesChanged());
   game.settings.register(MODULE_ID, PREFS, {
     scope: "client", config: false, type: Object, default: { ...DEFAULT_PREFS },
     onChange: (v) => ExpressionWorkshop.syncCap(v)   // the cap set in the ai-gen hub reaches open workshops
@@ -1053,4 +1206,4 @@ export function registerWorkshop() {
   Hooks.on("getActorContextOptions", onActorContext);
 }
 
-export const openWorkshop = (actor) => ExpressionWorkshop.open(actor);
+export const openWorkshop = (actor, opts) => ExpressionWorkshop.open(actor, opts);

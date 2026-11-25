@@ -196,6 +196,13 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-status .aiimg-kit-pill { max-width: 100%; }
 .mth-workshop .mth-ws-est .aiimg-kit-chip { margin: 0 2px; }
 .mth-workshop .mth-ws-wallet { padding: 2px 0; }
+/* ai-gen UX phase 4: the recipe line ("Przepis: X … [Zmień…]"); the old settings fieldset opens under it */
+.mth-workshop .mth-ws-recipe { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 6px; border: 1px solid var(--color-border, #7a7971); border-radius: 6px; }
+.mth-workshop .mth-ws-recipe label { font-weight: bold; flex: 0 0 auto; }
+.mth-workshop .mth-ws-recipe select { flex: 0 1 180px; min-width: 120px; }
+.mth-workshop .mth-ws-recipe .mth-ws-recipe-sum { flex: 1 1 220px; min-width: 0; font-size: var(--font-size-12, 12px); opacity: 0.85; }
+.mth-workshop .mth-ws-recipe button { flex: 0 0 auto; width: auto; }
+.mth-workshop .mth-ws-focus { outline: 2px solid var(--color-warm-2, #ee9b3a); outline-offset: 2px; transition: outline-color 0.6s; }
 /* VS eye strip panel: the current strip, and the band (4 : 1) over the raw 3 : 2 picture, moved by the slider (--c) */
 .mth-workshop .mth-ws-strip { display: flex; flex-direction: column; gap: 4px; border-radius: 6px; }
 .mth-workshop .mth-ws-strip.is-selected { outline: 2px solid var(--color-warm-2, #ee9b3a); }
