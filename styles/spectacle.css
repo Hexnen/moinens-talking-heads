@@ -99,6 +99,27 @@
   transform: rotate(var(--vs-tilt));
 }
 
+/* crowd tier (a side of 4+ cards): a roster of inset comic panels across the top of the side, one character per panel,
+   cropped to head and chest, its name on a caption inside the panel's foot; the "+N" is the last panel. Each panel is
+   ink-ruled with an accent duplicate block behind it (the lettering's duplicate, as on the figures). Placed by the look
+   (look-vs.mjs rosterCell / plusCell, vs-layout.mjs rosterCells); below the front row (DOM order, no z-index) */
+.mth-vs-roster { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+.mth-vs-cell { position: absolute; will-change: transform, opacity; transform-origin: 50% 70%; }
+.mth-vs-cell::before {
+  content: ""; position: absolute; inset: 0; background: var(--vs-accent, #ffe72a);
+  border: max(2px, .3vh) solid #0b0d16; translate: max(-6px, -.7vh) max(5px, .6vh);
+}
+.mth-vs-cell.mth-vs-foes::before { background: var(--vs-accent, #ff7a2e); translate: max(6px, .7vh) max(5px, .6vh); }
+.mth-vs-cellwin { position: absolute; inset: 0; overflow: hidden; border: max(3px, .45vh) solid #0b0d16; }
+.mth-vs-cell.mth-vs-heroes .mth-vs-cellwin { background: #10295a; }
+.mth-vs-cell.mth-vs-foes .mth-vs-cellwin { background: #2a0a16; }
+.mth-vs-cellfig { position: absolute; }
+.mth-vs-cellfig canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mth-vs-cap.is-cell { z-index: 2; box-shadow: max(3px, .1em) max(3px, .1em) 0 #0b0d16; }
+.mth-vs-cap.mth-vs-foes.is-cell { box-shadow: max(3px, .1em) max(3px, .1em) 0 #ff7a2e; }
+.mth-vs-cell.is-more::before { background: #0b0d16; }
+.mth-vs-more.is-cell { left: 50%; top: 50%; translate: -50% -50%; }
+
 /* the LETR-less fallback "VS" */
 .mth-vs-word {
   position: absolute; transform: translate(-50%, -50%) rotate(-4deg); line-height: 1;

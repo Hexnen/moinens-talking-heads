@@ -17,7 +17,7 @@ import { MODULE_ID, EDGE } from "../constants.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
 import { bakeBudget } from "./bake-budget.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
-import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX } from "./vs-layout.mjs";
+import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX, isCrowd, cellFit, cellNameSize } from "./vs-layout.mjs";
 
 const SIDE = {
   heroes: { accent: "#ffe72a", dark: "#0b1a3a", base: "#1c4c9c", ray: "#2f6fd0", dot: "#6f9cf0", capBg: "#ffe72a", capInk: "#0b0d16", capEdge: "#0b0d16", tilt: -2.2 },
@@ -317,7 +317,12 @@ function slap(node, from, offsetMs) {
 
 /** Where "VS" goes and how big (DOM-free: prepare and mount ask the same). names = figures with names, else eye strips. */
 export function vsPlace(payload, W, H, names) {
-  if (names) { const midY = H * 0.5; return { midX: tearX(W, H, midY), midY, size: Math.max(90, Math.min(W * 0.2, H * 0.24)) }; }
+  if (names) {
+    // a crowd side has its roster up top and its heads lower: "VS" moves down with them, clear of the roster
+    const crowd = isCrowd(payload.sides.heroes.length) || isCrowd(payload.sides.foes.length);
+    const midY = H * (crowd ? 0.62 : 0.5);
+    return { midX: tearX(W, H, midY), midY, size: crowd ? Math.max(90, Math.min(W * 0.17, H * 0.21)) : Math.max(90, Math.min(W * 0.2, H * 0.24)) };
+  }
   const mode = stripMode(payload.sides.heroes.length, payload.sides.foes.length);
   let midX = W / 2, midY = H / 2;
   if (mode === "rows") {
@@ -431,7 +436,7 @@ function panelPoly(tear, side, W, H) {
 }
 /** The rays' focus x of a side's panel with figures: the lead's slot (prepare and mount ask the same). */
 function leadFocus(side, cast, W, H) {
-  const q = sideSlots(cast.front.length, cast.back.length, side, W, H).find((v) => v.row === "front" && v.i === 0);
+  const q = sideSlots(cast.front.length, cast.back.length, side, W, H, { plus: cast.plus }).find((v) => v.row === "front" && v.i === 0);
   return q ? q.cx : side === "heroes" ? W * 0.25 : W * 0.75;
 }
 function sidePanel(side, lead, tear, W, H, focusX, dpr) {
@@ -538,24 +543,84 @@ function takePanel(spec) {
   return b.canvas;
 }
 
+/** A roster panel's figure (crowd tier): which picture kind, how it fills the panel, and its baked height (prepare and
+ *  mount ask the same, so the bake is the one shown). */
+function cellFigure(pic, cell) {
+  const kind = !pic?.bitmap ? "sil" : analyse(pic.bitmap).alpha ? "cut" : "frame";
+  const fit = cellFit(kind, kind === "cut" ? profile(pic) : null, cell.w, cell.h);
+  return { kind, fit, h: cell.h * fit.h };
+}
+
+/** One roster panel (crowd tier): an inset comic panel with the character cropped to head and chest and its name on a
+ *  caption inside the panel's lower edge. Returns { cell, cap }. */
+function rosterCell(ctx, card, q, side, dpr, used, sizes) {
+  const s = SIDE[side], c = q.cell;
+  const cell = el("div", `mth-vs-cell mth-vs-${side}`);
+  Object.assign(cell.style, { left: px(c.x), top: px(c.y), width: px(c.w), height: px(c.h) });
+  cell.style.setProperty("--vs-accent", safeAccent(card.color) || s.accent);
+  const win = el("div", "mth-vs-cellwin");
+  const pic = picOf(ctx, card.img);
+  const cf = cellFigure(pic, c);
+  const f = figure(pic, cf.h, side, false, dpr, used);
+  f.canvas.className = "mth-vs-pic";
+  const fig = el("div", "mth-vs-cellfig");
+  const head = cf.fit.headU == null ? f.w / 2 : f.padL + cf.fit.headU * (f.w - f.padL * 2);
+  Object.assign(fig.style, { left: px(c.w / 2 - head), top: px(c.h * cf.fit.top - f.padT), width: px(f.w), height: px(f.h) });
+  fig.append(f.canvas);
+  win.append(fig);
+  const cap = el("div", `mth-vs-cap mth-vs-${side} is-cell`);
+  cap.style.fontSize = px(cellNameSize(c, sizes.H));
+  cap.style.setProperty("--vs-tilt", `${s.tilt * 0.6}deg`);
+  cap.append(el("span", "mth-vs-name", card.name));
+  if (card.count > 1) cap.append(el("span", "mth-vs-count", `×${card.count}`));
+  cap.style.maxWidth = px(c.w * 0.9);
+  cap.style[side === "heroes" ? "left" : "right"] = px(c.w * 0.045);
+  cap.style.bottom = px(Math.max(5, c.h * 0.06));
+  cell.append(win, cap);
+  return { cell, cap };
+}
+/** The roster's last panel when the side has more than fits: the "+N" on torn paper. */
+function plusCell(q, side, n, sizes) {
+  const c = q.cell;
+  const cell = el("div", `mth-vs-cell mth-vs-${side} is-more`);
+  Object.assign(cell.style, { left: px(c.x), top: px(c.y), width: px(c.w), height: px(c.h) });
+  const m = el("div", "mth-vs-more is-cell", `+${n}`);
+  m.style.fontSize = px(Math.max(sizes.back, Math.min(c.h * 0.42, sizes.more * 1.25)));
+  m.style.setProperty("--vs-tilt", `${-SIDE[side].tilt * 2}deg`);
+  cell.append(m);
+  return { cell, badge: m };
+}
+
 /** Full figures with names (vsNames on). */
 function mountFigures(ctx, W, H, dpr, seed, used) {
   const { payload, timeline: tl, reduced, offsetMs } = ctx;
   const C = tl.clashMs, X = tl.exitMs;
-  const sizes = nameSizes(H);
+  const sizes = { ...nameSizes(H), H };
   const { dim, stage, fx, letters } = frame(ctx);
   const tear = tearPoints(W, H, seed);
   const caps = [];
+  const cellCaps = [];
   const badges = [];
   for (const side of ["heroes", "foes"]) {
     const s = SIDE[side];
     const cast = sideCast(payload.sides[side], payload.more[side]);
-    const slots = sideSlots(cast.front.length, cast.back.length, side, W, H);
+    const slots = sideSlots(cast.front.length, cast.back.length, side, W, H, { plus: cast.plus });
     const panel = sidePanel(side, cast.front[0], tear, W, H, leadFocus(side, cast, W, H), dpr);
     const drift = el("div", "mth-vs-drift"), capLayer = el("div", "mth-vs-caps");
+    const roster = cast.crowd ? el("div", "mth-vs-roster") : null;
+    if (roster) panel.append(roster);
     panel.append(drift, capLayer);
     const rankOf = (q) => (q.row === "back" ? q.i : cast.back.length + (cast.front.length - 1 - q.i));
     for (const q of slots.slice().sort((a, b) => a.z - b.z)) {
+      if (q.cell) {                                          // crowd: a roster panel pops in, outer edge first, before the clash
+        const made = q.row === "more" ? plusCell(q, side, cast.more, sizes) : cast.back[q.i] ? rosterCell(ctx, cast.back[q.i], q, side, dpr, used, sizes) : null;
+        if (!made) continue;
+        roster.append(made.cell);
+        if (made.cap) cellCaps.push(made.cap);
+        if (made.badge) badges.push(made.badge);
+        if (!reduced) anim(made.cell, [{ transform: "scale(0.55)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], 80 + q.cell.i * 50, 260, offsetMs);
+        continue;
+      }
       const card = q.row === "front" ? cast.front[q.i] : cast.back[q.i];
       if (!card) continue;
       const f = figure(picOf(ctx, card.img), q.h, side, q.row === "back", dpr, used);
@@ -591,10 +656,11 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
       capLayer.append(cap);
       caps.push({ cap, side, q });
     }
-    if (cast.more > 0) { const m = moreBadge(side, cast.more, W, H, sizes); capLayer.append(m); badges.push(m); }
+    if (cast.more > 0 && !cast.plus) { const m = moreBadge(side, cast.more, W, H, sizes); capLayer.append(m); badges.push(m); }
     if (!reduced) {
       travel(panel, side === "heroes" ? -1 : 1, W, tl, offsetMs, { dist: W * 0.62 });
       anim(drift, [{ transform: "none" }, { transform: `translateX(${px((side === "heroes" ? 1 : -1) * W * 0.012)}) scale(1.03)` }], C, Math.max(1, X - C), offsetMs, "cubic-bezier(.3,0,.4,1)");
+      if (roster) anim(roster, [{ transform: "none" }, { transform: `translateX(${px((side === "heroes" ? 1 : -1) * W * 0.006)})` }], C, Math.max(1, X - C), offsetMs, "cubic-bezier(.3,0,.4,1)");
     }
     stage.append(panel);
   }
@@ -619,8 +685,8 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
   dimIn(dim, tl, offsetMs, reduced);
   if (!reduced) {
     shake(stage, W, H, tl, offsetMs);
-    const order = want.map((v) => v.b.cap);
-    [...order, ...badges].forEach((n, i) => slap(n, C + 110 + i * 55, offsetMs));
+    const order = [...want.map((v) => v.b.cap), ...cellCaps, ...badges];
+    order.forEach((n, i) => slap(n, C + 110 + i * Math.min(55, 700 / order.length), offsetMs));
   }
   return clashVs(ctx, fx, letters, place, seed);
 }
@@ -737,13 +803,15 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   for (const side of ["heroes", "foes"]) {
     if (names) {
       const cast = sideCast(payload.sides[side], payload.more?.[side]);
-      for (const q of sideSlots(cast.front.length, cast.back.length, side, W, H)) {
+      for (const q of sideSlots(cast.front.length, cast.back.length, side, W, H, { plus: cast.plus })) {
+        if (q.row === "more") continue;
         const card = q.row === "front" ? cast.front[q.i] : cast.back[q.i];
         const pic = await load(card?.img);
         if (!pic) continue;
         await idle();
         if (late()) return;
-        figure(pic, q.h, side, q.row === "back", dpr);
+        if (q.cell) figure(pic, cellFigure(pic, q.cell).h, side, false, dpr);   // the roster panel's own size (mount: rosterCell)
+        else figure(pic, q.h, side, q.row === "back", dpr);
       }
     } else {
       for (const card of payload.sides[side].slice(0, STRIP_MAX.cols)) {

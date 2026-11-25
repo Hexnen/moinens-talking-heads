@@ -327,7 +327,8 @@ test("VS layout: slots inside the side, names big enough at 1366x768, beats orde
   for (const [f, b] of [[1, 0], [2, 0], [3, 0], [3, 2], [3, 5]]) for (const side of ["heroes", "foes"]) {
     const sl = V.sideSlots(f, b, side, W, H);
     assert.equal(sl.length, f + b);
-    for (const q of sl) assert.ok(q.cx > 0 && q.cx < W && q.h > 0 && q.bottom <= H * 1.15 && q.bottom - q.h < H * 0.5, JSON.stringify(q)); // cropped by the bottom edge, never pushed off the top half
+    // cropped by the bottom edge, never pushed off the top half (a crowd's front row stands lower, under its roster: CROWD tests)
+    for (const q of sl) assert.ok(q.cx > 0 && q.cx < W && q.h > 0 && q.bottom <= H * 1.15 && q.bottom - q.h < H * (b > 0 && q.row === "front" ? 0.62 : 0.5), JSON.stringify(q));
     const lead = sl.find((q) => q.row === "front" && q.i === 0);
     assert.ok(sl.every((q) => q.h <= lead.h), "the lead is the biggest");
   }
@@ -352,6 +353,107 @@ test("VS strips layout: bands inside the window, no overlap, rows for small figh
     for (const b of L) assert.ok(b.x >= -1 && b.y >= -1 && b.x + b.w <= W + 1 && b.y + b.h <= H + 1 && b.w / b.h >= 2.2, JSON.stringify(b));
     for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) { const a = L[i], o = L[j]; assert.ok(!(a.x < o.x + o.w - 1 && o.x < a.x + a.w - 1 && a.y < o.y + o.h - 1 && o.y < a.y + a.h - 1), "bands overlap"); }
   }
+});
+
+/* ---------------- VS crowd tier (user feedback 2026-11-25: crowded, use the space higher up) ---------------- */
+// look-vs.mjs touches DOM APIs only inside functions: a minimal global DOM lets node import it (as dev/test-spectacle-perf.mjs)
+globalThis.document ??= { createElement: () => ({ style: {}, getContext: () => null }) };
+globalThis.DOMMatrix ??= class { scale(k) { this.k = k; return this; } };
+const VS = await import("../scripts/spectacle/look-vs.mjs");
+const SCREENS = [[1366, 768], [1920, 1080], [2560, 1440], [3840, 2160], [2560, 1080], [1280, 1024]];
+test("VS crowd: a side of 1-3 cards keeps the approved stage (slots of the lead / pair / trio as before), 4+ use the roster", () => {
+  const cards = (n) => Array.from({ length: n }, (_, k) => ({ name: `C${k}`, count: 1 }));
+  for (const n of [1, 2, 3]) { const s = V.sideCast(cards(n), 3); assert.equal(s.crowd, false); assert.equal(s.plus, false); assert.equal(s.back.length, 0); assert.equal(s.more, 3); }
+  for (const n of [4, 5, 9, 12]) assert.equal(V.sideCast(cards(n)).crowd, true, `n=${n}`);
+  // the stage numbers at 1366x768 (pinned from the approved wave 1 layout)
+  assert.deepEqual(V.sideSlots(2, 0, "heroes", 1366, 768).map((q) => [Math.round(q.cx), Math.round(q.h)]), [[426, 691], [172, 591]]);
+  assert.deepEqual(V.sideSlots(1, 0, "foes", 1366, 768).map((q) => [Math.round(q.cx), Math.round(q.h), q.solo]), [[949, 829, true]]);
+  const p = V.sideSlots(3, 0, "foes", 1366, 768, { plus: false });
+  assert.equal(p.length, 3); assert.ok(p.every((q) => !q.cell));
+});
+
+test("VS crowd: shown + \"+N\" = the headcount for 4..30 cards with and without extra; the \"+N\" is the roster's last panel", () => {
+  for (let n = 4; n <= 30; n++) for (const extra of [0, 7]) {
+    const cards = Array.from({ length: n }, (_, k) => ({ name: `C${k}`, count: k % 3 === 2 ? 5 : 1 }));
+    const s = V.sideCast(cards, extra);
+    assert.equal(C.headcount([...s.front, ...s.back]) + s.more, C.headcount(cards) + extra, `n=${n} extra=${extra}`);
+    assert.equal(s.front.length, V.CROWD.front);
+    assert.equal(s.plus, s.more > 0);
+    assert.ok(s.back.length + (s.plus ? 1 : 0) <= V.CROWD.cols * V.CROWD.rows, `n=${n}: the roster holds the cards and the "+N"`);
+    assert.ok(s.back.length >= 1);
+    if (n <= V.CROWD.front + V.CROWD.cols * V.CROWD.rows && !extra) assert.equal(s.more, 0, "everyone fits: no +N");
+  }
+});
+
+test("VS crowd: roster panels sit up top, inside the window, apart, clear of the torn gutter; the front row stands under them", () => {
+  for (const [W, H] of SCREENS) for (const side of ["heroes", "foes"]) for (let m = 1; m <= V.CROWD.cols * V.CROWD.rows; m++) for (const nF of [1, 2, 3]) {
+    const nBack = m - 1, plus = true;
+    const sl = nBack > 0 ? V.sideSlots(nF, nBack, side, W, H, { plus }) : V.sideSlots(nF, 0, side, W, H, { plus });
+    const cells = sl.filter((q) => q.cell).map((q) => q.cell), front = sl.filter((q) => q.row === "front");
+    const tag = `${W}x${H} ${side} m=${m} f=${nF}`;
+    assert.equal(cells.length, m, tag); assert.equal(front.length, nF, tag);
+    assert.equal(sl.filter((q) => q.row === "more").length, 1, tag);
+    const z = V.nameSizes(H);
+    for (const c of cells) {
+      assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= W && c.y + c.h <= H * 0.45, `${tag} inside, up top ${JSON.stringify(c)}`);
+      assert.ok(c.w / c.h >= 0.75 && c.w / c.h <= 2.6, `${tag} panel shape ${c.w / c.h}`);
+      const nz = V.cellNameSize(c, H);
+      assert.ok(nz >= 20 && nz <= z.back && c.h >= nz * 4 && c.w >= nz * 6.5, `${tag} a name fits on a panel (${Math.round(c.w)}x${Math.round(c.h)}, font ${z.back})`);
+      const edge = (y) => V.tearX(W, H, y);
+      const reach = V.TEAR.jag * W + 4;
+      if (side === "heroes") assert.ok(c.x + c.w < Math.min(edge(c.y), edge(c.y + c.h)) - reach, `${tag} clear of the gutter`);
+      else assert.ok(c.x > Math.max(edge(c.y), edge(c.y + c.h)) + reach, `${tag} clear of the gutter`);
+    }
+    for (let i = 0; i < cells.length; i++) for (let j = 0; j < i; j++) { const a = cells[i], o = cells[j]; assert.ok(!(a.x < o.x + o.w && o.x < a.x + a.w && a.y < o.y + o.h && o.y < a.y + a.h), `${tag} panels overlap`); }
+    const lead = front.find((q) => q.i === 0);
+    for (const q of front) {
+      assert.ok(q.bottom - q.h * 0.93 >= Math.max(...cells.map((c) => c.y + c.h)) - 0.5, `${tag} heads under the roster`);
+      assert.ok(q.bottom >= H && q.bottom <= H * 1.15, `${tag} cropped by the bottom edge`);
+      assert.ok(q.h <= lead.h);
+    }
+    assert.ok(lead.h >= H * 0.5, `${tag} the lead still stands tall (${lead.h / H})`);
+  }
+});
+
+test("VS crowd: \"VS\" sits below the rosters on the gutter; a 1v1 / 2v3 keeps its place", () => {
+  const card = (n) => ({ name: `c${n}`, img: "", count: 1 });
+  for (const [W, H] of SCREENS) for (const [h, f] of [[4, 4], [6, 8], [1, 9], [9, 2]]) {
+    const pay = { sides: { heroes: Array.from({ length: h }, (_, k) => card(k)), foes: Array.from({ length: f }, (_, k) => card(k + 20)) }, more: {} };
+    const place = VS.vsPlace(pay, W, H, true);
+    const fr = V.rosterFrame(V.CROWD.cols * V.CROWD.rows, H);
+    assert.ok(place.midY - place.size * 0.6 > fr.bottom, `${W}x${H} ${h}v${f}: VS clear of the roster`);
+    assert.ok(place.midY + place.size * 0.6 < H, "VS inside the window");
+    assert.equal(place.midX, V.tearX(W, H, place.midY), "on the gutter");
+  }
+  for (const [h, f] of [[1, 1], [2, 3], [3, 3]]) {
+    const pay = { sides: { heroes: Array.from({ length: h }, (_, k) => card(k)), foes: Array.from({ length: f }, (_, k) => card(k + 20)) }, more: {} };
+    assert.equal(VS.vsPlace(pay, 1904, 1065, true).midY, 1065 * 0.5);
+  }
+});
+
+test("VS crowd eye strips: 4+ bands = a taller lead band and wider gaps, all inside; 1-3 bands unchanged in shape", () => {
+  for (const [W, H] of SCREENS) {
+    for (const n of [4, 5]) {
+      const L = V.stripBands(n, n, "cols", W, H);
+      for (const side of ["heroes", "foes"]) {
+        const b = L.filter((v) => v.side === side);
+        assert.ok(b[0].h > b[1].h * 1.3, `${W}x${H} n=${n}: the lead's band stands out`);
+        assert.ok(b.every((v) => v.y >= -0.5 && v.y + v.h <= H + 0.5 && v.w / v.h >= 2.2), `${W}x${H} n=${n} inside`);
+        for (let i = 1; i < b.length; i++) assert.ok(b[i].y >= b[i - 1].y + b[i - 1].h + 6, "bands apart");
+      }
+    }
+    const L3 = V.stripBands(3, 3, "cols", W, H).filter((v) => v.side === "foes");
+    assert.ok(Math.abs(L3[0].h - L3[1].h) < 1e-9, "three bands stay equal");
+  }
+});
+
+test("VS crowd: a roster panel zooms a whole standing figure to head and chest, a bust less, a full frame to cover", () => {
+  const whole = { w: 600, h: 1400, alpha: true, top: 20, bottom: 1380, left: 120, right: 480, footW: 0.12, headX: 330 };
+  const bust = { w: 800, h: 900, alpha: true, top: 30, bottom: 900, left: 40, right: 760, footW: 0.9 };
+  const a = V.cellFit("cut", whole, 200, 140), b = V.cellFit("cut", bust, 200, 140), f = V.cellFit("frame", null, 200, 140);
+  assert.ok(a.h > b.h * 1.6, "whole figures zoom in"); assert.equal(a.headU, 330 / 600); assert.equal(b.headU, null);
+  assert.ok(f.h * 140 * 0.78 >= 200, "a full frame covers the panel's width");
+  assert.ok(V.cellFit("sil").h > 1);
 });
 
 /* ---------------- wave 1 review fixes (dev/reviews/wave1-spectacle.md) ---------------- */

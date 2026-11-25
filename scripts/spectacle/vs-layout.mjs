@@ -32,46 +32,136 @@ export function tearPoints(W, H, seed = "") {
 /** x of the straight slash at height y (the teeth stay within TEAR.jag of it). */
 export const tearX = (W, H, y) => (TEAR.top + (TEAR.bottom - TEAR.top) * Math.min(1, Math.max(0, y / H))) * W;
 
-/** Split one side: the cards drawn in the front and back rows, and "+N" = every character left out. */
+/* Crowd tier (a side with CROWD.from cards or more; user feedback 2026-11-25 "with many characters it's crowded, use
+   the space higher up"): the side keeps its front row of up to three standing figures, smaller, at the bottom, and
+   everyone else moves into a ROSTER of inset comic panels across the top of the side (rows x cols, filled from the
+   outer edge), one character per panel with its name on a caption inside it. When the side has more than fits, the
+   roster's last panel is the "+N" (no corner badge on a crowd side). A side with at most three cards is drawn exactly
+   as before (the approved 1v1 / 2v3 look). */
+export const CROWD = Object.freeze({ from: 4, front: 3, cols: 3, rows: 2 });
+/** Does a side of n cards use the crowd tier? */
+export const isCrowd = (n) => n >= CROWD.from;
+
+/** Split one side: the cards drawn in the front row and in the back row (the stage) / the roster (a crowd), and "+N" =
+ *  every character left out. crowd: true when the side uses the roster; plus: true when its last panel is the "+N". */
 export function sideCast(cards, more = 0) {
   const list = Array.isArray(cards) ? cards : [];
+  const extra = Math.max(0, Math.round(Number(more) || 0));
+  if (isCrowd(list.length)) {
+    const rest = list.slice(CROWD.front), cells = CROWD.cols * CROWD.rows;
+    const over = extra > 0 || rest.length > cells;
+    const back = rest.slice(0, over ? cells - 1 : cells);
+    const n = extra + headcount(rest.slice(back.length));
+    return { front: list.slice(0, CROWD.front), back, more: n, crowd: true, plus: n > 0 };
+  }
   const max = VS_ROWS.front + VS_ROWS.back;
   const shown = list.slice(0, max);
   return {
     front: shown.slice(0, Math.min(VS_ROWS.front, shown.length)),
     back: shown.slice(VS_ROWS.front),
-    more: Math.max(0, Math.round(Number(more) || 0)) + headcount(list.slice(max))
+    more: extra + headcount(list.slice(max)),
+    crowd: false, plus: false
   };
 }
 
 const FRONT_H = { 1: [1.08], 2: [0.9, 0.77], 3: [0.88, 0.74, 0.7] };
 const FRONT_U = { 1: [0.57], 2: [0.67, 0.27], 3: [0.72, 0.43, 0.16] };
+/** Crowd front row: heights relative to the lead, spread a little wider than the stage so the smaller figures part. */
+const CROWD_H = { 1: [1], 2: [1, 0.88], 3: [1, 0.88, 0.84] };
+const CROWD_U = { 1: [0.6], 2: [0.66, 0.26], 3: [0.68, 0.41, 0.14] };
+
+/** The roster's frame: top margin, gap between panels, rows, panel height (at most: rosterCells may make it lower in a
+ *  narrow window) and its lowest edge (all px). m = panels on the side (cards + the "+N" panel). */
+export function rosterFrame(m, H) {
+  const rows = m > CROWD.cols ? 2 : 1;
+  const top = Math.max(8, H * 0.035), gap = Math.max(8, H * 0.016);
+  const band = H * (rows === 1 ? 0.235 : 0.4);
+  const cellH = (band - gap * (rows - 1)) / rows;
+  return { rows, top, gap, cellH, bottom: top + band };
+}
+
+/**
+ * The roster's panels of one side in px: [{ i, r, c, x, y, w, h }] (x, y = top-left), m panels in up to CROWD.rows rows
+ * of CROWD.cols columns, the first row holding the odd one, filled from the side's outer edge; every panel stays clear of
+ * the torn gutter (its slash, its teeth and a margin).
+ */
+export function rosterCells(m, side, W, H) {
+  if (m <= 0) return [];
+  const f = rosterFrame(m, H);
+  const pad = Math.max(10, W * 0.012), clear = TEAR.jag * W + Math.max(14, Math.min(W, H) * 0.03);
+  const perRow = f.rows === 1 ? [m] : [Math.ceil(m / 2), Math.floor(m / 2)];
+  let avail = Infinity;
+  for (let r = 0; r < f.rows; r++) {
+    const y0 = f.top + r * (f.cellH + f.gap), y1 = y0 + f.cellH;
+    const a = side === "heroes" ? Math.min(tearX(W, H, y0), tearX(W, H, y1)) - clear - pad : W - Math.max(tearX(W, H, y0), tearX(W, H, y1)) - clear - pad;
+    avail = Math.min(avail, a);
+  }
+  const cellW = (avail - f.gap * (CROWD.cols - 1)) / CROWD.cols;
+  const cellH = Math.min(f.cellH, cellW / 0.8);     // a narrow window: no panel taller than wide-ish
+  const out = [];
+  let i = 0;
+  perRow.forEach((n, r) => {
+    for (let c = 0; c < n; c++, i++) {
+      const y = f.top + r * (cellH + f.gap);
+      const x = side === "heroes" ? pad + c * (cellW + f.gap) : W - pad - (c + 1) * cellW - c * f.gap;
+      out.push({ i, r, c, x, y, w: cellW, h: cellH });
+    }
+  });
+  return out;
+}
 
 /**
  * Figure slots of one side in px: [{ row, i, cx, bottom, h, z, solo }] (cx = the figure's centre; bottom = where the
  * picture's lower edge sits, below the screen for the front row so the edge crops it). `u` runs from the side's outer
  * edge (0) to the gutter (1); the right side is the mirror image. The lead (i 0 of the front row) is the biggest, the
  * nearest the gutter and on top.
+ * nBack > 0 = the crowd tier: the front row shrinks so its heads start under the roster, and each back slot is a roster
+ * panel ({ row: "back", cell: { x, y, w, h }, h = the panel's height, bottom = its lower edge }). plus = one more panel
+ * for the "+N" ({ row: "more" }; not counted in nBack).
  */
-export function sideSlots(nFront, nBack, side, W, H) {
+export function sideSlots(nFront, nBack, side, W, H, { plus = false } = {}) {
   const out = [];
   const wSide = side === "heroes" ? tearX(W, H, H) : W - tearX(W, H, H);
   const xOf = (u) => (side === "heroes" ? u * wSide : W - u * wSide);
-  const solo = nFront === 1 && nBack === 0;
+  if (nBack > 0 || plus) {
+    const m = nBack + (plus ? 1 : 0), cells = rosterCells(m, side, W, H);
+    const frontTop = Math.max(...cells.map((c) => c.y + c.h)) + H * 0.035;
+    const lead = (H - frontTop) / 0.93;             // the lead's head just under the roster, its feet cut by the edge
+    const fh = CROWD_H[nFront] ?? [], fu = CROWD_U[nFront] ?? [];
+    for (let i = 0; i < nFront; i++) {
+      const h = lead * fh[i];
+      out.push({ row: "front", i, cx: xOf(fu[i]), bottom: H + h * 0.07, h, z: 20 - i, solo: false });
+    }
+    for (const cell of cells) {
+      const row = cell.i < nBack ? "back" : "more";
+      out.push({ row, i: row === "back" ? cell.i : 0, cx: cell.x + cell.w / 2, bottom: cell.y + cell.h, h: cell.h, z: 1 + cell.i, solo: false, cell });
+    }
+    return out;
+  }
+  const solo = nFront === 1;
   const fh = FRONT_H[nFront] ?? [], fu = FRONT_U[nFront] ?? [];
   for (let i = 0; i < nFront; i++) {
     const h = (solo ? 1.08 : fh[i]) * H;
     out.push({ row: "front", i, cx: xOf(fu[i]), bottom: H + h * (solo ? 0.12 : 0.07), h, z: 20 - i, solo });
   }
-  if (nBack > 0) {
-    const h = (nBack <= 2 ? 0.56 : nBack <= 3 ? 0.5 : 0.44) * H;
-    for (let i = 0; i < nBack; i++) {
-      const u = nBack === 1 ? 0.42 : 0.08 + (0.84 * i) / (nBack - 1);
-      // back row stands higher (further away) and alternates a little up / down so heads do not form one line
-      out.push({ row: "back", i, cx: xOf(u), bottom: H * (0.77 - (i % 2) * 0.035), h, z: 1 + i, solo: false });
-    }
-  }
   return out;
+}
+
+/**
+ * How a picture fills a roster panel (pure: the look measures the picture). kind "cut" | "frame" | "sil"; p = the alpha
+ * profile (faceBand's) for a cut-out. Returns { h, top, headU } : the figure's height and the y of its top edge, both
+ * as shares of the panel's height, and headU = the x of the head as a share of the figure's width (null = its middle).
+ * A whole standing figure is zoomed to head and chest; a bust to head and shoulders; a full frame to its upper part.
+ */
+export function cellFit(kind, p = null, cellW = 0, cellH = 1) {
+  if (kind === "cut" && p) {
+    const bw = Math.max(1, p.right - p.left), bh = Math.max(1, p.bottom - p.top);
+    const whole = p.footW < 0.3 && bh / bw > 1.1;
+    const headU = Number.isFinite(p.headX) && p.w ? p.headX / p.w : null;
+    return whole ? { h: 2.7, top: 0.1, headU } : { h: 1.32, top: 0.08, headU };
+  }
+  if (kind === "frame") return { h: Math.max(1.25, cellW / Math.max(1, cellH) / 0.78), top: -0.04, headU: null };
+  return { h: 1.25, top: 0.04, headU: null };
 }
 
 /** The look's beats on the shared clock (normalised by the framework afterwards). */
@@ -87,6 +177,10 @@ export function nameSizes(H) {
   const k = Math.max(0, Number(H) || 0);
   return { lead: Math.max(30, Math.min(104, k * 0.05)), front: Math.max(26, Math.min(80, k * 0.038)), back: Math.max(20, Math.min(58, k * 0.028)), more: Math.max(24, Math.min(110, k * 0.052)) };
 }
+
+/** A roster panel's name size: the back row's size, smaller only when a narrow window makes the panel narrow (never
+ *  under the 20 px floor). */
+export const cellNameSize = (cell, H) => Math.max(20, Math.min(nameSizes(H).back, cell.w / 7));
 
 /** Saturated red (the LETR guard's measure: R / (R + G + B) >= 0.7) is not allowed to fill a panel: mix it toward
  *  paper until it is under. Returns "#rrggbb" or "" for no colour. */
@@ -152,17 +246,29 @@ export function stripBands(nH, nF, mode, W, H) {
   for (const [side, n] of [["heroes", nH], ["foes", nF]]) {
     if (!n) continue;
     const colW = side === "heroes" ? tearX(W, H, H / 2) - gap * 1.6 : W - tearX(W, H, H / 2) - gap * 1.6;
-    const bh = Math.min((H - gap * (n + 1)) / n, colW / 2.6);
-    let y = (H - (bh * n + gap * (n - 1))) / 2;
+    // crowd tier (STRIP_CROWD.from bands or more): the lead's band is taller and the bands part a little more, so a
+    // full column reads as a lead and a line-up instead of a stack of equal slats; up to three it is as approved
+    const crowd = n >= STRIP_CROWD.from;
+    const g = crowd ? gap * STRIP_CROWD.gap : gap;
+    const wt = (i) => (crowd && i === 0 ? STRIP_CROWD.lead : 1);
+    const sum = n - 1 + wt(0);
+    const unit = Math.min((H - g * (n + 1)) / sum, colW / 2.6);
+    const hOf = (i) => Math.min(unit * wt(i), colW / 2.3);
+    let total = g * (n - 1);
+    for (let i = 0; i < n; i++) total += hOf(i);
+    let y = (H - total) / 2;
     for (let i = 0; i < n; i++) {
+      const bh = hOf(i);
       const top = tearX(W, H, y), bot = tearX(W, H, y + bh);
       const x = side === "heroes" ? 0 : W - colW;
       out.push({ side, i, x, y, w: colW, h: bh, inner: side === "heroes" ? { top: top - gap * 1.6, bottom: bot - gap * 1.6 } : { top: top + gap * 1.6, bottom: bot + gap * 1.6 } });
-      y += bh + gap;
+      y += bh + g;
     }
   }
   return out;
 }
+/** Eye strips, crowd tier: the lead band's height in other bands, the gap's growth. */
+export const STRIP_CROWD = Object.freeze({ from: 4, lead: 1.55, gap: 1.6 });
 
 /**
  * Where to cut a band round the face from a picture without a strip, from its alpha profile (pure: the look measures
