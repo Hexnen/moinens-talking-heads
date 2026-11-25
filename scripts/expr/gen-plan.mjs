@@ -116,6 +116,44 @@ export function calibrated(tableCost, { model = "", quality, mode = "batch", sou
   return { cost: mode === "batch" ? batch : batch * 2, source: "measured" };
 }
 
+/**
+ * Everything one workshop run pays for, part by part (UX N3): the anchor, the expressions, their depth maps through the
+ * API, the VS strip, the intro pose. Each input is null (not in the run) or {n, per?, cost}. Returns {parts, total,
+ * unknown}: parts in that order (only those in the run, n > 0), total = the sum of every part with a known price, and
+ * `unknown` = the parts whose price is not a finite number (never silently counted as 0: the caller shows "+ ?").
+ */
+export const RUN_PARTS = Object.freeze(["anchor", "expressions", "depth", "strip", "pose"]);
+export function runCost(input = {}) {
+  const parts = [], unknown = [];
+  let total = 0;
+  for (const part of RUN_PARTS) {
+    const p = input[part];
+    if (!p) continue;
+    const n = Math.max(0, Math.floor(Number(p.n ?? 1)) || 0);
+    if (!n) continue;
+    const cost = typeof p.cost === "number" ? p.cost : NaN;
+    const per = typeof p.per === "number" ? p.per : n === 1 ? cost : NaN;
+    parts.push({ part, n, per, cost });
+    if (Number.isFinite(cost) && cost >= 0) total += cost; else unknown.push(part);
+  }
+  return { parts, total: Math.round(total * 1e6) / 1e6, unknown };
+}
+
+/**
+ * runCost of a workshop estimate: `jobs` = {anchor, items, strip, pose}, `est` = estimateFor's {anchor, expressions,
+ * perExpression} + depth (depth-plan genDepthCost {n, perMap, total}) + strip / pose ({cost}) when in the run.
+ */
+export function runCostOf(jobs = {}, est = {}) {
+  const items = jobs.items?.length ?? 0;
+  return runCost({
+    anchor: jobs.anchor ? { n: 1, cost: est.anchor } : null,
+    expressions: items ? { n: items, per: est.perExpression, cost: est.expressions } : null,
+    depth: est.depth ? { n: est.depth.n, per: est.depth.perMap, cost: est.depth.total } : null,
+    strip: jobs.strip && est.strip ? { n: 1, cost: est.strip.cost } : null,
+    pose: jobs.pose && est.pose ? { n: 1, cost: est.pose.cost } : null
+  });
+}
+
 /** The GM's limit for one run (0 / empty = none). "" when within, else the reason. */
 export function overCap(total, cap) {
   const c = Number(cap);

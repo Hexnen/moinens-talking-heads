@@ -164,7 +164,14 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 #token-hud .mth-hud-btn.active { color: #ffd35a; }
 
 /* ---------- expressions workshop (phase 2, scripts/expr/workshop.mjs) ---------- */
-.mth-workshop .window-content { gap: 0.5rem; }
+/* UX N1: the window has a size bounded by the screen; the body scrolls, the bar (pending, estimate, actions) stays under it */
+.mth-workshop { max-height: calc(100vh - 16px); }
+.mth-workshop .window-content { display: flex; flex-direction: column; gap: 0; min-height: 0; overflow: hidden; padding-bottom: 0.5rem; }
+.mth-workshop .mth-ws-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 4px; }
+.mth-workshop .mth-ws-bar { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; padding-top: 6px; margin-top: 4px; border-top: 1px solid var(--color-border, #7a7971); }
+.mth-workshop .mth-ws-bar .form-footer { margin: 0; display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px; }
+.mth-workshop .mth-ws-bar .form-footer button { flex: 1 1 auto; width: auto; }
+.mth-workshop .mth-ws-bar .notification, .mth-workshop .mth-ws-bar .hint { margin: 0; }
 .mth-workshop .mth-ws-head { display: flex; gap: 0.75rem; align-items: flex-start; }
 .mth-workshop .mth-ws-src { flex: 0 0 96px; display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-11, 11px); }
 .mth-workshop .mth-ws-src img { width: 96px; height: auto; border: none; border-radius: 4px; }

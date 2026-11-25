@@ -12,7 +12,7 @@ import { profile } from "../spectacle/look-vs.mjs";
 import { STRIP_KEY, STRIP_DEFAULTS, STRIP_GEN, stripStatus, cleanCrop, cropRange } from "./strip.mjs";
 import { POSE_KEY, POSE_DEFAULTS, poseStatus, poseRefPaths } from "./pose.mjs";
 import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY, cleanLevel, cleanKeyId } from "./catalog.mjs";
-import { planJobs, overCap, defaultSelection, missingSelection, pendingInJobs, pendingKeys, inFlightRows } from "./gen-plan.mjs";
+import { planJobs, overCap, defaultSelection, missingSelection, pendingInJobs, pendingKeys, inFlightRows, runCostOf } from "./gen-plan.mjs";
 import {
   aigen, canGenerate, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, writeArt, reprocessUnprocessed,
   regenerateDepth, startPolling, depthStatus, estimateGenDepth, styleRefFor, STYLE_SETTING, submitDepthBatch,
@@ -28,6 +28,24 @@ const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
 const t = (k, data) => (data ? game.i18n.format(`MTH.Gen.${k}`, data) : game.i18n.localize(`MTH.Gen.${k}`));
 const PREFS = "genPrefs";
 const usd = (v) => `$${(Number(v) || 0).toFixed(3)}`;
+/** A run's total for the GM: the known sum, "+ ?" when a part has no price (UX N3: never shown lower without a sign). */
+const usdTotal = (est) => `${usd(est.total)}${est.unknown?.length ? " + ?" : ""}`;
+/** The GM-facing name of an expression key (never the internal key: UX N9), the strip and the pose included. */
+const keyName = (key) => key === STRIP_KEY ? t("Strip.Pick") : key === POSE_KEY ? t("Pose.Pick")
+  : game.i18n.has(`MTH.Expr.${key}`) ? game.i18n.localize(`MTH.Expr.${key}`) : String(key ?? "");
+const keyNames = (keys) => keys.map(keyName).join(", ");
+/** A status text for its subject: the strip ("pasek", masculine in Polish) has its own forms where they differ. */
+const statusOf = (s, masc = false) => (masc && game.i18n.has(`MTH.Gen.StatusM.${s}`) ? t(`StatusM.${s}`) : t(`Status.${s}`));
+/** One part of a run's cost (gen-plan runCost) as a short label: "8 × mina $0.011", "pasek VS $0.011". */
+const partText = (p) => {
+  const price = (v) => (Number.isFinite(v) ? usd(v) : "?");
+  if (p.part === "anchor") return `${t("Anchor")} ${price(p.cost)}`;
+  if (p.part === "expressions") return `${p.n} × ${t("Expression")} ${price(p.per)}`;
+  if (p.part === "depth") return `${p.n} × ${t("DepthShort")} ${price(p.per)}`;
+  return `${t(p.part === "strip" ? "Strip.Short" : "Pose.Short")} ${price(p.cost)}`;
+};
+/** The whole sum: "wzorzec $0.024 + 8 × mina $0.011 + 9 × mapa głębi $0.010 + … = $0.258". */
+const sumText = (est) => `${est.parts.map(partText).join(" + ")} = ${usdTotal(est)}`;
 // depthEngine: "generative" (image model through the API, paid; default) or "browser" (Depth Anything in this browser,
 // free); depthMode for the API: "batch" (Batch API, half price, arrives later; default) or "now" (sync). User decision
 // 2026-11-24 after the measured test (depth-plan.mjs): GPT Image 2.5 Sunburst low through the Batch API is the default.
@@ -53,7 +71,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     classes: ["mth-workshop"],
     window: { title: "MTH.Gen.Title", icon: "fa-solid fa-face-smile", resizable: true },
-    position: { width: 860, height: "auto" },
+    position: { width: 860, height: 760 },
     actions: {
       generate: ExpressionWorkshop.#onGenerate,
       regen: ExpressionWorkshop.#onRegen,
@@ -102,7 +120,13 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const a = actor?.token?.baseActor ?? actor?.baseActor ?? actor;
     if (!a?.uuid) return null;
     let app = ExpressionWorkshop.#open.get(a.uuid);
-    if (!app) { app = new ExpressionWorkshop({ id: `mth-workshop-${a.id}` }, a); ExpressionWorkshop.#open.set(a.uuid, app); }
+    if (!app) {
+      // UX N1: a fixed size bounded by the screen (the body scrolls, the estimate and the actions stay visible), never
+      // "auto" (the window grew to 3000 px of content and clipped it)
+      const position = { width: Math.min(860, window.innerWidth - 32), height: Math.max(420, Math.min(1000, window.innerHeight - 48)) };
+      app = new ExpressionWorkshop({ id: `mth-workshop-${a.id}`, position }, a);
+      ExpressionWorkshop.#open.set(a.uuid, app);
+    }
     app.render({ force: true });
     return app;
   }
@@ -220,11 +244,13 @@ export class ExpressionWorkshop extends ApplicationV2 {
     return { ...est, styleAnchor: anchor, styleExpr: expr };
   }
 
-  /** The run's estimate plus its depth maps through the API (one per picture): {..., depth, total incl. depth}. */
+  /** The run's estimate plus its depth maps through the API (one per picture): {..., depth}; #estimate sums it. */
   #withDepth(est, jobs, genDepth) {
     if (!genDepth) return est;
     const d = genDepthCost({ n: (jobs.anchor ? 1 : 0) + jobs.items.length, perMap: genDepth.ok ? genDepth.perMap : NaN, hasKey: genDepth.hasKey });
-    return { ...est, depth: d, imagesTotal: est.total, total: est.total + (Number.isFinite(d.total) ? d.total : 0) };
+    // without a key the maps still have a price to show (the run is refused by the key check, never priced lower)
+    if (d.code === "noKey" && Number.isFinite(d.perMap) && d.perMap >= 0) d.total = Math.round(d.perMap * d.n * 1e6) / 1e6;
+    return { ...est, depth: d, imagesTotal: est.total, hasKey: est.hasKey && genDepth.hasKey };
   }
 
   /** The strip's generation options (its own model / quality, the shared mode; Now when the model has no batch). */
@@ -250,9 +276,11 @@ export class ExpressionWorkshop extends ApplicationV2 {
     for (const [part, on, e] of [["strip", jobs.strip, stripEst], ["pose", jobs.pose, poseEst]]) {
       if (!on) continue;
       if (!e?.ok) throw new Error(e?.error || `${part} estimate`);
-      out = { ...out, [part]: e, total: out.total + e.cost, hasKey: out.hasKey && e.hasKey, modelLabel: out.modelLabel || e.modelLabel, size: out.size || e.size };
+      out = { ...out, [part]: e, hasKey: out.hasKey && e.hasKey, modelLabel: out.modelLabel || e.modelLabel, size: out.size || e.size };
     }
-    return out;
+    // everything the run pays for, part by part: pictures + depth maps + strip + pose (UX N3), one total for all views
+    const cost = runCostOf(jobs, out);
+    return { ...out, parts: cost.parts, unknown: cost.unknown, total: cost.total };
   }
 
   /** What the intro pose panel shows. */
@@ -306,7 +334,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
 
   async _renderHTML(c) {
     const opt = (v, label, sel, dis = false) => `<option value="${esc(v)}"${sel ? " selected" : ""}${dis ? " disabled" : ""}>${esc(label)}</option>`;
-    const statusText = (s) => t(`Status.${s}`);
+    const statusText = (s) => statusOf(s);
     const tiles = c.tiles.map((x) => `
       <div class="mth-ws-tile is-${esc(x.status)}${x.selected ? " is-selected" : ""}" data-key="${esc(x.key)}">
         <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${esc(x.key)}"${x.selected ? " checked" : ""}${c.busy ? " disabled" : ""}>` : ""}
@@ -326,9 +354,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const est = c.est;
     const estLine = !c.gen ? "" : c.estError ? `<p class="notification error">${esc(c.estError)}</p>`
       : !est ? `<p class="hint">${esc(t("Nothing"))}</p>`
-      : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${c.jobs.anchor ? `${esc(t("Anchor"))} ${usd(est.anchor)} + ` : ""}${c.jobs.items.length} × ${usd(est.perExpression)}${est.strip ? ` + ${esc(t("Strip.Short"))} ${usd(est.strip.cost)}` : ""}${est.pose ? ` + ${esc(t("Pose.Short"))} ${usd(est.pose.cost)}` : ""} = <strong>${usd(est.total)}</strong>
+      : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${esc(est.parts.map(partText).join(" + "))} = <strong>${esc(usdTotal(est))}</strong>
          · ${esc(est.modelLabel)} · ${esc(c.prefs.mode === "batch" ? t("Mode.batch") : t("Mode.now"))} · ${esc(est.size)}${est.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}
-         ${est.depth ? `<br>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}` : ""}
+         ${est.unknown.length ? `<br><span class="mth-ws-warn">${esc(t("UnknownPart", { parts: est.unknown.map((p) => partText({ part: p, n: est.parts.find((x) => x.part === p)?.n ?? 1, per: NaN, cost: NaN })).join(", ") }))}</span>` : ""}
          ${overCap(est.total, c.prefs.cap) ? `<br><span class="mth-ws-warn">${esc(t("OverCap", { cap: usd(c.prefs.cap) }))}</span>` : ""}</p>`;
     const d = c.depth, dStep = d?.step, g = c.genDepth;
     const styleText = (st) => (st ? `${t(`DepthStyleSource.${st.source}`)}: ${st.path.split("/").pop()}` : t("DepthStyleSource.none"));
@@ -337,7 +365,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
          ${esc(t("DepthStyleLine", { anchor: styleText(g.styleAnchor), expr: styleText(g.styleExpr) }))}${g.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}</p>`)
       : !d ? "" : d.ok ? `<p class="hint mth-ws-depth">${esc(t("DepthReady", { model: `${dStep.label} ${dStep.dtype}` }))}</p>`
       : `<p class="notification warning mth-ws-depth">${esc(game.i18n.format(`MTH.Gen.DepthProblem.${d.code}`, { model: dStep?.label ?? "", size: dStep?.sizeMB ? `${dStep.sizeMB} MB` : "" }).replace(/^Talking Heads: /, ""))}</p>`;
-    const thenFailed = c.thenFailed ? `<p class="notification warning mth-ws-then-failed">${esc(t("ThenFailedNote", { keys: c.thenFailed.keys.join(", "), error: c.thenFailed.error }))}</p>` : "";
+    const thenFailed = c.thenFailed ? `<p class="notification warning mth-ws-then-failed">${esc(t("ThenFailedNote", { keys: keyNames(c.thenFailed.keys), error: c.thenFailed.error }))}</p>` : "";
     const pend = c.pend.length ? `<p class="mth-ws-pending"><i class="fa-solid fa-hourglass-half"></i> ${esc(t("Pending", { n: c.pend.length }))}
       <button type="button" data-action="check">${esc(t("CheckNow"))}</button></p>` : "";
     const settings = !c.gen ? `<p class="notification warning">${esc(t(c.noAigen ? "NoAigen" : "NoApi"))}</p>` : `
@@ -368,12 +396,14 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="mth-ws-about"><p>${esc(t("About"))}</p>${c.set.anchor ? "" : `<p class="hint">${esc(t("NoAnchorYet"))}</p>`}${!c.src ? `<p class="notification warning">${esc(t("NoPortrait"))}</p>` : ""}</div>
       </div>`;
     const div = document.createElement("div");
-    div.innerHTML = `${head}${settings}${depthLine}${thenFailed}<div class="mth-ws-grid">${tiles}</div>${this.#stripHTML(c)}${this.#poseHTML(c)}${pend}${estLine}
+    // UX N1: the body scrolls inside a window bounded by the screen; the estimate and the actions stay in a bar under it
+    div.innerHTML = `<div class="mth-ws-body">${head}${settings}${depthLine}${thenFailed}<div class="mth-ws-grid">${tiles}</div>${this.#stripHTML(c)}${this.#poseHTML(c)}</div>
+      <div class="mth-ws-bar">${pend}${estLine}
       ${c.gen ? `<footer class="form-footer">
         <button type="button" data-action="selectMissing"${c.busy ? " disabled" : ""}><i class="fa-solid fa-list-check"></i> ${esc(t("SelectMissing"))}</button>
         <button type="button" data-action="depthSelected"${c.busy ? " disabled" : ""} data-tooltip="${esc(t(c.depthEngine === "generative" ? "DepthSelectedGen" : "DepthSelectedLocal"))}"><i class="fa-solid fa-layer-group"></i> ${esc(t("DepthSelected"))}</button>
-        <button type="button" data-action="generate" class="mth-ws-go"${c.busy || !c.est || !c.src ? " disabled" : ""}><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(t("Generate"))}${c.est ? ` (${usd(c.est.total)})` : ""}</button>
-      </footer>` : ""}`;
+        <button type="button" data-action="generate" class="mth-ws-go"${c.busy || !c.est || !c.src ? " disabled" : ""}><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(t("Generate"))}${c.est ? ` (${esc(usdTotal(c.est))})` : ""}</button>
+      </footer>` : ""}</div>`;
     return div;
   }
 
@@ -393,7 +423,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="mth-ws-strip-head">
           <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${STRIP_KEY}"${s.selected ? " checked" : ""}${dis}>` : ""}
             <span class="mth-ws-name">${esc(t("Strip.Pick"))}</span></label>
-          <span class="mth-ws-status">${esc(t(`Status.${s.status}`))}</span>
+          <span class="mth-ws-status">${esc(statusOf(s.status, true))}</span>
           ${s.info ? `<span class="mth-ws-info">${esc(s.info)}</span>` : ""}
           <span class="mth-ws-info">${esc(t("Strip.RefLine", { ref }))}${s.est?.ok ? ` · ${esc(`${s.est.modelLabel} ${s.est.quality}`)} ≈ ${usd(s.est.cost)}` : ""}</span>
           <span class="mth-ws-row">
@@ -603,7 +633,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="mth-ws-strip-head">
           <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${POSE_KEY}"${s.selected ? " checked" : ""}${dis}>` : ""}
             <span class="mth-ws-name">${esc(t("Pose.Pick"))}</span></label>
-          <span class="mth-ws-status">${esc(t(`Status.${s.status}`))}</span>
+          <span class="mth-ws-status">${esc(statusOf(s.status))}</span>
           ${s.info ? `<span class="mth-ws-info">${esc(s.info)}</span>` : ""}
           <span class="mth-ws-info">${esc(t("Strip.RefLine", { ref }))}${s.est?.ok ? ` · ${esc(`${s.est.modelLabel} ${s.est.quality}`)} ≈ ${usd(s.est.cost)}` : ""}</span>
           <span class="mth-ws-row">
@@ -621,7 +651,13 @@ export class ExpressionWorkshop extends ApplicationV2 {
       </fieldset>`;
   }
 
-  _replaceHTML(result, content) { content.replaceChildren(...result.childNodes); }
+  _replaceHTML(result, content) {
+    // a render keeps the body's scroll position (the body is replaced; UX N1)
+    const top = content.querySelector(".mth-ws-body")?.scrollTop ?? 0;
+    content.replaceChildren(...result.childNodes);
+    const body = content.querySelector(".mth-ws-body");
+    if (body && top) body.scrollTop = top;
+  }
 
   _onRender(context, options) {
     super._onRender?.(context, options);
@@ -715,21 +751,23 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (genDepth) p.depthGen = { approved: genDepth.perMap, mode: genDepth.mode === "batch" ? "batch" : "now" };
     const lines = [
       jobs.anchor ? `<li>${esc(t("Anchor"))} (${esc(p.anchorQuality)}): ${usd(est.anchor)}</li>` : "",
-      jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => `${i.key} L${i.level}`).join(", "))} · ${canvas.w}×${canvas.h}</small></li>` : "",
+      jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => t("Confirm.Item", { name: keyName(i.key), level: t(`Level.${i.level}`) })).join(", "))} · ${canvas.w}×${canvas.h}</small></li>` : "",
+      est.depth ? `<li>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}<br><small>${esc(`${genDepth.modelLabel} ${genDepth.quality} · ${t(genDepth.mode === "batch" ? "DepthEngine.batch" : "DepthEngine.now")}`)} · ${esc(t("DepthStyleLine", { anchor: this.#styleText(genDepth.styleAnchor), expr: this.#styleText(genDepth.styleExpr) }))}</small></li>` : "",
       est.strip ? `<li>${esc(t("Strip.Short"))} (${esc(`${est.strip.modelLabel} ${est.strip.quality}`)}, ${esc(t(est.strip.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.strip.cost)}<br><small>${esc(t("Strip.RefLine", { ref: t(`Strip.Ref.${stripRefFor(this.actor)?.source ?? "none"}`) }))}</small></li>` : "",
       est.pose ? `<li>${esc(t("Pose.Short"))} (${esc(`${est.pose.modelLabel} ${est.pose.quality}`)}, ${esc(t(est.pose.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.pose.cost)}<br><small>${esc(t("Strip.RefLine", { ref: t(`Strip.Ref.${poseRefFor(this.actor, po.keyColor)?.source ?? "none"}`) + (poseRefFor(this.actor, po.keyColor)?.sheet ? ` + ${t("Pose.Sheet")}` : "") }))}</small></li>` : "",
-      est.depth ? `<li>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}<br><small>${esc(`${genDepth.modelLabel} ${genDepth.quality} · ${t(genDepth.mode === "batch" ? "DepthEngine.batch" : "DepthEngine.now")}`)} · ${esc(t("DepthStyleLine", { anchor: this.#styleText(genDepth.styleAnchor), expr: this.#styleText(genDepth.styleExpr) }))}</small></li>` : ""
     ].join("");
     // a strip / pose alone may go Now although the mode is Batch (its model has no Batch API, e.g. 2.6 Sunburst)
     const extras = [est.strip, est.pose].filter(Boolean);
     const headMode = pics ? p.mode : extras.every((e) => e.mode === "batch") ? "batch" : "now";
     // items a pending batch / a run in flight is already bringing (a deliberate regeneration stays possible, but never unnoticed)
     const dup = pendingInJobs(jobs, this.#pending());
-    const dupLine = dup.length ? `<p class="notification warning">${esc(t("Confirm.Pending", { keys: dup.join(", ") }))}</p>` : "";
+    const dupLine = dup.length ? `<p class="notification warning">${esc(t("Confirm.Pending", { keys: keyNames(dup) }))}</p>` : "";
     const ok = await DialogV2.confirm({
       window: { title: t("Confirm.Title") },
       content: `${dupLine}<p>${esc(t("Confirm.Text", { name: this.actor.name, model: est.modelLabel, mode: t(headMode === "batch" ? "Mode.batch" : "Mode.now") }))}</p><ul>${lines}</ul>
-        <p><strong>${esc(t("Estimate"))}: ${usd(est.total)}</strong></p><p class="hint">${esc(t(headMode === "batch" ? "Confirm.Batch" : "Confirm.Now"))}</p>`,
+        <p><strong>${esc(t("Confirm.Total", { total: usdTotal(est) }))}</strong><br><small>${esc(sumText(est))}</small></p><p class="hint">${esc(t(headMode === "batch" ? "Confirm.Batch" : "Confirm.Now"))}</p>`,
+      yes: { label: t("Confirm.Yes", { total: usdTotal(est) }), icon: "fa-solid fa-wand-magic-sparkles" },
+      no: { label: t("Confirm.No"), icon: "fa-solid fa-xmark", default: true },
       rejectClose: false, modal: true
     });
     if (!ok) return;
@@ -742,7 +780,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       } else if (pics) {
         const r = await runNow(this.actor, jobs, p);
         const msg = t("Notify.NowDone", { name: this.actor.name, done: r.done.length, cost: usd(r.cost) });   // a depth batch reports itself
-        if (r.failed.length) ui.notifications.warn(`${msg} ${t("Notify.Failed", { list: r.failed.map((f) => `${f.key}: ${f.error}${f.kept ? ` ${t("Notify.KeptPart")}` : ""}`).join("; ") })}`);
+        if (r.failed.length) ui.notifications.warn(`${msg} ${t("Notify.Failed", { list: r.failed.map((f) => `${keyName(f.key)}: ${f.error}${f.kept ? ` ${t("Notify.KeptPart")}` : ""}`).join("; ") })}`);
         else ui.notifications.info(msg);
       }
       if (jobs.strip) await this.#runStrip(so, est.strip.mode);
@@ -800,7 +838,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.busy = true; this.render();
     try {
       await reprocessUnprocessed(this.actor, key);
-      ui.notifications.info(t("Notify.Reprocessed", { name: this.actor.name, key }));
+      ui.notifications.info(t("Notify.Reprocessed", { name: this.actor.name, key: keyName(key) }));
     } catch (e) {
       console.error(`${MODULE_ID} | process again ${key}`, e);
       ui.notifications.error(t("Notify.Error", { error: e.message }));
@@ -869,12 +907,14 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (cost.code === "noEstimate") { ui.notifications.warn(t("DepthNoEstimate", { error: g.error ?? "" })); return null; }
     if (cost.code === "overCap") { ui.notifications.warn(t("OverCap", { cap: usd(this.prefs.cap) })); return null; }
     const styles = await Promise.all(keys.map((k) => styleRefFor(this.actor, k).catch(() => null)));
-    const list = keys.map((k, i) => `${k}: ${this.#styleText(styles[i])}`).join(", ");
+    const list = keys.map((k, i) => `${keyName(k)}: ${this.#styleText(styles[i])}`).join(", ");
     const ok = await DialogV2.confirm({
       window: { title: t("DepthConfirm.Title") },
       content: `<p>${esc(t("DepthConfirm.Text", { name: this.actor.name, n: keys.length, model: g.modelLabel, quality: g.quality }))} ${esc(t(batch ? "DepthEngine.batch" : "DepthEngine.now"))}.</p>
         <p><small>${esc(list)}</small></p><p><strong>${esc(t("Estimate"))}: ${keys.length} × ${usd(g.perMap)} = ${usd(cost.total)}</strong></p>
         <p class="hint">${esc(t(batch ? "DepthConfirm.Batch" : "Confirm.Now"))}</p>`,
+      yes: { label: t("DepthConfirm.Yes", { total: usd(cost.total) }), icon: "fa-solid fa-layer-group" },
+      no: { label: t("Confirm.No"), icon: "fa-solid fa-xmark", default: true },
       rejectClose: false, modal: true
     });
     return ok ? { gen: { approved: g.perMap, mode: batch ? "batch" : "now" } } : null;
@@ -886,7 +926,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     // a key whose map is already in a depth batch is not ordered again (wave-1 H2)
     const inBatch = pendingKeys(pendingBatches(this.actor.uuid)).depth;
     const skip = keys.filter((k) => inBatch.has(k));
-    if (skip.length) ui.notifications.warn(t("DepthPending", { keys: skip.join(", ") }));
+    if (skip.length) ui.notifications.warn(t("DepthPending", { keys: keyNames(skip) }));
     keys = keys.filter((k) => !inBatch.has(k));
     if (!keys.length) return;
     this.inFlight = true;
@@ -902,7 +942,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         const r = await submitDepthBatch(this.actor, keys, { approved: c.gen.approved });
         if (r.keys.length) ui.notifications.info(t("Notify.DepthSubmitted", { name: this.actor.name, n: r.keys.length }));
         const other = r.skipped.filter((s) => !DEPTH_CODES.includes(s.error));   // known codes: a message was shown
-        if (other.length) ui.notifications.warn(t("Notify.Failed", { list: other.map((s) => `${s.key}: ${s.error}`).join("; ") }));
+        if (other.length) ui.notifications.warn(t("Notify.Failed", { list: other.map((s) => `${keyName(s.key)}: ${s.error}`).join("; ") }));
       } catch (e) {
         console.error(`${MODULE_ID} | depth batch`, e);
         ui.notifications.error(t("Notify.DepthBatchError", { name: this.actor.name, error: e.message }));

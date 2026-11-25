@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { CATALOG, GENERATED_KEYS, clauseFor, cleanLevel, anchorPrompt, expressionPrompt, keyFooter, KEY_COLORS, DEFAULT_KEY } from "../scripts/expr/catalog.mjs";
-import { stems, itemId, rnd, setDir, fitRect, planJobs, missingKeys, estimateRun, overCap, calibrated, MEASURED_25, runSetId } from "../scripts/expr/gen-plan.mjs";
+import { stems, itemId, rnd, setDir, fitRect, planJobs, missingKeys, estimateRun, overCap, calibrated, MEASURED_25, runSetId, runCost, runCostOf, RUN_PARTS } from "../scripts/expr/gen-plan.mjs";
+import { genDepthCost } from "../scripts/expr/depth-plan.mjs";
 import { normalizeArt, putAnchor, putExpression, revertExpression, setExpressionDepth, expressionStatus, resolveExpression, EMOTIONS, SET, MAX_HISTORY } from "../scripts/expr/art.mjs";
 import { chromaCutout } from "../scripts/expr/chroma.mjs";
 import { encodePng } from "../../moinens-ai-gen/scripts/depth/post.mjs";
@@ -262,6 +263,39 @@ test("calibrated: table guesses for gpt-image-2.5 use the measured batch prices;
   // the default run (anchor high + 8 medium, batch) at the measured prices
   const run = estimateRun(planJobs({ keys: GENERATED_KEYS, anchor: true }), {}, ({ quality, count }) => calibrated(1, { model: "gpt-image-2.5-flare", quality, mode: "batch" }).cost * count);
   assert.ok(Math.abs(run.total - (0.0243 + 8 * 0.0106)) < 1e-9 && run.total < 0.11);
+});
+
+// ---------------------------------------------------------------- run total (UX N3)
+test("runCostOf: the total is everything the run pays for: pictures + depth maps + strip + pose, itemised", () => {
+  // the live walkthrough's run: anchor high + 8 expressions medium, depth through the API for all 9, strip, pose
+  const jobs = { ...planJobs({ keys: GENERATED_KEYS, anchor: true }), strip: true, pose: true };
+  const est = { anchor: 0.0243, perExpression: 0.0106, expressions: 0.0106 * 8, depth: genDepthCost({ n: 9, perMap: 0.0102 }),
+    strip: { cost: 0.011 }, pose: { cost: 0.046 } };
+  const r = runCostOf(jobs, est);
+  assert.deepEqual(r.parts.map((p) => p.part), [...RUN_PARTS]);
+  assert.deepEqual(r.parts.map((p) => p.n), [1, 8, 9, 1, 1]);
+  const sum = 0.0243 + 0.0848 + 0.0918 + 0.011 + 0.046;
+  assert.ok(Math.abs(r.total - sum) < 1e-9, `${r.total} vs ${sum}`);
+  assert.ok(r.total > est.anchor + est.expressions + 0.011 + 0.046 + 0.09, "the depth maps are in the total");
+  assert.deepEqual(r.unknown, []);
+  assert.equal(r.parts[2].per, 0.0102);
+});
+test("runCostOf: only what is in the run; strip / pose alone; no depth without the API engine", () => {
+  const strip = runCostOf({ anchor: false, items: [], strip: true, pose: false }, { anchor: 0, expressions: 0, strip: { cost: 0.011 }, pose: { cost: 0.05 } });
+  assert.deepEqual(strip.parts.map((p) => p.part), ["strip"]);
+  assert.equal(strip.total, 0.011);
+  const pics = runCostOf(planJobs({ keys: ["smile", "sad"] }), { anchor: 0, perExpression: 0.01, expressions: 0.02 });
+  assert.deepEqual(pics.parts.map((p) => p.part), ["expressions"]);
+  assert.equal(pics.total, 0.02);
+  assert.equal(runCostOf({}, {}).total, 0);
+});
+test("runCost: a part without a price is never counted as 0 silently (listed in unknown)", () => {
+  const noKey = genDepthCost({ n: 3, perMap: 0.01, hasKey: false });
+  const r = runCostOf(planJobs({ keys: ["smile", "sad"], anchor: true }), { anchor: 0.024, perExpression: 0.01, expressions: 0.02, depth: noKey });
+  assert.deepEqual(r.unknown, ["depth"]);
+  assert.ok(Math.abs(r.total - 0.044) < 1e-9);
+  assert.deepEqual(runCost({ strip: { n: 1, cost: undefined } }).unknown, ["strip"]);
+  assert.deepEqual(runCost({ expressions: { n: 0, cost: 5 } }).parts, [], "an empty part is not shown");
 });
 
 // ---------------------------------------------------------------- set folder
