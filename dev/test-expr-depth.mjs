@@ -229,6 +229,13 @@ test("ai-gen's per-map question is answered yes only within the approved estimat
   assert.equal(withinApproved(0.05, { usd: 0.05 }), true);
   assert.equal(withinApproved(0.05, { usd: 0.05 * APPROVE_SLACK }), true);
   assert.equal(withinApproved(0.05, { usd: 0.05 * APPROVE_SLACK + 0.006 }), false);
+  // p4fix2 R-18: the same rule as ai-gen's plan runs, rounding only (2%); the old 1.5x + $0.005 is gone
+  assert.equal(APPROVE_SLACK, 1.02);
+  assert.equal(withinApproved(0.05, { usd: 0.051 }), true, "2% over: rounding");
+  assert.equal(withinApproved(0.05, { usd: 0.0511 }), false, "past 2%: asked");
+  assert.equal(withinApproved(0.05, { usd: 0.074 }), false, "the old 1.5x slack is gone");
+  assert.equal(withinApproved(0.001, { usd: 0.0055 }), false, "the old +$0.005 is gone");
+  assert.equal(withinApproved(0, { usd: 0.001 }), false, "nothing approved: ask");
   assert.equal(withinApproved(0.05, { usd: null }), false);
   assert.equal(withinApproved(undefined, { usd: 0.01 }), false, "nothing approved = no");
   assert.equal(withinApproved(0.05, null), false);

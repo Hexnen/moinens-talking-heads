@@ -182,7 +182,8 @@ export function depthFor(path, { auto = true, gen = null } = {}) {
 // ------------------------------------------------------------------------------------------------ depth through the API
 // ai-gen's generative engine (paid), with the style-example rule of depth-plan.mjs. The GM confirms the cost first (the
 // workshop: with the run, or before the Depth button); ai-gen's own per-map question is then answered here, and only
-// within the approved per-map estimate (withinApproved). Local Depth Anything stays the other choice.
+// within the approved per-map estimate (withinApproved: rounding only, 2%). A dearer map is asked again with both prices
+// (approveDepthPrice, p4fix2 R-18, the same rule as ai-gen's plan runs). Local Depth Anything stays the other choice.
 const genLib = async () => {
   const [G, F, R, S, C] = await Promise.all([
     import(`${AIGEN_SCRIPTS}/depth/generative.mjs`), import(`${AIGEN_SCRIPTS}/generate-flow.mjs`), import(`${AIGEN_SCRIPTS}/depth/run.mjs`),
@@ -284,6 +285,22 @@ export async function estimateGenDepth(canvas, mode = "batch") {
   }
 }
 
+/**
+ * May a paid map of `usd` (the calibrated per-map figure) go out on the GM's earlier approval of `approved` USD a map?
+ * Yes within rounding (withinApproved); a dearer one is asked again with both prices, like ai-gen's plan runs (p4fix2
+ * R-18: was up to 1.5× + $0.005 without asking). No dialog here (no UI / not the GM) = no. Never throws.
+ */
+export async function approveDepthPrice(approved, usd, what = "") {
+  if (withinApproved(approved, { usd })) return true;
+  const D = foundry.applications?.api?.DialogV2;
+  if (!D?.confirm || !game.user?.isGM) return false;
+  const usdText = (n) => `$${(Number(n) || 0).toFixed(3)}`;
+  const text = game.i18n.format("MTH.Gen.DepthDearer.Text", { what: String(what ?? ""), price: `~${usdText(usd)}`, approved: usdText(approved) });
+  try {
+    return (await D.confirm({ window: { title: game.i18n.localize("MTH.Gen.DepthDearer.Title") }, content: `<p>${foundry.utils.escapeHTML(text)}</p>`, rejectClose: false, modal: true })) === true;
+  } catch (e) { console.warn(`${MODULE_ID} | depth price question`, e); return false; }
+}
+
 /** One paid map. gen = {actor, key, approved (USD per map the GM confirmed)}. Same result shape as depthFor. */
 async function genDepthRun(path, gen) {
   const { actor, key, approved } = gen;
@@ -299,7 +316,11 @@ async function genDepthRun(path, gen) {
       ui: {
         confirmDownload: async () => false,   // the generative engine downloads nothing (no mask); never agree here
         // the GM approved the calibrated figure: compare like with like (ai-gen asks with its table guess)
-        confirmPaid: async (est) => { if (withinApproved(approved, calibratedDepthEstimate(est))) return true; refused = true; return false; }
+        confirmPaid: async (est) => {
+          const c = calibratedDepthEstimate(est);
+          if (await approveDepthPrice(approved, c?.usd, `${actor?.name ?? ""} / ${key ?? ""}: ${est?.modelLabel ?? est?.model ?? ""}`)) return true;
+          refused = true; return false;
+        }
       }
     });
     if (!r?.depthPath) return { depth: "", error: "noPath" };
@@ -322,7 +343,8 @@ async function genDepthRun(path, gen) {
 
 /**
  * Submit the depth maps of `keys` (items with a keyed picture) of one actor as one batch. The GM approved `approved` USD
- * per map before; a batch whose per-map estimate is now above it is not sent ("notApproved").
+ * per map before; a batch whose per-map estimate is now dearer (past rounding) is asked again and, refused, is not sent
+ * ("notApproved").
  * @returns {Promise<{rec:object|null, keys:string[], skipped:{key:string, error:string}[]}>}  throws on a submit error
  */
 export async function submitDepthBatch(actor, keys, { approved } = {}) {
@@ -373,7 +395,7 @@ export async function submitDepthBatchCast(entries) {
     const cfg = G.genDepthConfig(depth, { width: canvas.w, height: canvas.h });
     const per = depthPerMap(G, F, cfg, "batch", canvas).display;
     const approved = entries.find((e) => e.actor === l.actor)?.approved;
-    if (!withinApproved(approved, { usd: per })) {
+    if (!(await approveDepthPrice(approved, per, `${l.actor.name}: ${l.items.length} × ${cfg.model} ${cfg.quality} (batch)`))) {
       depthNotice("notApproved");
       for (const i of l.items) out.skipped.push({ actorUuid: l.actor.uuid, key: i.payload.key, error: "notApproved" });
       l.items = [];

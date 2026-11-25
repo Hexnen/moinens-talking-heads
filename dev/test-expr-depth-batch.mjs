@@ -153,6 +153,33 @@ await test("not sent: per-map estimate above the approved one, no keyed picture;
   globalThis.__stub.typeConfig = {};
 });
 
+await test("p4fix2 R-18: a dearer map (past 2%) is asked with both prices; yes sends, no refuses; within 2% nobody is asked", async () => {
+  const a = makeActor();
+  const asked = [];
+  let answer = true;
+  globalThis.foundry.applications.api = { DialogV2: { confirm: async (o) => { asked.push(o); return answer; } } };
+  try {
+    // 1.5x the approval: the old slack let this through silently
+    let seen = stub({ per: 0.0234, source: "learned" });
+    let r = await G.submitDepthBatch(a, ["sad"], { approved: 0.0156 });
+    assert.equal(asked.length, 1, "asked once");
+    assert.match(asked[0].content, /0\.023/); assert.match(asked[0].content, /0\.016/);
+    assert.equal(seen.submits.length, 1); assert.deepEqual(r.keys, ["sad"]);
+    answer = false;
+    seen = stub({ per: 0.0234, source: "learned" });
+    r = await G.submitDepthBatch(a, ["sad"], { approved: 0.0156 });
+    assert.equal(asked.length, 2); assert.equal(seen.submits.length, 0); assert.deepEqual(r.skipped.map((s) => s.error), ["notApproved"]);
+    // rounding only: no question
+    seen = stub({ per: 0.0159, source: "learned" });
+    r = await G.submitDepthBatch(a, ["sad"], { approved: 0.0156 });
+    assert.equal(asked.length, 2, "not asked within 2%"); assert.equal(seen.submits.length, 1);
+    // the direct helper
+    assert.equal(await G.approveDepthPrice(0.05, 0.051), true);
+    answer = false; assert.equal(await G.approveDepthPrice(0.05, 0.06), false);
+    answer = true; assert.equal(await G.approveDepthPrice(0.05, 0.06), true);
+  } finally { delete globalThis.foundry.applications.api; }
+});
+
 const payloadOf = (a, key, extra = {}) => {
   const it = items(a)[key];
   return { kind: "depth", actorUuid: a.uuid, key, keyed: it.keyed, style: "worlds/invincible/portraits/rudy_depth.webp", styleSource: "portrait", model: "gpt-image-2.5-sunburst", quality: "low", ...extra };

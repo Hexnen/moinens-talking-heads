@@ -205,8 +205,10 @@ export const STYLE_DEFAULT = "worlds/invincible/portraits/szara-wampirzyca_depth
 /** Post-processing forced for a model-drawn map: normalise + gamma only. The full recipe (flying pixels, guided filter,
  *  smoothing) is built for a 518 px Depth Anything output and blurred the model's map (edge sharpness 37 -> 29 in the test). */
 export const GEN_POST = Object.freeze({ flyingPixels: false, guided: false, smoothPx: 0 });
-/** A paid map is started without a second question only when its own estimate stays within the approved one × this. */
-export const APPROVE_SLACK = 1.5;
+/** A paid map is started without a second question only when its own estimate stays within the approved one × this:
+ *  rounding only, the same rule as ai-gen's plan runs (ai-gen phase 4 R-18, p4fix2; was 1.5× + $0.005). A dearer one is
+ *  asked again with both prices (generate.mjs approveDepthPrice). */
+export const APPROVE_SLACK = 1.02;
 
 /** Hand-made map files next to a portrait (`<dir>/<base>_depth.webp|png`, the convention of the test portraits). */
 export function portraitDepthCandidates(src) {
@@ -268,5 +270,5 @@ export function genDepthCost({ n = 0, perMap, hasKey = true, cap = 0 } = {}) {
 /** ai-gen asks before every paid map: yes without a second dialog only within the approved per-map estimate. */
 export function withinApproved(approvedPerMap, est, slack = APPROVE_SLACK) {
   const a = typeof approvedPerMap === "number" ? approvedPerMap : NaN, u = typeof est?.usd === "number" ? est.usd : NaN;
-  return Number.isFinite(a) && a >= 0 && Number.isFinite(u) && u >= 0 && u <= a * slack + 0.005;
+  return Number.isFinite(a) && a >= 0 && Number.isFinite(u) && u >= 0 && u <= a * slack + 1e-6;
 }

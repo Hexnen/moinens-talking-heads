@@ -15,7 +15,7 @@ import { GENERATED_KEYS, KEY_COLORS, DEFAULT_LEVEL, cleanKeyId } from "./catalog
 import { planJobs, inFlightRows, overCap } from "./gen-plan.mjs";
 import { STRIP_DEFAULTS } from "./strip.mjs";
 import { POSE_DEFAULTS, poseRefPaths } from "./pose.mjs";
-import { DEPTH_CHOICES, cleanDepthEngine, cleanDepthMode } from "./depth-plan.mjs";
+import { DEPTH_CHOICES, cleanDepthEngine, cleanDepthMode, APPROVE_SLACK } from "./depth-plan.mjs";
 import { kindBatchFailures } from "./strip.mjs";
 import {
   APPLY_ID, aigen, sourceOf, imageSize, estimateFor, runNow, pendingBatches, progress, startPolling, estimateGenDepth,
@@ -29,7 +29,7 @@ const L = (k, data) => (data ? game.i18n.format(`MTH.Ready.${k}`, data) : game.i
 const DEFAULT_CANVAS = Object.freeze({ w: 1024, h: 1536 });
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
 /** A plan's run may cost at most this much over the price it was approved at (rounding only; R-18). */
-const PLAN_SLACK = 1.02;
+const PLAN_SLACK = APPROVE_SLACK;   // one rule with the workshop's own depth step (p4fix2)
 
 let deps = null;   // {prefs: () => workshop prefs, openWorkshop: (actor, {focus}) => void}
 
@@ -185,7 +185,7 @@ async function runActor(actor, specs, cast) {
           const g = await estimateGenDepth(canvas, cleanDepthMode(run.depthMode));
           if (!g.ok) throw new Error(L("Err.depthPrice", { error: g.error ?? "" }));
           // the plan approved exactly this price (re-priced at its turn): only rounding may differ (ai-gen phase 4 fix R-18;
-          // the workshop's own dialog keeps its APPROVE_SLACK)
+          // the workshop's later depth step asks with the same APPROVE_SLACK since p4fix2)
           if (planned > 0 && g.perMap > planned * PLAN_SLACK + 1e-9) throw new Error(L("Err.priceChanged"));
           run.depthGen = { approved: g.perMap, mode: g.mode === "batch" ? "batch" : "now" };
         }
