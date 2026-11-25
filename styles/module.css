@@ -247,3 +247,9 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-eyes-btns { display: flex; flex-wrap: wrap; gap: 4px; }
 .mth-workshop .mth-ws-eyes-btns button { flex: 0 0 auto; width: auto; padding: 0 10px; white-space: nowrap; }
 .mth-workshop .mth-ws-eyes-btns button.is-on { border-color: #ffe72a; box-shadow: 0 0 4px #ffe72a88 inset; }
+/* ai-gen phase 3 (I-14): "Obrazy w partii: n" is a link to ai-gen's Pracownia */
+.mth-workshop .mth-ws-pending .mth-ws-linkbtn { all: unset; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; border-radius: 3px; }
+.mth-workshop .mth-ws-pending .mth-ws-linkbtn:focus-visible { outline: 2px solid var(--color-warm-2, #ff6400); outline-offset: 2px; }
+/* ai-gen R-14: the pending line is one row (link, hint, a small "check now" at its end), not two */
+.mth-workshop .mth-ws-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.mth-workshop .mth-ws-pending > button[data-action="check"] { flex: 0 0 auto; width: auto; height: 24px; line-height: 22px; padding: 0 8px; margin-left: auto; }

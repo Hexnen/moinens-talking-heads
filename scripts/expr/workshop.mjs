@@ -68,6 +68,13 @@ function prefs() {
 }
 const savePrefs = (p) => game.settings.set(MODULE_ID, PREFS, p).catch(() => {});
 
+/** ai-gen's Pracownia opener (GM only, feature-detected: older ai-gen has none), or null. */
+function pracowniaOpener() {
+  const api = game.modules.get("moinens-ai-gen");
+  const open = api?.active ? api.api?.openPracownia : null;
+  return game.user?.isGM && typeof open === "function" ? open : null;
+}
+
 export class ExpressionWorkshop extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     classes: ["mth-workshop"],
@@ -81,6 +88,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       depthSelected: ExpressionWorkshop.#onDepthSelected,
       stage: ExpressionWorkshop.#onStage,
       check: ExpressionWorkshop.#onCheck,
+      pracownia: () => pracowniaOpener()?.({ view: "running" }),
       selectMissing: ExpressionWorkshop.#onSelectMissing,
       stripRegen: ExpressionWorkshop.#onStripRegen,
       stripRevert: ExpressionWorkshop.#onStripRevert,
@@ -354,7 +362,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
    */
   #walletHTML(ui, c) {
     if (!ui || !c.gen || typeof ui.wallet !== "function") return "";
-    try { return `<div class="mth-ws-wallet">${ui.moneyMeterHTML(ui.wallet(c.est ? orderOf(c.est) : 0), { compact: true })}</div>`; }
+    // ai-gen R-14: one row (title + sum, bar, what is left) so the action bar leaves the grid its room at 1366x768
+    try { return `<div class="mth-ws-wallet">${ui.moneyMeterHTML(ui.wallet(c.est ? orderOf(c.est) : 0), { compact: true, line: true })}</div>`; }
     catch (e) { console.warn(`${MODULE_ID} | money meter`, e); return ""; }
   }
 
@@ -398,7 +407,11 @@ export class ExpressionWorkshop extends ApplicationV2 {
       : !d ? "" : d.ok ? `<p class="hint mth-ws-depth">${esc(t("DepthReady", { model: `${dStep.label} ${dStep.dtype}` }))}</p>`
       : `<p class="notification warning mth-ws-depth">${esc(game.i18n.format(`MTH.Gen.DepthProblem.${d.code}`, { model: dStep?.label ?? "", size: dStep?.sizeMB ? `${dStep.sizeMB} MB` : "" }).replace(/^Talking Heads: /, ""))}</p>`;
     const thenFailed = c.thenFailed ? `<p class="notification warning mth-ws-then-failed">${esc(t("ThenFailedNote", { keys: keyNames(c.thenFailed.keys), error: c.thenFailed.error }))}</p>` : "";
-    const pend = c.pend.length ? `<p class="mth-ws-pending"><i class="fa-solid fa-hourglass-half"></i> ${esc(t("Pending", { n: c.pend.length }))}
+    // ai-gen phase 3 (I-14): "Obrazy w partii: n" leads to ai-gen's Pracownia (W toku) when that ai-gen has it
+    const prac = pracowniaOpener();
+    const pend = c.pend.length ? `<p class="mth-ws-pending"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> ${prac
+      ? `<button type="button" class="mth-ws-linkbtn" data-action="pracownia" data-tooltip="${esc(t("PendingLinkTip"))}">${esc(t("PendingLink", { n: c.pend.length }))}</button> ${esc(t("PendingHint"))}`
+      : esc(t("Pending", { n: c.pend.length }))}
       <button type="button" data-action="check">${esc(t("CheckNow"))}</button></p>` : "";
     const settings = !c.gen ? `<p class="notification warning">${esc(t(c.noAigen ? "NoAigen" : "NoApi"))}</p>` : `
       <fieldset class="mth-ws-settings"><legend>${esc(t("Settings"))}</legend>
