@@ -937,12 +937,17 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (genDepth && !est.depth?.ok) return ui.notifications.warn(est.depth?.code === "noKey" ? t("NoKey") : t("DepthNoEstimate", { error: genDepth.error ?? est.depth?.code ?? "" }));
     if (overCap(est.total, p.cap)) return ui.notifications.warn(t("OverCap", { cap: usd(p.cap) }));
     if (genDepth) p.depthGen = { approved: genDepth.perMap, mode: genDepth.mode === "batch" ? "batch" : "now" };
+    // adversary TH #4: a new anchor is the strip's and pose's reference in BOTH modes. Now: they run after it here;
+    // Batch: they ride on the anchor's batch item and go out when it arrives (like the expressions), each in its own mode
+    const chain = !!(jobs.anchor && pics && p.mode === "batch");
+    const refText = (r, sheet) => (jobs.anchor ? t("Strip.Ref.newAnchor") : t(`Strip.Ref.${r ?? "none"}`)) + (sheet ? ` + ${t("Pose.Sheet")}` : "");
+    const after = chain ? ` · ${t("Strip.AfterAnchor")}` : "";
     const lines = [
       jobs.anchor ? `<li>${esc(t("Anchor"))} (${esc(p.anchorQuality)}): ${usd(est.anchor)}</li>` : "",
       jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => t("Confirm.Item", { name: keyName(i.key), level: t(`Level.${i.level}`) })).join(", "))} · ${canvas.w}×${canvas.h}</small></li>` : "",
       est.depth ? `<li>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}<br><small>${esc(`${genDepth.modelLabel} ${genDepth.quality} · ${t(genDepth.mode === "batch" ? "DepthEngine.batch" : "DepthEngine.now")}`)} · ${esc(t("DepthStyleLine", { anchor: this.#styleText(genDepth.styleAnchor), expr: this.#styleText(genDepth.styleExpr) }))}</small></li>` : "",
-      est.strip ? `<li>${esc(t("Strip.Short"))} (${esc(`${est.strip.modelLabel} ${est.strip.quality}`)}, ${esc(t(est.strip.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.strip.cost)}<br><small>${esc(t("Strip.RefLine", { ref: t(`Strip.Ref.${stripRefFor(this.actor)?.source ?? "none"}`) }))}</small></li>` : "",
-      est.pose ? `<li>${esc(t("Pose.Short"))} (${esc(`${est.pose.modelLabel} ${est.pose.quality}`)}, ${esc(t(est.pose.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.pose.cost)}<br><small>${esc(t("Strip.RefLine", { ref: t(`Strip.Ref.${poseRefFor(this.actor, po.keyColor)?.source ?? "none"}`) + (poseRefFor(this.actor, po.keyColor)?.sheet ? ` + ${t("Pose.Sheet")}` : "") }))}</small></li>` : "",
+      est.strip ? `<li>${esc(t("Strip.Short"))} (${esc(`${est.strip.modelLabel} ${est.strip.quality}`)}, ${esc(t(est.strip.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.strip.cost)}<br><small>${esc(t("Strip.RefLine", { ref: refText(stripRefFor(this.actor)?.source) }) + after)}</small></li>` : "",
+      est.pose ? `<li>${esc(t("Pose.Short"))} (${esc(`${est.pose.modelLabel} ${est.pose.quality}`)}, ${esc(t(est.pose.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.pose.cost)}<br><small>${esc(t("Strip.RefLine", { ref: refText(poseRefFor(this.actor, po.keyColor)?.source, poseRefFor(this.actor, po.keyColor)?.sheet) }) + after)}</small></li>` : "",
     ].join("");
     // a strip / pose alone may go Now although the mode is Batch (its model has no Batch API, e.g. 2.6 Sunburst)
     const extras = [est.strip, est.pose].filter(Boolean);
@@ -962,6 +967,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.busy = true; this.render();
     try {
       if (pics && p.mode === "batch") {
+        if (chain) p.thenParts = { strip: jobs.strip ? { opts: so, mode: est.strip.mode } : null, pose: jobs.pose ? { opts: po, mode: est.pose.mode } : null };
         await runBatch(this.actor, jobs, p);
         ui.notifications.info(t("Notify.Submitted", { name: this.actor.name }));
         startPolling();
@@ -971,8 +977,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
         if (r.failed.length) ui.notifications.warn(`${msg} ${t("Notify.Failed", { list: r.failed.map((f) => `${keyName(f.key)}: ${f.error}${f.kept ? ` ${t("Notify.KeptPart")}` : ""}`).join("; ") })}`);
         else ui.notifications.info(msg);
       }
-      if (jobs.strip) await this.#runStrip(so, est.strip.mode);
-      if (jobs.pose) await this.#runPose(po, est.pose.mode);
+      if (jobs.strip && !chain) await this.#runStrip(so, est.strip.mode);
+      if (jobs.pose && !chain) await this.#runPose(po, est.pose.mode);
       this.selected = new Set();
     } catch (e) {
       console.error(`${MODULE_ID} | generation`, e);

@@ -270,6 +270,8 @@
   "MTH.Gen.Strip.Ref.anchor": "anchor",
   "MTH.Gen.Strip.Ref.portrait": "portrait",
   "MTH.Gen.Strip.Ref.none": "none (no portrait)",
+  "MTH.Gen.Strip.Ref.newAnchor": "the new anchor (made first in this run)",
+  "MTH.Gen.Strip.AfterAnchor": "after the anchor arrives",
   "MTH.Gen.Strip.Regen": "Generate the VS strip again (paid, asks first; the old one stays in its history)",
   "MTH.Gen.Strip.Crop": "Band",
   "MTH.Gen.Strip.CropHint": "Cut the band again at this height from the raw picture (free, no new call)",

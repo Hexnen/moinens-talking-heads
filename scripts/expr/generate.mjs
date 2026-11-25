@@ -326,42 +326,80 @@ async function genDepthRun(path, gen) {
  * @returns {Promise<{rec:object|null, keys:string[], skipped:{key:string, error:string}[]}>}  throws on a submit error
  */
 export async function submitDepthBatch(actor, keys, { approved } = {}) {
-  const out = { rec: null, keys: [], skipped: [] };
+  const r = await submitDepthBatchCast([{ actor, keys, approved }]);
+  return { rec: r.rec, keys: r.keys, skipped: r.skipped.map(({ key, error }) => ({ key, error })) };
+}
+
+/**
+ * The depth maps of SEVERAL actors as one batch (phase 4.2, adversary TH #1: a partia of anchors / expressions of many
+ * actors orders ONE depth partia when it finishes, not one per actor). `entries` = [{actor, keys, approved}]; each
+ * actor's per-map price is checked against its own approval. ai-gen sizes every line from its own source picture.
+ * @returns {Promise<{rec:object|null, keys:string[], skipped:{actorUuid, key, error}[], byActor:Map<string,string[]>}>}
+ *   throws on a submit error
+ */
+export async function submitDepthBatchCast(entries) {
+  const out = { rec: null, keys: [], skipped: [], byActor: new Map() };
   const api = aigen();
   const B = api ? await genBatchLib() : null;
-  if (!api || !B?.submitGenerativeDepthBatch) { depthNotice("noDepthApi"); out.skipped = keys.map((key) => ({ key, error: "noDepthApi" })); return out; }
-  const set = normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET];
-  const items = [];
-  for (const key of keys) {
-    const it = set.items[key];
-    if (!it?.keyed) { out.skipped.push({ key, error: "noKeyed" }); continue; }
-    const style = await styleRefFor(actor, key);
-    if (!style) { depthNotice("noStyleRef"); out.skipped.push({ key, error: "noStyleRef" }); continue; }
-    const r = rnd();
-    items.push({
-      id: itemId(`dpt-${key}`, r), path: it.keyed, style: style.path, name: `${key} depth`, saveTo: genDepthRawName(it.keyed, r),
-      payload: { kind: "depth", actorUuid: actor.uuid, key, keyed: it.keyed, style: style.path, styleSource: style.source }
-    });
-  }
-  if (!items.length) return out;
-  const { G, F } = await genLib();
-  const depth = await genDepthForMode("", "batch");
-  const canvas = set.canvas ?? { w: 1024, h: 1536 };
-  const cfg = G.genDepthConfig(depth, { width: canvas.w, height: canvas.h });
-  const per = depthPerMap(G, F, cfg, "batch", canvas).display;
-  if (!withinApproved(approved, { usd: per })) {
-    depthNotice("notApproved");
-    out.skipped.push(...items.map((i) => ({ key: i.payload.key, error: "notApproved" })));
+  if (!api || !B?.submitGenerativeDepthBatch) {
+    depthNotice("noDepthApi");
+    for (const e of entries) for (const key of e.keys) out.skipped.push({ actorUuid: e.actor.uuid, key, error: "noDepthApi" });
     return out;
   }
-  for (const i of items) Object.assign(i.payload, { model: cfg.model, quality: cfg.quality });
-  out.rec = await B.submitGenerativeDepthBatch({ depth, apply: APPLY_ID, items, typeKey: TYPE_KEY, caller: MODULE_ID });
-  out.keys = items.map((i) => i.payload.key);
-  console.info(`${MODULE_ID} | depth batch ${out.rec?.id}: ${out.keys.join(", ")} (${cfg.model} ${cfg.quality}, ~$${per.toFixed(4)} a map)`);
+  const lines = [];   // {actor, items, skipped}
+  for (const { actor, keys } of entries) {
+    const set = normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET];
+    const items = [], skipped = [];
+    for (const key of keys) {
+      const it = set.items[key];
+      if (!it?.keyed) { skipped.push({ key, error: "noKeyed" }); continue; }
+      const style = await styleRefFor(actor, key);
+      if (!style) { depthNotice("noStyleRef"); skipped.push({ key, error: "noStyleRef" }); continue; }
+      const r = rnd();
+      items.push({
+        id: itemId(`dpt-${key}`, r), path: it.keyed, style: style.path, name: `${key} depth`, saveTo: genDepthRawName(it.keyed, r),
+        payload: { kind: "depth", actorUuid: actor.uuid, key, keyed: it.keyed, style: style.path, styleSource: style.source }
+      });
+    }
+    lines.push({ actor, set, items, skipped });
+  }
+  const send = [];
+  let G = null, F = null, depth = null;
+  for (const l of lines) {
+    for (const sk of l.skipped) out.skipped.push({ actorUuid: l.actor.uuid, ...sk });
+    if (!l.items.length) continue;
+    if (!G) { ({ G, F } = await genLib()); depth = await genDepthForMode("", "batch"); }
+    const canvas = l.set.canvas ?? { w: 1024, h: 1536 };
+    const cfg = G.genDepthConfig(depth, { width: canvas.w, height: canvas.h });
+    const per = depthPerMap(G, F, cfg, "batch", canvas).display;
+    const approved = entries.find((e) => e.actor === l.actor)?.approved;
+    if (!withinApproved(approved, { usd: per })) {
+      depthNotice("notApproved");
+      for (const i of l.items) out.skipped.push({ actorUuid: l.actor.uuid, key: i.payload.key, error: "notApproved" });
+      l.items = [];
+      l.refused = true;
+      continue;
+    }
+    for (const i of l.items) Object.assign(i.payload, { model: cfg.model, quality: cfg.quality });
+    l.per = per; l.cfg = cfg;
+    send.push(...l.items);
+  }
+  if (!send.length) return out;
+  out.rec = await B.submitGenerativeDepthBatch({ depth, apply: APPLY_ID, items: send, typeKey: TYPE_KEY, caller: MODULE_ID });
+  for (const l of lines) {
+    if (!l.items.length) continue;
+    const ks = l.items.map((i) => i.payload.key);
+    out.keys.push(...ks);
+    out.byActor.set(l.actor.uuid, ks);
+    console.info(`${MODULE_ID} | depth batch ${out.rec?.id}: ${l.actor.name}: ${ks.join(", ")} (${l.cfg.model} ${l.cfg.quality}, ~$${l.per.toFixed(4)} a map)`);
+  }
   startPolling();
   // ordered (or told why not): the approved map is no longer owed (wave-2 L2). A failed clear is harmless: a key in a
   // pending depth batch is never ordered again (flushDepth)
-  await clearDepthPending(actor, [...out.keys, ...out.skipped.map((s) => s.key)]);
+  for (const l of lines) {
+    if (l.refused || (!l.items.length && !out.rec)) continue;
+    await clearDepthPending(l.actor, [...l.items.map((i) => i.payload.key), ...l.skipped.map((sk) => sk.key)]);
+  }
   return out;
 }
 
@@ -489,16 +527,48 @@ export function requeuePendingDepth() {
   if (n) console.info(`${MODULE_ID} | ${n} approved depth map(s) not ordered yet: ordered in ${DEPTH_FLUSH_MS / 1000} s`);
   return n;
 }
-/** Order the collected depth maps of a finished batch now (all of them with no id). Exported for tests. */
+/**
+ * Order the collected depth maps of a finished batch now (all of them with no id). Exported for tests. The maps of
+ * several actors of ONE batch go out as one depth partia (submitDepthBatchCast).
+ */
 export async function flushDepthQueue(batchId = null) {
-  const ids = [...depthQueue.values()].filter((q) => batchId === null || q.batchId === batchId).map((q) => `${q.batchId || "-"}|${q.actorUuid}`);
-  return Promise.all(ids.map(flushDepth));
+  const qs = [...depthQueue.values()].filter((q) => batchId === null || q.batchId === batchId);
+  const ids = qs.map((q) => `${q.batchId || "-"}|${q.actorUuid}`);
+  if (!batchId || qs.length < 2) return Promise.all(ids.map(flushDepth));
+  for (const [i, q] of qs.entries()) { depthQueue.delete(ids[i]); clearTimeout(q.timer); }
+  return serialFlush(async () => {
+    const entries = [];
+    for (const q of qs) {
+      const actor = await fromUuid(q.actorUuid).catch(() => null);
+      if (!actor || !q.keys.size) continue;
+      const owed = new Set(depthPendingOf(actor.getFlag(MODULE_ID, "art")).map(([k]) => k));
+      const inBatch = pendingKeys(pendingBatches(actor.uuid)).depth;
+      const keys = [...q.keys].filter((k) => owed.has(k) && !inBatch.has(k));
+      if (keys.length) entries.push({ actor, keys, approved: q.depthGen?.approved });
+    }
+    if (!entries.length) return null;
+    if (entries.length === 1) return orderDepthBatch(entries[0].actor, entries[0].keys, { approved: entries[0].approved });
+    try {
+      const r = await submitDepthBatchCast(entries);
+      for (const e of entries) {
+        const n = r.byActor.get(e.actor.uuid)?.length ?? 0;
+        if (n) ui.notifications?.info(game.i18n.format("MTH.Gen.Notify.DepthSubmitted", { name: e.actor.name, n }));
+      }
+      return r;
+    } catch (e) {
+      console.error(`${MODULE_ID} | depth batch for ${entries.map((x) => x.actor.name).join(", ")}`, e);
+      ui.notifications?.error(game.i18n.format("MTH.Gen.Notify.DepthBatchError", { name: entries.map((x) => x.actor.name).join(", "), error: e?.message ?? String(e) }), { permanent: true });
+      for (const x of entries) await bumpDepthPending(x.actor, x.keys);
+      return { rec: null, keys: [], skipped: entries.flatMap((x) => x.keys.map((key) => ({ actorUuid: x.actor.uuid, key, error: "failed" }))), byActor: new Map() };
+    }
+  });
 }
 
 // ------------------------------------------------------------------------------------------------ batch outcomes in the UI
 
 /** The GM-facing name of an expression key (catalogue label, else the key). */
-const keyLabel = (key) => (game.i18n.has?.(`MTH.Expr.${key}`) ? game.i18n.localize(`MTH.Expr.${key}`) : String(key ?? ""));
+const keyLabel = (key) => (key === STRIP_KEY ? game.i18n.localize("MTH.Gen.Strip.Pick") : key === POSE_KEY ? game.i18n.localize("MTH.Gen.Pose.Pick")
+  : game.i18n.has?.(`MTH.Expr.${key}`) ? game.i18n.localize(`MTH.Expr.${key}`) : String(key ?? ""));
 const KIND_LABEL = { anchor: "MTH.Gen.BatchKind.anchor", expr: "MTH.Gen.BatchKind.expr", depth: "MTH.Gen.BatchKind.depth", strip: "MTH.Gen.Strip.Pick", pose: "MTH.Gen.Pose.Pick" };
 const kindLabels = {
   kind: (k) => (KIND_LABEL[k] ? game.i18n.localize(KIND_LABEL[k]) : k),
@@ -887,10 +957,19 @@ export async function runNow(actor, jobs, opts, { signal } = {}) {
 
 /** Submit the expressions of `jobs.items` as one batch (edit source = the current anchor). */
 async function submitExpressions(actor, items, opts) {
+  const rec = await submitCastBatch(opts, exprBatchItems(actor, items, opts));
+  return rec;
+}
+
+/**
+ * The batch items of an actor's expressions (edit source = the current anchor), not sent. ai-gen's Gotowość plan puts
+ * the expressions of several actors into ONE partia (phase 4.2, adversary TH #1): every item carries its own actor.
+ */
+export function exprBatchItems(actor, items, opts) {
   const art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
   const set = art.sets[SET];
   if (!set.anchor) throw new Error("noAnchor");
-  const list = items.map((it) => {
+  return items.map((it) => {
     const r = rnd();
     const clause = it.clause || clauseFor(it.key, it.level);
     return {
@@ -903,37 +982,82 @@ async function submitExpressions(actor, items, opts) {
         ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {}) }
     };
   });
-  const rec = await aigen().submitImageBatch({ typeKey: TYPE_KEY, apply: APPLY_ID, items: list, provider: opts.provider, model: opts.model, quality: opts.quality, caller: MODULE_ID });
+}
+
+/**
+ * One partia of our items (the items of one or several actors; one provider + model + quality per partia).
+ * `group` = {provider, model, quality}. -> the ai-gen batch record.
+ */
+export async function submitCastBatch(group, items) {
+  const rec = await aigen().submitImageBatch({ typeKey: TYPE_KEY, apply: APPLY_ID, items, provider: group.provider, model: group.model, quality: group.quality, caller: MODULE_ID });
   startPolling();
   return rec;
 }
 
-/** Batch mode: one batch for the anchor (its handler then submits the expressions), or the expressions directly. */
+/**
+ * Batch mode: one batch for the anchor (its handler then submits the expressions, and the strip / pose of
+ * `opts.thenParts` from the NEW anchor: adversary TH #4), or the expressions directly.
+ */
 export async function runBatch(actor, jobs, opts) {
-  const art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
   if (!jobs.anchor) return submitExpressions(actor, jobs.items, opts);
+  const item = await anchorBatchItem(actor, jobs, opts);
+  return submitCastBatch({ provider: opts.provider, model: opts.model, quality: opts.anchorQuality }, [item]);
+}
+
+/**
+ * The batch item of an actor's anchor, not sent (the Gotowość plan puts several actors' anchors into ONE partia).
+ * `opts.thenParts` = {strip?: {opts, mode}, pose?: {opts, mode}}: made from this anchor once it has arrived.
+ */
+export async function anchorBatchItem(actor, jobs, opts) {
+  const art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
   const src = sourceOf(actor);
   if (!src) throw new Error("noPortrait");
   const canvas = await imageSize(src);
   const setId = runSetId(art.sets[SET]);
   const r = rnd();
   const st = stems("anchor", r);
-  const then = jobs.items.length ? {
+  const parts = thenPartsOf(opts.thenParts);
+  const then = jobs.items.length || parts ? {
     items: jobs.items.map((it) => ({ key: it.key, level: it.level, ...(it.clause !== clauseFor(it.key, it.level) ? { clause: it.clause } : {}) })),
     quality: opts.quality, model: opts.model, provider: opts.provider,
-    ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {})
+    ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {}),
+    ...(parts ?? {})
   } : null;
-  const rec = await aigen().submitImageBatch({
-    typeKey: TYPE_KEY, apply: APPLY_ID, provider: opts.provider, model: opts.model, quality: opts.anchorQuality, caller: MODULE_ID,
-    items: [{
-      id: itemId("anchor", r), description: jobs.anchorPrompt, name: st.raw, editImage: src, width: canvas.w, height: canvas.h,
-      saveTo: { dir: setDir(setId), name: st.raw },
-      payload: { kind: "anchor", actorUuid: actor.uuid, r, setId, canvas, keyColor: cleanKeyId(opts.keyColor), src, quality: opts.anchorQuality, model: opts.model, then,
-        ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {}) }
-    }]
-  });
-  startPolling();
-  return rec;
+  return {
+    id: itemId("anchor", r), description: jobs.anchorPrompt, name: st.raw, editImage: src, width: canvas.w, height: canvas.h,
+    saveTo: { dir: setDir(setId), name: st.raw },
+    payload: { kind: "anchor", actorUuid: actor.uuid, r, setId, canvas, keyColor: cleanKeyId(opts.keyColor), src, quality: opts.anchorQuality, model: opts.model, then,
+      ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {}) }
+  };
+}
+
+/** {strip?, pose?} of a run -> the JSON-safe `then` part ({opts: {provider, model, quality, keyColor?}, mode}) or null. */
+function thenPartsOf(tp) {
+  const out = {};
+  for (const k of [STRIP_KEY, POSE_KEY]) {
+    const x = tp?.[k];
+    if (!x?.opts) continue;
+    const o = x.opts;
+    out[k] = { mode: x.mode === "batch" ? "batch" : "now", opts: { provider: o.provider, model: o.model, quality: o.quality, mode: o.mode, ...(o.keyColor ? { keyColor: o.keyColor } : {}) } };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** The strip / pose a batch anchor was to make once it arrived (adversary TH #4): from the NEW anchor, in its own mode. */
+async function runThenPart(actor, kind, part) {
+  const strip = kind === STRIP_KEY;
+  try {
+    if (part.mode === "batch") {
+      await (strip ? submitStrip(actor, part.opts) : submitPose(actor, part.opts));
+      ui.notifications?.info(game.i18n.format(strip ? "MTH.Gen.Strip.Submitted" : "MTH.Gen.Pose.Submitted", { name: actor.name }));
+    } else {
+      const r = await (strip ? runStripNow(actor, part.opts) : runPoseNow(actor, part.opts));
+      if (r?.ok) ui.notifications?.info(game.i18n.format(strip ? "MTH.Gen.Strip.Done" : "MTH.Gen.Pose.Done", { name: actor.name, cost: `$${(Number(r.cost) || 0).toFixed(3)}` }));
+    }
+  } catch (e) {
+    console.error(`${MODULE_ID} | ${actor.name}: the ${kind} after the anchor was not made`, e);
+    ui.notifications?.error(game.i18n.format(strip ? "MTH.Gen.Strip.Failed" : "MTH.Gen.Pose.Failed", { name: actor.name, error: e?.message ?? String(e) }), { permanent: true });
+  }
 }
 
 /**
@@ -959,7 +1083,7 @@ async function thenNotSent(actor, raw, keys, error, { replaced = false } = {}) {
   console.error(`${MODULE_ID} | ${actor.name}: the expressions after the anchor ${raw} were not sent (${keys.join(", ")})`, error);
   const msg = String(error?.message ?? error ?? "");
   ui.notifications?.error(game.i18n.format(replaced ? "MTH.Gen.Notify.ThenAnchorReplaced" : "MTH.Gen.Notify.ThenNotSent",
-    { name: actor.name, error: msg, keys: keys.join(", ") }), { permanent: true });
+    { name: actor.name, error: msg, keys: keys.map(keyLabel).join(", ") }), { permanent: true });
   if (replaced) return;
   try { await writeArt(actor, (a) => setAnchorThenFailed(a, raw, { keys, error: msg.slice(0, 300), at: Date.now() })); }
   catch (e) { console.warn(`${MODULE_ID} | anchor note`, e); }
@@ -974,10 +1098,15 @@ async function onBatchResult({ path, payload, cost, batch }) {
     await processBatchPicture({ actor, kind: "anchor", r: p.r, rawPath: path, canvas: p.canvas, setId: p.setId, keyColor: p.keyColor, model: p.model, quality: p.quality, cost, src: p.src, depthGen: p.depthGen ?? null }, batch?.id);
     // the expressions go out once per anchor (a replayed handler finds the marker: wave-1 L4)
     const thenKeys = (p.then?.items ?? []).map((it) => it?.key).filter(Boolean);
-    if (thenKeys.length && normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET].anchor?.raw !== path) {
+    const thenParts = [STRIP_KEY, POSE_KEY].filter((k) => p.then?.[k]?.opts);
+    const hasThen = thenKeys.length || thenParts.length;
+    if (hasThen && normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET].anchor?.raw !== path) {
       // another anchor was written in between (a parallel run): this one's expressions are not sent, and that is told (wave-2 L1)
-      await thenNotSent(actor, path, thenKeys, "", { replaced: true });
-    } else if (thenKeys.length && await writeArt(actor, (a) => markAnchorThen(a, path, Date.now()))) {
+      await thenNotSent(actor, path, [...thenKeys, ...thenParts], "", { replaced: true });
+    } else if (hasThen && await writeArt(actor, (a) => markAnchorThen(a, path, Date.now()))) {
+      // strip / pose from the NEW anchor (adversary TH #4), each in its own mode, after the anchor's own processing
+      for (const k of thenParts) setTimeout(() => runThenPart(actor, k, p.then[k]), 0);
+      if (!thenKeys.length) return;
       // the GM confirmed the whole set: the expressions go out as soon as their edit source (the anchor) exists
       const items = p.then.items.map((it) => {
         const level = cleanLevel(it.level);
@@ -1017,7 +1146,7 @@ export function pendingBatches(actorUuid = null) {
       const p = i.meta.payload ?? {};
       if (actorUuid && p.actorUuid !== actorUuid) continue;
       if (done.has(i.id)) continue;
-      out.push({ batchId: rec.id, status: rec.status, createdAt: rec.createdAt, kind: p.kind, key: p.kind === "anchor" ? "neutral" : [STRIP_KEY, POSE_KEY].includes(p.kind) ? p.kind : p.key, then: (p.then?.items ?? []).map((t) => t.key) });
+      out.push({ batchId: rec.id, status: rec.status, createdAt: rec.createdAt, kind: p.kind, key: p.kind === "anchor" ? "neutral" : [STRIP_KEY, POSE_KEY].includes(p.kind) ? p.kind : p.key, then: [...(p.then?.items ?? []).map((t) => t.key), ...[STRIP_KEY, POSE_KEY].filter((k) => p.then?.[k]?.opts)] });
     }
   }
   return out;
@@ -1181,20 +1310,20 @@ export async function runStripNow(actor, opts, { signal } = {}) {
 
 /** Batch: the strip as its own one-item batch (its model may differ from the expressions'). */
 export async function submitStrip(actor, opts) {
+  return submitCastBatch(opts, [await stripBatchItem(actor, opts)]);
+}
+
+/** The batch item of an actor's strip (reference resolved NOW: the anchor when it exists), not sent. */
+export async function stripBatchItem(actor, opts) {
   const ref = stripRefFor(actor);
   if (!ref) throw new Error("noPortrait");
   const r = rnd();
   const st = stripStems(stripBase(actor), r);
-  const rec = await aigen().submitImageBatch({
-    typeKey: TYPE_KEY, apply: APPLY_ID, provider: opts.provider, model: opts.model, quality: opts.quality, caller: MODULE_ID,
-    items: [{
-      id: itemId(STRIP_KEY, r), description: stripPrompt(), name: st.raw, editImage: await stripRefBlob(ref.path), width: STRIP_GEN.w, height: STRIP_GEN.h,
-      saveTo: { dir: STRIP_DIR, name: st.raw },
-      payload: { kind: STRIP_KEY, actorUuid: actor.uuid, r, crop: DEFAULT_CROP, model: opts.model, quality: opts.quality, ref: ref.source }
-    }]
-  });
-  startPolling();
-  return rec;
+  return {
+    id: itemId(STRIP_KEY, r), description: stripPrompt(), name: st.raw, editImage: await stripRefBlob(ref.path), width: STRIP_GEN.w, height: STRIP_GEN.h,
+    saveTo: { dir: STRIP_DIR, name: st.raw },
+    payload: { kind: STRIP_KEY, actorUuid: actor.uuid, r, crop: DEFAULT_CROP, model: opts.model, quality: opts.quality, ref: ref.source }
+  };
 }
 
 // ------------------------------------------------------------------------------------------------ character intro pose
@@ -1317,20 +1446,20 @@ export async function runPoseNow(actor, opts, { signal } = {}) {
 
 /** Batch: the pose as its own one-item batch (its model may differ from the expressions'); applied when it arrives. */
 export async function submitPose(actor, opts) {
+  return submitCastBatch(opts, [await poseBatchItem(actor, opts)]);
+}
+
+/** The batch item of an actor's pose (references resolved NOW: the anchor when it exists), not sent. */
+export async function poseBatchItem(actor, opts) {
   const ref = poseRefFor(actor, opts.keyColor);
   if (!ref) throw new Error("noPortrait");
   const r = rnd();
   const st = poseStems(stripBase(actor), r);
-  const rec = await aigen().submitImageBatch({
-    typeKey: TYPE_KEY, apply: APPLY_ID, provider: opts.provider, model: opts.model, quality: opts.quality, caller: MODULE_ID,
-    items: [{
-      id: itemId(POSE_KEY, r), description: posePrompt(ref.keyColor, { sheet: !!ref.sheet }), name: st.raw, editImage: await stripRefBlob(ref.path, POSE_REF_MAX_EDGE),
-      refs: poseRefPaths(ref).slice(1), width: POSE_GEN.w, height: POSE_GEN.h, saveTo: { dir: POSE_DIR, name: st.raw },
-      payload: { kind: POSE_KEY, actorUuid: actor.uuid, r, keyColor: ref.keyColor, model: opts.model, quality: opts.quality, ref: ref.source, sheet: !!ref.sheet }
-    }]
-  });
-  startPolling();
-  return rec;
+  return {
+    id: itemId(POSE_KEY, r), description: posePrompt(ref.keyColor, { sheet: !!ref.sheet }), name: st.raw, editImage: await stripRefBlob(ref.path, POSE_REF_MAX_EDGE),
+    refs: poseRefPaths(ref).slice(1), width: POSE_GEN.w, height: POSE_GEN.h, saveTo: { dir: POSE_DIR, name: st.raw },
+    payload: { kind: POSE_KEY, actorUuid: actor.uuid, r, keyColor: ref.keyColor, model: opts.model, quality: opts.quality, ref: ref.source, sheet: !!ref.sheet }
+  };
 }
 
 // ------------------------------------------------------------------------------------------------ registration

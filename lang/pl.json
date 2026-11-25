@@ -270,6 +270,8 @@
   "MTH.Gen.Strip.Ref.anchor": "wzorzec",
   "MTH.Gen.Strip.Ref.portrait": "portret",
   "MTH.Gen.Strip.Ref.none": "brak (bez portretu)",
+  "MTH.Gen.Strip.Ref.newAnchor": "nowy wzorzec (powstanie najpierw w tym przebiegu)",
+  "MTH.Gen.Strip.AfterAnchor": "po nadejściu wzorca",
   "MTH.Gen.Strip.Regen": "Wygeneruj pasek VS ponownie (płatne, najpierw pyta; stary zostaje w historii)",
   "MTH.Gen.Strip.Crop": "Pas",
   "MTH.Gen.Strip.CropHint": "Wytnij pas ponownie na tej wysokości z surowego obrazu (za darmo, bez nowego wywołania)",

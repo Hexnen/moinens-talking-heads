@@ -4,6 +4,11 @@
 // Statuses come from readiness-status.mjs (the workshop's own status functions); plans are priced with the workshop's
 // own estimates; runs go through the workshop's own flows (runBatch / runNow / submitStrip / runStripNow / submitPose /
 // runPoseNow). The board confirmed the total before; the workshop's per-run limit (cap) still applies per character.
+// Phase 4.2 (I-5, adversary TH #1): ai-gen's plan engine calls run() per column with every actor whose turn it is; the
+// Batch parts go out as ONE partia per column and model (all anchors together, all expressions together ...), built
+// with the workshop's own item builders (anchorBatchItem, exprBatchItems, stripBatchItem, poseBatchItem). The plan
+// chains the stages itself (expressions, strip and pose wait for the anchor's cell to be ready), so a strip or pose is
+// always made from the new anchor (adversary TH #4). Teraz parts run one actor after another, as before.
 import { MODULE_ID } from "../constants.mjs";
 import { normalizeArt, SET } from "./art.mjs";
 import { GENERATED_KEYS, KEY_COLORS, DEFAULT_LEVEL, cleanKeyId } from "./catalog.mjs";
@@ -12,8 +17,9 @@ import { STRIP_DEFAULTS } from "./strip.mjs";
 import { POSE_DEFAULTS, poseRefPaths } from "./pose.mjs";
 import { DEPTH_CHOICES, cleanDepthEngine, cleanDepthMode, APPROVE_SLACK } from "./depth-plan.mjs";
 import {
-  aigen, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, startPolling, estimateGenDepth,
-  estimateStrip, runStripNow, submitStrip, estimatePose, runPoseNow, submitPose, poseRefFor
+  aigen, sourceOf, imageSize, estimateFor, runNow, pendingBatches, progress, startPolling, estimateGenDepth,
+  estimateStrip, runStripNow, estimatePose, runPoseNow, poseRefFor,
+  anchorBatchItem, exprBatchItems, stripBatchItem, poseBatchItem, submitCastBatch
 } from "./generate.mjs";
 import { anchorCell, exprCell, stripCell, poseCell, eyesCell, introCell, exprToMake } from "./readiness-status.mjs";
 import { TH_ID, CUSTOM_ID, prefsFromRecipe, fitPrefsWith, levelsOf, recipeKeys, wantsPart } from "./recipe.mjs";
@@ -116,10 +122,16 @@ async function planPart(actor, recipe, column) {
 
 // ------------------------------------------------------------------------------------------------ runs
 
-/** One actor's specs through the workshop's flows. -> {ok: ids, failed: [{id, error}]} */
-async function runActor(actor, specs) {
+/** An error as a failed entry; ai-gen's limit / slot refusals keep their code (the plan waits for the GM / a slot). */
+const failEntry = (id, e) => ({ id, error: String(e?.message ?? e), ...(e?.aiimgLimit ? { code: "limit" } : e?.code === "slots" ? { code: "slots" } : {}) });
+
+/**
+ * One actor's specs through the workshop's flows. Batch parts are not sent here: they are added to `cast` (one partia per
+ * column + model + quality across the actors of this call). -> {ok: ids, failed: [{id, error, code?}]}
+ */
+async function runActor(actor, specs, cast) {
   const out = { ok: [], failed: [] };
-  const fail = (list, error) => { for (const s of list) out.failed.push({ id: s.id, error: String(error) }); };
+  const fail = (list, error) => { for (const s of list) out.failed.push(failEntry(s.id, error)); };
   const by = Object.fromEntries(specs.map((s) => [s.column, s]));
   const p = fitPrefsWith({ ...(specs[0]?.params?.prefs ?? prefsFor(null)) }, aigen()?.providers, { stripDefaults: STRIP_DEFAULTS, poseDefaults: POSE_DEFAULTS });
   const total = specs.reduce((a, s) => a + (Number(s.est?.cost) || 0), 0);
@@ -144,14 +156,17 @@ async function runActor(actor, specs) {
           if (planned > 0 && g.perMap > planned * APPROVE_SLACK) throw new Error(L("Err.priceChanged"));
           run.depthGen = { approved: g.perMap, mode: g.mode === "batch" ? "batch" : "now" };
         }
-        if (run.mode === "batch") { await runBatch(actor, jobs, run); startPolling(); out.ok.push(...pics.map((s) => s.id)); }
-        else {
+        if (run.mode === "batch") {
+          // all actors' anchors in one partia, all their expressions in another (one per model + quality)
+          if (anchor) cast.add("anchor", { provider: run.provider, model: run.model, quality: run.anchorQuality }, [await anchorBatchItem(actor, jobs, run)], pics.map((s) => s.id));
+          else cast.add("expr", { provider: run.provider, model: run.model, quality: run.quality }, exprBatchItems(actor, jobs.items, run), pics.map((s) => s.id));
+        } else {
           const r = await runNow(actor, jobs, run);
           if (r.done.length || !r.failed.length) out.ok.push(...pics.map((s) => s.id));
           else fail(pics, r.failed.map((f) => `${f.key}: ${f.error}`).join("; "));
         }
       }
-    } catch (e) { console.error(`${MODULE_ID} | readiness run`, e); fail(pics, e?.message ?? e); }
+    } catch (e) { console.error(`${MODULE_ID} | readiness run`, e); fail(pics, e); }
   }
   for (const column of ["strip", "pose"]) {
     const s = by[column];
@@ -160,30 +175,63 @@ async function runActor(actor, specs) {
       const opts = column === "strip" ? stripOpts(p) : poseOpts(p);
       const e = column === "strip" ? estimateStrip(opts) : estimatePose(opts, poseRefPaths(poseRefFor(actor, p.keyColor)).length || 1);
       if (!e.ok) throw new Error(e.error || L("Err.price"));
-      if (e.mode === "batch") { await (column === "strip" ? submitStrip(actor, opts) : submitPose(actor, opts)); startPolling(); out.ok.push(s.id); }
-      else {
+      if (e.mode === "batch") {
+        // the reference is resolved now: the anchor (the plan sends this only after the anchor's cell is ready)
+        const item = column === "strip" ? await stripBatchItem(actor, opts) : await poseBatchItem(actor, opts);
+        cast.add(column, { provider: opts.provider, model: opts.model, quality: opts.quality }, [item], [s.id]);
+      } else {
         const r = await (column === "strip" ? runStripNow(actor, opts) : runPoseNow(actor, opts));
-        if (r?.ok) out.ok.push(s.id); else fail([s], r?.error ?? L("Err.failed"));
+        // the flow recorded why (provider error, refusal) on the art: the plan's failure row says it, not just "failed"
+        const why = () => String((column === "strip" ? artOf(actor).vsStripGen : artOf(actor).introPoseGen)?.error?.text ?? "");
+        if (r?.ok) out.ok.push(s.id); else fail([s], r?.error || why() || L("Err.failed"));
       }
-    } catch (e) { console.error(`${MODULE_ID} | readiness ${column}`, e); fail([s], e?.message ?? e); }
+    } catch (e) { console.error(`${MODULE_ID} | readiness ${column}`, e); fail([s], e); }
   }
   return out;
+}
+
+/** The partie of one run call: kind + provider + model + quality -> items of every actor (and the spec ids they carry). */
+function castCollector() {
+  const groups = new Map();
+  return {
+    groups,
+    add(kind, group, items, ids) {
+      const k = `${kind}|${group.provider}|${group.model}|${group.quality}`;
+      const g = groups.get(k) ?? { group, items: [], ids: new Set() };
+      g.items.push(...items);
+      for (const id of ids) g.ids.add(id);
+      groups.set(k, g);
+    }
+  };
 }
 
 async function runSpecs(specs) {
   const out = { ok: [], failed: [] };
   const groups = new Map();
   for (const s of specs) { const l = groups.get(s.actorUuid) ?? []; l.push(s); groups.set(s.actorUuid, l); }
+  const cast = castCollector();
   for (const [uuid, list] of groups) {
     const actor = await fromUuid(uuid).catch(() => null);
     if (!actor) { for (const s of list) out.failed.push({ id: s.id, error: L("Err.gone") }); continue; }
-    const r = await runActor(actor, list);
+    const r = await runActor(actor, list, cast);
     out.ok.push(...r.ok); out.failed.push(...r.failed);
   }
+  // one partia per kind + model + quality, for every actor of this call (adversary TH #1: slots follow the work)
+  for (const g of cast.groups.values()) {
+    try { await submitCastBatch(g.group, g.items); out.ok.push(...g.ids); }
+    catch (e) { console.error(`${MODULE_ID} | readiness partia`, e); for (const id of g.ids) out.failed.push(failEntry(id, e)); }
+  }
+  if (cast.groups.size) startPolling();
+  // a spec in a partia that failed and in another that went out (anchor + expressions of one actor): failed wins
+  const bad = new Set(out.failed.map((f) => f.id));
+  out.ok = [...new Set(out.ok)].filter((id) => !bad.has(id));
   return out;
 }
 
 // ------------------------------------------------------------------------------------------------ registration
+
+/** The expressions a recipe asks for (the board counts only these: "6/6", not "6/8"); none / Własny = the whole catalogue. */
+export const wantedKeys = (recipe) => (!recipe || recipe.id === CUSTOM_ID ? GENERATED_KEYS.slice() : recipeKeys(recipe));
 
 const exprItems = () => GENERATED_KEYS.map((k) => ({ key: k, label: game.i18n.localize(`MTH.Expr.${k}`) }));
 
@@ -202,7 +250,7 @@ function columns() {
     {
       key: "expressions", order: 110, icon: "fa-solid fa-face-smile", deps: ["anchor"],
       label: () => L("Col.expressions"),
-      status: status((actor, art) => exprCell(art, { pend: pendOf(actor, art) })),
+      status: (actor, ctx = {}) => { const art = artOf(actor); return statusText(exprCell(art, { pend: pendOf(actor, art), keys: wantedKeys(ctx.recipe) })); },
       open: open("expressions"), plan: (actor, recipe) => planExpressions(actor, recipe), run: runSpecs,
       recipe: { tiers: true, options: [
         { key: "levels", type: "levels", label: () => L("Opt.levels"), max: 3, items: exprItems, default: Object.fromEntries(GENERATED_KEYS.map((k) => [k, DEFAULT_LEVEL])) },

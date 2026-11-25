@@ -237,7 +237,7 @@ export function exprBatchFailures(rec, applyId) {
     for (const f of kindBatchFailures(rec, applyId, kind, { withPayload: true })) {
       const p = f.payload ?? {};
       out.push({ actorUuid: f.actorUuid, kind, key: kind === "anchor" ? ANCHOR_KEY : String(p.key ?? ""), error: f.error, code: f.code,
-        notSent: kind === "anchor" ? (p.then?.items ?? []).map((t) => t?.key).filter(Boolean) : [] });
+        notSent: kind === "anchor" ? [...(p.then?.items ?? []).map((t) => t?.key).filter(Boolean), ...[STRIP_KEY, POSE_KEY].filter((k) => p.then?.[k]?.opts)] : [] });
     }
   }
   return out;
