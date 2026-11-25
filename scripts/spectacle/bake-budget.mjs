@@ -86,3 +86,23 @@ export function bakeIdle({ onScreen = () => !!globalThis.document?.querySelector
     ric(step);
   });
 }
+
+/** A panel bake split into horizontal stripes (wave 2 perf): a window-size layer rastered in one idle slot cost 8.5-15 ms
+ *  (a frame and a half at 165 Hz); a stripe of it costs a fraction. Stripe `i` of `n` of a canvas `rows` px high, k canvas
+ *  px per CSS px -> [y0, y1] in CSS px, on whole canvas rows (an axis-aligned clip there has no edge blending, so the
+ *  stripes meet without a seam and the picture is the same as one pass). */
+export function stripeRows(rows, k, n, i) {
+  const r0 = Math.round((rows * i) / n), r1 = Math.round((rows * (i + 1)) / n);
+  return [r0 / k, r1 / k];
+}
+
+/** The next bake step of a striped panel (pure): `step` = stripes done so far, `n` stripes per layer, `layers` layers;
+ *  every stripe of a layer before the next layer. -> { layer, from, to } (stripes from..to-1 of `layer`), null when done.
+ *  (Tried live and dropped: switching to whole layers after a slow step. The slow part is the read-back waiting for the
+ *  GPU process, not raster area; in a same-session A/B at 165 Hz whole layers / that switch cost 1-2 missed vsyncs per VS
+ *  in the lead, one stripe per step 0 in 10 of 10.) */
+export function stripeStep(step, n, layers) {
+  if (step >= n * layers) return null;
+  const layer = Math.floor(step / n), from = step % n;
+  return { layer, from, to: from + 1 };
+}

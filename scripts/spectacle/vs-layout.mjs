@@ -159,7 +159,8 @@ export function cellFit(kind, p = null, cellW = 0, cellH = 1) {
     const bw = Math.max(1, p.right - p.left), bh = Math.max(1, p.bottom - p.top);
     const whole = p.footW < 0.3 && bh / bw > 1.1;
     const headU = Number.isFinite(p.headX) && p.w ? p.headX / p.w : null;
-    return whole ? { h: 2.7, top: 0.1, headU } : { h: 1.32, top: 0.08, headU };
+    // live 2026-11-25: at 2.7 a big-haired or hunched figure (Dupli-Kate) showed hair and lost its face under the caption
+    return whole ? { h: 2.35, top: 0.06, headU } : { h: 1.32, top: 0.08, headU };
   }
   if (kind === "frame") return { h: Math.max(1.25, cellW / Math.max(1, cellH) / 0.78), top: -0.04, headU: null };
   return { h: 1.25, top: 0.04, headU: null };
@@ -207,6 +208,71 @@ export function nameSizes(H) {
 /** A roster panel's name size: the back row's size, smaller only when a narrow window makes the panel narrow (never
  *  under the 20 px floor). */
 export const cellNameSize = (cell, H) => Math.max(20, Math.min(nameSizes(H).back, cell.w / 7));
+
+/** A roster panel's caption: the name (and its ×N) in at most CAP_CELL.lines lines on the caption's width (the panel's
+ *  CAP_CELL.w), so a long name never climbs over the face (live 2026-11-25: four-line captions hid the whole panel).
+ *  The size shrinks from cellNameSize toward the floor until the estimate fits (CAP_CELL.em = the caption font's
+ *  width a character in em, measured live on the module's Titles face: 0.36-0.44 with the spaces, rounded up); a name
+ *  still too long at the floor is cut with an ellipsis by the caption's line clamp (spectacle.css). Returns px. */
+export const CAP_CELL = Object.freeze({ w: 0.9, lines: 2, em: 0.46, pad: 0.95, slack: 1.1, floor: 20 });
+export function cellCaptionSize(name, count, cell, H) {
+  const base = cellNameSize(cell, H);
+  const text = String(name ?? "").trim();
+  const words = text.split(/\s+/).filter(Boolean);
+  const tail = count > 1 ? String(Math.round(count)).length + 1.6 : 0;          // "×N" and its gap, in capitals
+  const longest = Math.max(1, ...words.map((w) => w.length)) + (words.length <= 1 ? tail : 0);
+  const chars = text.length + tail;
+  const avail = cell.w * CAP_CELL.w;
+  const oneWord = avail / (longest * CAP_CELL.em + CAP_CELL.pad);
+  const lines = (CAP_CELL.lines * avail) / (chars * CAP_CELL.em * CAP_CELL.slack + CAP_CELL.lines * CAP_CELL.pad);
+  return Math.max(Math.min(base, CAP_CELL.floor), Math.min(base, oneWord, lines));
+}
+
+/** A caption's lines for a name at a font size on a width (the CAP_CELL estimate; the "×N" counted), at least 1. */
+export function capLines(name, count, font, maxW) {
+  const chars = String(name ?? "").trim().length + (count > 1 ? String(Math.round(count)).length + 1.6 : 0);
+  const room = Math.max(1, maxW - CAP_CELL.pad * font);
+  return Math.max(1, Math.ceil((chars * CAP_CELL.em * CAP_CELL.slack * font) / room));
+}
+/** The front lead's caption width (px): a solo lead, the stage, and a crowd side (wider: a one-line name keeps "VS"
+ *  room in the crowd tier, where it stands low). */
+export const leadCapWidth = (W, nFront, crowd) => Math.max(180, W * (nFront === 1 ? 0.36 : crowd ? 0.3 : 0.22));
+
+/** "VS" in the crowd tier: at least VS_CROWD.y down (clear of the rosters), its lettering (VS_CROWD.up / .down of its
+ *  size above / below its middle, measured live: the slanted, shadowed word reaches further down) below both front
+ *  leads' chins (live 2026-11-25 at 1280x1024 the S covered the foe lead's face at 62 %) and above the leads' captions
+ *  at the foot (their lines estimated from the names: capLines). When a window has no room for both, the word shrinks
+ *  (to VS_CROWD.minSize at most) before it covers either. size = the word's size; chinOf(side, slot, card) = the y (px)
+ *  of that lead's chin (the look measures its picture: picChin), else VS_CROWD.face of the slot down.
+ *  Returns { y: the word's middle (px), size }. */
+export const VS_CROWD = Object.freeze({ y: 0.62, face: 0.2, up: 0.75, down: 0.82, capPad: 0.6, minSize: 0.8 });
+export function crowdVsPlace(sides, more, W, H, size, chinOf = null) {
+  let chin = 0, capH = 0;
+  const font = nameSizes(H).lead;
+  for (const side of ["heroes", "foes"]) {
+    const cast = sideCast(sides?.[side], more?.[side]);
+    const lead = sideSlots(cast.front.length, cast.back.length, side, W, H, { plus: cast.plus }).find((q) => q.row === "front" && q.i === 0);
+    if (!lead) continue;
+    const y = chinOf?.(side, lead, cast.front[0]);
+    chin = Math.max(chin, Number.isFinite(y) ? y : lead.bottom - lead.h + lead.h * VS_CROWD.face);
+    const card = cast.front[0];
+    capH = Math.max(capH, (capLines(card?.name, card?.count, font, leadCapWidth(W, cast.front.length, cast.crowd)) + VS_CROWD.capPad) * font);
+  }
+  const capTop = H - capH - H * 0.04;
+  const { up, down } = VS_CROWD;
+  const s = chin + size * up <= capTop - size * down ? size : Math.max(size * VS_CROWD.minSize, (capTop - chin) / (up + down));
+  return { y: Math.max(H * VS_CROWD.y, Math.min(chin + s * up, capTop - s * down)), size: s };
+}
+
+/** The chin of a cut-out figure in its picture, from the alpha profile (pure; px from the opaque top): a whole standing
+ *  figure's head is its top fifth (a hunched or leaning one's bigger than 1/7.5), a bust's chin about half a head under
+ *  its eyes (faceBand's measures). null for a picture without alpha. */
+export function picChin(p) {
+  if (!p?.alpha) return null;
+  const bw = Math.max(1, p.right - p.left), bh = Math.max(1, p.bottom - p.top);
+  const whole = p.footW < 0.3 && bh / bw > 1.1;
+  return whole ? bh * 0.2 : Math.min(bh * 0.15, bw * 0.27) + Math.min(bw * 0.44, bh * 0.3) * 0.55;
+}
 
 /** Saturated red (the LETR guard's measure: R / (R + G + B) >= 0.7) is not allowed to fill a panel: mix it toward
  *  paper until it is under. Returns "#rrggbb" or "" for no colour. */

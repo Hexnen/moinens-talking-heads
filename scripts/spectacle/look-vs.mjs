@@ -20,9 +20,9 @@
 // (dev/spectacle-sync.mjs reads x 10, y 10). Off by default: it is a test mark, not part of the look.
 import { MODULE_ID, EDGE } from "../constants.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
-import { bakeBudget, bakeOwners, bakeIdle } from "./bake-budget.mjs";
+import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake-budget.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
-import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, vsSurges, SURGE, lengthShare, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, STRIP_MAX, STRIP_EYES, bandSource, bandCut, mysteryEyes, EYE_GUIDE, rng, STRIP_BAND_MIN, isCrowd, cellFit, cellNameSize } from "./vs-layout.mjs";
+import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, vsSurges, SURGE, lengthShare, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, STRIP_MAX, STRIP_EYES, bandSource, bandCut, mysteryEyes, EYE_GUIDE, rng, STRIP_BAND_MIN, isCrowd, cellFit, cellCaptionSize, crowdVsPlace, picChin, leadCapWidth } from "./vs-layout.mjs";
 
 const SIDE = {
   heroes: { accent: "#ffe72a", dark: "#0b1a3a", base: "#1c4c9c", ray: "#2f6fd0", dot: "#6f9cf0", capBg: "#ffe72a", capInk: "#0b0d16", capEdge: "#0b0d16", tilt: -2.2 },
@@ -518,13 +518,23 @@ function slap(node, from, offsetMs) {
   ], from, 260, offsetMs);
 }
 
-/** Where "VS" goes and how big (DOM-free: prepare and mount ask the same). names = figures with names, else eye strips. */
-export function vsPlace(payload, W, H, names) {
+/** Where "VS" goes and how big (DOM-free: prepare and mount ask the same). names = figures with names, else eye strips.
+ *  picture(url) = a warm picture or null (the leads' chins, crowd tier only; without it the slot's share stands in). */
+export function vsPlace(payload, W, H, names, picture = null) {
   if (names) {
     // a crowd side has its roster up top and its heads lower: "VS" moves down with them, clear of the roster
+    // and, room allowing, below the front leads' chins (crowdVsY; measured on their pictures when warm)
     const crowd = isCrowd(payload.sides.heroes.length) || isCrowd(payload.sides.foes.length);
-    const midY = H * (crowd ? 0.62 : 0.5);
-    return { midX: tearX(W, H, midY), midY, size: crowd ? Math.max(90, Math.min(W * 0.17, H * 0.21)) : Math.max(90, Math.min(W * 0.2, H * 0.24)) };
+    const size = crowd ? Math.max(90, Math.min(W * 0.17, H * 0.21)) : Math.max(90, Math.min(W * 0.2, H * 0.24));
+    const chinOf = (side, q, card) => {
+      const pic = picture && card?.img && !/\.svg([?#]|$)/i.test(card.img) ? picture(card.img) : null;
+      if (!pic?.bitmap || !analyse(pic.bitmap).alpha) return null;
+      const p = profile(pic), c = picChin(p);
+      return c == null ? null : q.bottom - q.h + (c / Math.max(1, p.h - p.top)) * q.h;
+    };
+    if (!crowd) return { midX: tearX(W, H, H * 0.5), midY: H * 0.5, size };
+    const c = crowdVsPlace(payload.sides, payload.more, W, H, size, chinOf);
+    return { midX: tearX(W, H, c.y), midY: c.y, size: c.size };
   }
   const mode = stripMode(payload.sides.heroes.length, payload.sides.foes.length);
   let midX = W / 2, midY = H / 2;
@@ -692,10 +702,12 @@ export function panelRays(spec) {
   for (let a = 0; a < 360; a += spec.period) out.push([(spec.from + a - 90) * d2r, (spec.from + Math.min(a + spec.ray, 360) - 90) * d2r]);
   return out;
 }
-/** Paint layer `layer` (0 = base + rays, 1 = halftone, 2 = vignette) of the panel onto a 2D context of the canvas. */
-export function paintPanel(x, spec, layer, makeCanvas = (w, h) => new OffscreenCanvas(w, h)) {
+/** Paint layer `layer` (0 = base + rays, 1 = halftone, 2 = vignette) of the panel onto a 2D context of the canvas; `rows`
+ *  = [y0, y1] (CSS px) paints only that stripe of it (the bake: stripeRows). */
+export function paintPanel(x, spec, layer, makeCanvas = (w, h) => new OffscreenCanvas(w, h), rows = null) {
   const { W, H, fx, fy, k } = spec;
   x.setTransform(k, 0, 0, k, -spec.x0 * k, 0);
+  if (rows) { x.save(); x.beginPath(); x.rect(spec.x0, rows[0], spec.x1 - spec.x0, rows[1] - rows[0]); x.clip(); }
   if (layer === 0) {
     x.fillStyle = spec.base; x.fillRect(spec.x0, 0, spec.x1 - spec.x0, H);
     const R = Math.hypot(W, H) * 1.2;
@@ -718,9 +730,12 @@ export function paintPanel(x, spec, layer, makeCanvas = (w, h) => new OffscreenC
     v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(0.18, "rgba(0,0,0,0)"); v.addColorStop(0.78, `rgba(0,0,0,${spec.vig})`); v.addColorStop(1, `rgba(0,0,0,${spec.vig})`);
     x.fillStyle = v; x.fillRect(spec.x0, 0, spec.x1 - spec.x0, H);
   }
+  if (rows) x.restore();
   x.setTransform(1, 0, 0, 1, 0, 0);
 }
 const PANEL_LAYERS = 3;
+/** Stripes per layer in the bake (wave 2 perf: a whole layer rastered in one idle slot cost 8.5-15 ms at 165 Hz). */
+export const PANEL_STRIPES = 6;
 const panelBakes = new Map(); // key -> { canvas, layers } baked ahead for the next show (taken by its mount; at most 4)
 const panelOwners = bakeOwners(); // which shows baked which panel key: release(showId) frees one its mount never took (wave 2 T7)
 const freePanel = (key) => { const o = panelBakes.get(key); if (!o) return; panelBakes.delete(key); o.canvas.width = 0; o.canvas.height = 0; };
@@ -728,17 +743,25 @@ function newPanel(spec) {
   const c = document.createElement("canvas");
   c.width = Math.max(2, Math.round((spec.x1 - spec.x0) * spec.k)); c.height = Math.max(2, Math.round(spec.H * spec.k));
   c.className = "mth-vs-bgc";
-  return { canvas: c, ctx: c.getContext("2d", { willReadFrequently: true }), layers: 0 };
+  return { canvas: c, ctx: c.getContext("2d", { willReadFrequently: true }), step: 0 };
 }
-/** Bake ahead, one layer per call (prepare: one per idle slot). -> true when the panel is complete. */
+/** Bake ahead, one stripe of one layer per call (prepare: one per idle slot): every layer stripe by stripe, bottom layer
+ *  first, so the finished canvas is the same picture as three whole passes. -> true when the panel is complete. */
 function bakePanelStep(spec) {
   let b = panelBakes.get(spec.key);
   if (!b) {
     b = newPanel(spec); panelBakes.set(spec.key, b);
     while (panelBakes.size > 4) { const k0 = panelBakes.keys().next().value; freePanel(k0); panelOwners.forget(k0); }
   }
-  if (b.layers < PANEL_LAYERS) { paintPanel(b.ctx, spec, b.layers++); b.ctx.getImageData(0, 0, 1, 1); }   // raster it now, not in the show's frame
-  return b.layers >= PANEL_LAYERS;
+  const s = stripeStep(b.step, PANEL_STRIPES, PANEL_LAYERS);
+  if (s) {
+    const h = b.canvas.height;
+    const rows = [stripeRows(h, spec.k, PANEL_STRIPES, s.from)[0], stripeRows(h, spec.k, PANEL_STRIPES, s.to - 1)[1]];
+    b.step = s.layer * PANEL_STRIPES + s.to;
+    paintPanel(b.ctx, spec, s.layer, undefined, rows);
+    b.ctx.getImageData(0, Math.min(h - 1, Math.round(rows[0] * spec.k)), 1, 1);   // raster it now, not in the show's frame
+  }
+  return b.step >= PANEL_LAYERS * PANEL_STRIPES;
 }
 /** The panel's canvas for a mount: the one baked ahead (finished here if the lead ran out), else baked now. The show owns
  *  it from here (destroy() shrinks it). */
@@ -766,16 +789,21 @@ function rosterCell(ctx, card, q, side, dpr, used, sizes) {
   cell.style.setProperty("--vs-accent", safeAccent(card.color) || s.accent);
   const win = el("div", "mth-vs-cellwin");
   const pic = picOf(ctx, card.img);
-  const cf = cellFigure(pic, c);
-  const f = figure(pic, cf.h, side, false, dpr, used);
-  f.canvas.className = "mth-vs-pic";
   const fig = el("div", "mth-vs-cellfig");
-  const head = cf.fit.headU == null ? f.w / 2 : f.padL + cf.fit.headU * (f.w - f.padL * 2);
-  Object.assign(fig.style, { left: px(c.w / 2 - head), top: px(c.h * cf.fit.top - f.padT), width: px(f.w), height: px(f.h) });
+  const place = (p) => {                                    // the figure's box in the panel for picture p (null = the silhouette)
+    const cf = cellFigure(p, c);
+    const f = figure(p, cf.h, side, false, dpr, used);
+    const head = cf.fit.headU == null ? f.w / 2 : f.padL + cf.fit.headU * (f.w - f.padL * 2);
+    Object.assign(fig.style, { left: px(c.w / 2 - head), top: px(c.h * cf.fit.top - f.padT), width: px(f.w), height: px(f.h) });
+    return f;
+  };
+  const f = place(pic);
+  f.canvas.className = "mth-vs-pic";
   fig.append(f.canvas);
   win.append(fig);
+  const late = !pic && wantsPicture(card.img) ? { node: fig, url: card.img, swap: (p, reduced) => swapIn(fig, f, () => place(p), reduced) } : null;
   const cap = el("div", `mth-vs-cap mth-vs-${side} is-cell`);
-  cap.style.fontSize = px(cellNameSize(c, sizes.H));
+  cap.style.fontSize = px(cellCaptionSize(card.name, card.count, c, sizes.H));
   cap.style.setProperty("--vs-tilt", `${s.tilt * 0.6}deg`);
   cap.append(el("span", "mth-vs-name", card.name));
   if (card.count > 1) cap.append(el("span", "mth-vs-count", `×${card.count}`));
@@ -783,7 +811,7 @@ function rosterCell(ctx, card, q, side, dpr, used, sizes) {
   cap.style[side === "heroes" ? "left" : "right"] = px(c.w * 0.045);
   cap.style.bottom = px(Math.max(5, c.h * 0.06));
   cell.append(win, cap);
-  return { cell, cap };
+  return { cell, cap, late };
 }
 /** The roster's last panel when the side has more than fits: the "+N" on torn paper. */
 function plusCell(q, side, n, sizes) {
@@ -809,6 +837,7 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
   const caps = [];
   const cellCaps = [];
   const badges = [];
+  const waiting = [];                                       // figures drawn as the silhouette while their picture loads (lateFigures)
   for (const side of ["heroes", "foes"]) {
     const s = SIDE[side];
     const cast = sideCast(payload.sides[side], payload.more[side]);
@@ -825,30 +854,30 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
         if (!made) continue;
         roster.append(made.cell);
         if (made.cap) cellCaps.push(made.cap);
-        if (made.badge) badges.push(made.badge);
-        if (!reduced) anim(made.cell, [{ transform: "scale(0.55)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], 80 + q.cell.i * Math.min(50 + 30 * k, (C - 360) / 6), 260, offsetMs);
+        if (made.late) waiting.push(made.late);
+        const pop = 80 + q.cell.i * Math.min(50 + 30 * k, (C - 360) / 6);
+        if (!reduced) anim(made.cell, [{ transform: "scale(0.55)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], pop, 260, offsetMs);
+        // the "+N" lands with its own panel (live 2026-11-25: slapped after the clash it left an empty black panel for a second)
+        if (made.badge && !reduced) slap(made.badge, pop + 170, offsetMs);
         continue;
       }
       const card = q.row === "front" ? cast.front[q.i] : cast.back[q.i];
       if (!card) continue;
-      const f = figure(picOf(ctx, card.img), q.h, side, q.row === "back", dpr, used);
-      const wrap = el("div", `mth-vs-fig is-${q.row} is-${f.kind}`);
+      const pic = picOf(ctx, card.img);
+      const wrap = el("div", "mth-vs-fig");
       wrap.style.zIndex = String(q.z);
-      Object.assign(wrap.style, { left: px(q.cx - f.w / 2), top: px(q.bottom - q.h - f.padT), width: px(f.w), height: px(f.h) });
-      if (card.count > 1) {                                  // a group: two darker echoes behind it, toward the outer side
-        for (const e of [2, 1]) {
-          const echo = document.createElement("canvas");
-          echo.className = "mth-vs-echo";
-          echo.width = f.canvas.width; echo.height = f.canvas.height;
-          const ex = echo.getContext("2d"); ex.drawImage(f.canvas, 0, 0);
-          ex.globalCompositeOperation = "source-atop"; ex.globalAlpha = 0.38 + e * 0.12; ex.fillStyle = s.dark; ex.fillRect(0, 0, echo.width, echo.height);
-          echo.style.transform = `translate(${px((side === "heroes" ? -1 : 1) * f.w * 0.2 * e)}, ${px(-q.h * 0.05 * e)}) scale(${1 - 0.1 * e})`;
-          wrap.append(echo);
-        }
-      }
+      const place = (p) => {                                 // the figure for picture p (null = the silhouette), its box and echoes
+        const f = figure(p, q.h, side, q.row === "back", dpr, used);
+        wrap.className = `mth-vs-fig is-${q.row} is-${f.kind}`;
+        Object.assign(wrap.style, { left: px(q.cx - f.w / 2), top: px(q.bottom - q.h - f.padT), width: px(f.w), height: px(f.h) });
+        if (card.count > 1) groupEchoes(wrap, f, q, side);  // a group: two darker echoes behind it, toward the outer side
+        return f;
+      };
+      const f = place(pic);
       f.canvas.className = "mth-vs-pic";
       wrap.append(f.canvas);
       drift.append(wrap);
+      if (!pic && wantsPicture(card.img)) waiting.push({ node: wrap, url: card.img, swap: (p, red) => swapIn(wrap, f, () => place(p), red) });
       if (!reduced) {                                        // rise: back row first, the lead last, landing before the clash
         const from = 90 + rankOf(q) * Math.min(70 + 40 * k, (C - 420) / Math.max(1, slots.length));
         const land = Math.max(from + 240, C - (q.row === "front" && q.i === 0 ? 70 : 130));
@@ -867,7 +896,7 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
       cap.style.setProperty("--vs-tilt", `${s.tilt}deg`);
       cap.append(el("span", "mth-vs-name", card.name));
       if (card.count > 1) cap.append(el("span", "mth-vs-count", `×${card.count}`));
-      cap.style.maxWidth = px(q.row === "back" ? Math.max(130, W * 0.15) : Math.max(180, W * (cast.front.length === 1 ? 0.36 : 0.22)));
+      cap.style.maxWidth = px(q.row === "back" ? Math.max(130, W * 0.15) : leadCapWidth(W, cast.front.length, cast.crowd && lead));
       capLayer.append(cap);
       caps.push({ cap, side, q });
     }
@@ -882,7 +911,7 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
     }
     stage.append(panel);
   }
-  const place = vsPlace(payload, W, H, true), { midX, midY } = place;
+  const place = vsPlace(payload, W, H, true, ctx.picture), { midX, midY } = place;
   const g = gutter(stage, tear, W, H, tl, offsetMs, reduced, midX, midY);
   // captions: measured, lead first, kept off each other, off the gutter and inside the window
   const want = [];
@@ -908,7 +937,62 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
     camPush(cam, W, H, place, tl, offsetMs);
     surgeKicks(stage, letters, place, W, H, surges, offsetMs);
   }
-  return clashVs(ctx, fx, letters, place, seed);
+  const handles = clashVs(ctx, fx, letters, place, seed);
+  if (waiting.length) handles.push(lateFigures(ctx, waiting, reduced, Math.max(0, tl.exitMs - offsetMs)));
+  return handles;
+}
+
+/** A group's two darker echoes behind its figure, toward the outer side (replaced when the figure is). */
+function groupEchoes(wrap, f, q, side) {
+  for (const old of wrap.querySelectorAll(":scope > .mth-vs-echo")) { old.remove(); drop(old); }
+  const first = wrap.firstChild;
+  for (const e of [2, 1]) {
+    const echo = document.createElement("canvas");
+    echo.className = "mth-vs-echo";
+    echo.width = f.canvas.width; echo.height = f.canvas.height;
+    const ex = echo.getContext("2d"); ex.drawImage(f.canvas, 0, 0);
+    ex.globalCompositeOperation = "source-atop"; ex.globalAlpha = 0.38 + e * 0.12; ex.fillStyle = SIDE[side].dark; ex.fillRect(0, 0, echo.width, echo.height);
+    echo.style.transform = `translate(${px((side === "heroes" ? -1 : 1) * f.w * 0.2 * e)}, ${px(-q.h * 0.05 * e)}) scale(${1 - 0.1 * e})`;
+    wrap.insertBefore(echo, first);
+  }
+}
+/** A picture worth waiting for (a vector icon is the silhouette anyway). */
+const wantsPicture = (url) => !!url && !/\.svg([?#]|$)/i.test(url);
+/** The silhouette stand-in gives way to the real figure: place() re-boxes the holder for the new figure and returns it;
+ *  the old canvas stays where it was (pinned in px) under the new one while that fades in, then goes; the stand-in's own
+ *  animations (the breathing) carry over at their current time. */
+function swapIn(holder, old, place, reduced = false) {
+  const oc = old.canvas;
+  const l0 = parseFloat(holder.style.left) || 0, t0 = parseFloat(holder.style.top) || 0;
+  const nf = place();
+  Object.assign(oc.style, { inset: "auto", left: px(l0 - (parseFloat(holder.style.left) || 0)), top: px(t0 - (parseFloat(holder.style.top) || 0)), width: px(old.w), height: px(old.h) });
+  nf.canvas.className = oc.className;
+  nf.canvas.style.transformOrigin = oc.style.transformOrigin;
+  for (const a of oc.getAnimations?.() ?? []) {
+    try { const e = a.effect, b = nf.canvas.animate(e.getKeyframes(), e.getTiming()); b.currentTime = a.currentTime; } catch { /* a finished one */ }
+  }
+  oc.after(nf.canvas);
+  const gone = () => { oc.remove(); drop(oc); };
+  if (reduced) return gone();
+  nf.canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "linear" }).finished.then(gone, gone);
+}
+/** Figures drawn as the silhouette while their picture was still loading (a cold first show, a slow seat, a late joiner;
+ *  live 2026-11-25: a fresh player seat showed the whole 6v8 as silhouettes): look every 80 ms until the exit and swap in
+ *  ONE figure per look (a cold figure bake is several ms: never all in one frame). Returns a handle (stop). */
+export function lateFigures(ctx, waiting, reduced, forMs) {
+  const t0 = performance.now();
+  const tick = () => {
+    for (let i = waiting.length - 1; i >= 0; i--) if (!waiting[i].node.isConnected) waiting.splice(i, 1);
+    const k = waiting.findIndex((q) => ctx.picture(q.url));
+    if (k >= 0) {
+      const q = waiting.splice(k, 1)[0];
+      try { q.swap(ctx.picture(q.url), reduced); } catch (e) { console.warn("moinens-talking-heads | VS late picture", e); }
+    }
+    if (!waiting.length || performance.now() - t0 > forMs) stop();
+  };
+  const id = setInterval(tick, 80);
+  const stop = () => clearInterval(id);
+  return { stop };
 }
 
 /** Pictures only (vsNames off): eye strips, heroes vs foes. */
@@ -1054,7 +1138,14 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   if (!payload?.sides) return;
   const names = showNames(payload);
   const seed = String(payload.id ?? showId ?? "vs");
-  const place = vsPlace(payload, W, H, names);
+  // the front leads' pictures first: "VS" sits under their chins in the crowd tier (vsPlace), as the mount will measure
+  const leadPics = new Map();
+  if (names) for (const side of ["heroes", "foes"]) {
+    const url = sideCast(payload.sides[side], payload.more?.[side]).front[0]?.img;
+    const pic = await load(url);
+    if (pic) leadPics.set(url, pic);
+  }
+  const place = vsPlace(payload, W, H, names, (url) => leadPics.get(url) ?? null);
   const tl = normalizeTimeline(vsBeats(tableMs, reduced), tableMs, reduced);
   if (L?.play) {
     await idle();

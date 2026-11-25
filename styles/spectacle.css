@@ -120,6 +120,13 @@
 .mth-vs-cellfig canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .mth-vs-cap.is-cell { z-index: 2; box-shadow: max(3px, .1em) max(3px, .1em) 0 #0b0d16; }
 .mth-vs-cap.mth-vs-foes.is-cell { box-shadow: max(3px, .1em) max(3px, .1em) 0 #ff7a2e; }
+/* a panel's caption keeps to two lines (vs-layout cellCaptionSize sizes it; a name still too long ends in an ellipsis)
+   with its ×N beside the last line, never on a line of its own */
+.mth-vs-cap.is-cell { flex-wrap: nowrap; align-items: last baseline; }
+.mth-vs-cap.is-cell .mth-vs-name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden; min-width: 0; line-height: 1.06; padding-bottom: .06em; overflow-wrap: normal;
+}
 .mth-vs-cell.is-more::before { background: #0b0d16; }
 .mth-vs-more.is-cell { left: 50%; top: 50%; translate: -50% -50%; }
 
