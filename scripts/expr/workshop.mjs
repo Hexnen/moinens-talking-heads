@@ -22,6 +22,7 @@ import {
   DEPTH_CODES, cleanDepthEngine, cleanDepthMode, genDepthCost, depthKeys, STYLE_DEFAULT, DEPTH_CHOICES, depthChoiceOf, depthPrefsOf,
   migrateDepthPrefs, DEPTH_PREFS_V
 } from "./depth-plan.mjs";
+import { kit, statusPillFor, kitSource, orderOf } from "./kit.mjs";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
@@ -347,15 +348,27 @@ export class ExpressionWorkshop extends ApplicationV2 {
     return Object.values(st?.entries ?? {}).find((e) => e.actorUuid === this.actor.uuid)?.id ?? null;
   }
 
+  /**
+   * UX phase 3 (ai-gen I-6): the money meter ("Portfel") over the actions: spent this month, committed in running jobs and
+   * this run against ai-gen's main limit (the numbers its limit check uses). "" without the kit or its live wallet.
+   */
+  #walletHTML(ui, c) {
+    if (!ui || !c.gen || typeof ui.wallet !== "function") return "";
+    try { return `<div class="mth-ws-wallet">${ui.moneyMeterHTML(ui.wallet(c.est ? orderOf(c.est) : 0), { compact: true })}</div>`; }
+    catch (e) { console.warn(`${MODULE_ID} | money meter`, e); return ""; }
+  }
+
   async _renderHTML(c) {
     const opt = (v, label, sel, dis = false) => `<option value="${esc(v)}"${sel ? " selected" : ""}${dis ? " disabled" : ""}>${esc(label)}</option>`;
     const statusText = (s) => statusOf(s);
+    // UX phase 3: ai-gen's gen kit (status pill, cost chip, money meter) when a new enough ai-gen is active; else own markup
+    const ui = kit();
     const tiles = c.tiles.map((x) => `
       <div class="mth-ws-tile is-${esc(x.status)}${x.selected ? " is-selected" : ""}" data-key="${esc(x.key)}">
         <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${esc(x.key)}"${x.selected ? " checked" : ""}${c.busy ? " disabled" : ""}>` : ""}
           <span class="mth-ws-name">${esc(x.label)}${x.isAnchor ? ` <em>(${esc(t("Anchor"))})</em>` : ""}</span></label>
         <div class="mth-ws-thumb">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<i class="fa-solid fa-image"></i>`}</div>
-        <div class="mth-ws-status">${esc(statusText(x.status))}</div>
+        <div class="mth-ws-status">${statusPillFor(ui, x.status, statusText(x.status)) ?? esc(statusText(x.status))}</div>
         ${x.info ? `<div class="mth-ws-info">${esc(x.info)}</div>` : ""}
         <div class="mth-ws-row">
           ${x.catalog && !x.isAnchor ? `<select name="level-${esc(x.key)}" data-tooltip="${esc(t("Level.Hint"))}"${c.busy ? " disabled" : ""}>${LEVELS.map((l) => opt(l, t(`Level.${l}`), l === x.level)).join("")}</select>` : ""}
@@ -369,8 +382,12 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const est = c.est;
     const estLine = !c.gen ? "" : c.estError ? `<p class="notification error">${esc(c.estError)}</p>`
       : !est ? `<p class="hint">${esc(t("Nothing"))}</p>`
-      : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${esc(est.parts.map(partText).join(" + "))} = <strong>${esc(usdTotal(est))}</strong>
-         · ${esc(est.modelLabel)} · ${esc(c.prefs.mode === "batch" ? t("Mode.batch") : t("Mode.now"))} · ${esc(est.size)}${est.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}
+      : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${esc(est.parts.map(partText).join(" + "))} = ${ui
+        // the kit's chip: the one price ("do ~$x"), the timing (Teraz / Partia) and where the number comes from
+        ? `${ui.costChipHTML({ cost: est.total, mode: c.prefs.mode === "batch" ? "batch" : "fast", source: kitSource(est.source) }, { showSource: true, decimals: 3 })}${est.unknown?.length ? " + ?" : ""}
+         · ${esc(est.modelLabel)} · ${esc(est.size)}`
+        : `<strong>${esc(usdTotal(est))}</strong>
+         · ${esc(est.modelLabel)} · ${esc(c.prefs.mode === "batch" ? t("Mode.batch") : t("Mode.now"))} · ${esc(est.size)}`}${est.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}
          ${est.unknown.length ? `<br><span class="mth-ws-warn">${esc(t("UnknownPart", { parts: est.unknown.map((p) => partText({ part: p, n: est.parts.find((x) => x.part === p)?.n ?? 1, per: NaN, cost: NaN })).join(", ") }))}</span>` : ""}
          ${overCap(est.total, c.prefs.cap) ? `<br><span class="mth-ws-warn">${esc(t("OverCap", { cap: usd(c.prefs.cap) }))}</span>` : ""}</p>`;
     const d = c.depth, dStep = d?.step, g = c.genDepth;
@@ -413,7 +430,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const div = document.createElement("div");
     // UX N1: the body scrolls inside a window bounded by the screen; the estimate and the actions stay in a bar under it
     div.innerHTML = `<div class="mth-ws-body">${head}${settings}${depthLine}${thenFailed}<div class="mth-ws-grid">${tiles}</div>${this.#stripHTML(c)}${this.#poseHTML(c)}</div>
-      <div class="mth-ws-bar">${pend}${estLine}
+      <div class="mth-ws-bar">${pend}${estLine}${this.#walletHTML(ui, c)}
       ${c.gen ? `<footer class="form-footer">
         <button type="button" data-action="selectMissing"${c.busy ? " disabled" : ""}><i class="fa-solid fa-list-check"></i> ${esc(t("SelectMissing"))}</button>
         <button type="button" data-action="depthSelected"${c.busy ? " disabled" : ""} data-tooltip="${esc(t(c.depthEngine === "generative" ? "DepthSelectedGen" : "DepthSelectedLocal"))}"><i class="fa-solid fa-layer-group"></i> ${esc(t("DepthSelected"))}</button>
@@ -438,7 +455,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="mth-ws-strip-head">
           <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${STRIP_KEY}"${s.selected ? " checked" : ""}${dis}>` : ""}
             <span class="mth-ws-name">${esc(t("Strip.Pick"))}</span></label>
-          <span class="mth-ws-status">${esc(statusOf(s.status, true))}</span>
+          <span class="mth-ws-status">${statusPillFor(kit(), s.status, statusOf(s.status, true)) ?? esc(statusOf(s.status, true))}</span>
           ${s.info ? `<span class="mth-ws-info">${esc(s.info)}</span>` : ""}
           <span class="mth-ws-info">${esc(t("Strip.RefLine", { ref }))}${s.est?.ok ? ` · ${esc(`${s.est.modelLabel} ${s.est.quality}`)} ≈ ${usd(s.est.cost)}` : ""}</span>
           <span class="mth-ws-row">
@@ -648,7 +665,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         <div class="mth-ws-strip-head">
           <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${POSE_KEY}"${s.selected ? " checked" : ""}${dis}>` : ""}
             <span class="mth-ws-name">${esc(t("Pose.Pick"))}</span></label>
-          <span class="mth-ws-status">${esc(statusOf(s.status))}</span>
+          <span class="mth-ws-status">${statusPillFor(kit(), s.status, statusOf(s.status)) ?? esc(statusOf(s.status))}</span>
           ${s.info ? `<span class="mth-ws-info">${esc(s.info)}</span>` : ""}
           <span class="mth-ws-info">${esc(t("Strip.RefLine", { ref }))}${s.est?.ok ? ` · ${esc(`${s.est.modelLabel} ${s.est.quality}`)} ≈ ${usd(s.est.cost)}` : ""}</span>
           <span class="mth-ws-row">

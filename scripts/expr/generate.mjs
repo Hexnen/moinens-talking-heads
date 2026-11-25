@@ -21,6 +21,7 @@ import {
 import { POSE_KEY, POSE_GEN, POSE_DIR, POSE_REF_MAX_EDGE, posePrompt, poseRefOf, poseRefPaths, poseStems, poseCost, poseBatchFailures } from "./pose.mjs";
 import { chromaCutout, alphaCutout } from "./chroma.mjs";
 import { batchKindLabel, failuresByActor, countParts } from "./batch-ui.mjs";
+import { registerJobSource } from "./jobs-source.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId, exprBatchFailures, pendingKeys } from "./gen-plan.mjs";
 import {
@@ -1022,10 +1023,14 @@ export function pendingBatches(actorUuid = null) {
   return out;
 }
 
-// ai-gen checks batches every 5 min; while one of ours is out, ask every 30 s (a GET per batch; the live test took ~1.5 min)
+// ai-gen checks batches every 5 min; while one of ours is out, ask every 30 s (a GET per batch; the live test took ~1.5 min).
+// ai-gen with ONE adaptive poller (pollState.adaptive, UX phase 3): it already asks every 30 s while a young batch is
+// out, so we only tell it that one was just sent (kickPoller) instead of running a second clock.
 let pollTimer = null;
 export function startPolling() {
   if (pollTimer || !game.user?.isGM) return;
+  const b = aigen()?.batch;
+  if (b?.pollState?.adaptive && typeof b.kickPoller === "function") { b.kickPoller(); return; }
   pollTimer = setInterval(() => {
     if (!pendingBatches().length) { clearInterval(pollTimer); pollTimer = null; return; }
     aigen()?.batch?.checkBatches?.({ force: true });
@@ -1343,6 +1348,8 @@ function registerWithAigen(api) {
   // the third argument (ai-gen with batch notices) names our items ("Battle Beast · Mina: Uśmiech") and opens the workshop
   try { api.registerBatchApply?.(APPLY_ID, onBatchResult, batchUiSpec()); } catch (e) { console.warn(`${MODULE_ID} | ai-gen batch handler`, e); }
   if (pendingBatches().length) startPolling();
+  // ai-gen's Pracownia (UX phase 3): our in-browser work as rows; feature-detected (older ai-gen: nothing happens)
+  registerJobSource(api, { progress, labelOf: (p) => batchItemKind(p, { then: false }), openWorkshopFor });
   try { requeuePendingDepth(); } catch (e) { console.warn(`${MODULE_ID} | depth orders after start-up`, e); }
 }
 
