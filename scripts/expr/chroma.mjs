@@ -44,7 +44,9 @@ function median(arr) {
  */
 export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = {}) {
   const C = CHROMA, N = w * h, ch = channels;
-  const R = new Float64Array(N), G = new Float64Array(N), B = new Float64Array(N);
+  // memory (wave-1 L6): ~30 bytes a pixel instead of ~90. The channels are bytes (exact), alpha / luma Float32 (the
+  // output is bit-identical on the regression images, dev/test-expr-wave1.mjs), the colour work happens in `rgba`.
+  const R = new Uint8Array(N), G = new Uint8Array(N), B = new Uint8Array(N);
   for (let i = 0; i < N; i++) { R[i] = src[i * ch]; G[i] = src[i * ch + 1]; B[i] = src[i * ch + 2]; }
 
   // 1. key colour from the band (left / right full height, top), gated by keyness against the hint
@@ -68,7 +70,7 @@ export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = 
   const tIn = Math.min(C.T_IN_MAX, Math.max(C.T_IN_MIN, p99));
 
   // 2. alpha
-  const alpha = new Float64Array(N), Y = new Float64Array(N);
+  const alpha = new Float32Array(N), Y = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const r = R[i], g = G[i], b = B[i], S = r + g + b;
     const cr = S > 0 ? r / S : 1 / 3, cg = S > 0 ? g / S : 1 / 3;
@@ -82,7 +84,7 @@ export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = 
 
   // 3. label the low-alpha regions (4-connected); those touching the border are the background
   const lab = new Int32Array(N); let n = 0;
-  const stack = new Int32Array(N);
+  let stack = new Int32Array(N);
   for (let s = 0; s < N; s++) {
     if (lab[s] || alpha[s] >= C.BG_ALPHA) continue;
     n++; let sp = 0; stack[sp++] = s; lab[s] = n;
@@ -94,6 +96,7 @@ export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = 
       if (y < h - 1 && !lab[i + w] && alpha[i + w] < C.BG_ALPHA) { lab[i + w] = n; stack[sp++] = i + w; }
     }
   }
+  stack = null;   // free before the next buffers
   const border = new Uint8Array(n + 1);
   for (let x = 0; x < w; x++) { border[lab[x]] = 1; border[lab[(h - 1) * w + x]] = 1; }
   for (let y = 0; y < h; y++) { border[lab[y * w]] = 1; border[lab[y * w + w - 1]] = 1; }
@@ -112,7 +115,7 @@ export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = 
   // 5. despill band: soft edge next to the opaque figure, then DESPILL_DEPTH px further into the figure
   const op = (i) => alpha[i] >= C.BAND_SEED_ALPHA;
   const inBand = new Uint8Array(N), depth = new Uint8Array(N);
-  const q = new Int32Array(N * 2); let qh = 0, qt = 0;
+  const q = new Int32Array(N); let qh = 0, qt = 0;   // every pixel is queued at most once (inBand is set first)
   for (let i = 0; i < N; i++) {
     if (op(i)) continue;
     const x = i % w, y = (i - x) / w;
@@ -128,8 +131,9 @@ export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = 
     }
   }
 
-  // 6. unpremultiply the soft edge from the key, then remove key spill (along the key axis) inside the band
-  const out = new Float64Array(N * 3);
+  // 6. unpremultiply the soft edge from the key, then remove key spill (along the key axis) inside the band; the colour
+  // goes straight into the output (its RGB channels are also the bleed's working buffer)
+  const rgba = new Uint8ClampedArray(N * 4);
   for (let i = 0; i < N; i++) {
     let r = R[i], g = G[i], b = B[i];
     const a = alpha[i];
@@ -147,15 +151,14 @@ export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = 
         b = Math.min(255, Math.max(0, b - kn * ax.a[2]));
       }
     }
-    out[i * 3] = Math.round(r); out[i * 3 + 1] = Math.round(g); out[i * 3 + 2] = Math.round(b);
+    rgba[i * 4] = Math.round(r); rgba[i * 4 + 1] = Math.round(g); rgba[i * 4 + 2] = Math.round(b);
   }
-  const A = new Uint8Array(N);
   let transparent = 0;
-  for (let i = 0; i < N; i++) { A[i] = Math.round(alpha[i] * 255); if (!A[i]) transparent++; }
+  for (let i = 0; i < N; i++) { const v = Math.round(alpha[i] * 255); rgba[i * 4 + 3] = v; if (!v) transparent++; }
 
   // 7. bleed the figure's colour into a=0 (3 passes, front by front)
   let filled = new Uint8Array(N);
-  for (let i = 0; i < N; i++) filled[i] = A[i] > 0 ? 1 : 0;
+  for (let i = 0; i < N; i++) filled[i] = rgba[i * 4 + 3] > 0 ? 1 : 0;
   for (let p = 0; p < C.BLEED_PASSES; p++) {
     const next = filled.slice();
     let any = false;
@@ -165,17 +168,15 @@ export function chromaCutout(src, w, h, { key = [0, 255, 255], channels = 4 } = 
       let cnt = 0, sr = 0, sg = 0, sb = 0;
       for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) {
         if (j < 0 || !filled[j]) continue;
-        cnt++; sr += out[j * 3]; sg += out[j * 3 + 1]; sb += out[j * 3 + 2];
+        cnt++; sr += rgba[j * 4]; sg += rgba[j * 4 + 1]; sb += rgba[j * 4 + 2];
       }
       if (!cnt) continue;
-      out[i * 3] = Math.round(sr / cnt); out[i * 3 + 1] = Math.round(sg / cnt); out[i * 3 + 2] = Math.round(sb / cnt);
+      rgba[i * 4] = Math.round(sr / cnt); rgba[i * 4 + 1] = Math.round(sg / cnt); rgba[i * 4 + 2] = Math.round(sb / cnt);
       next[i] = 1; any = true;
     }
     filled = next;
     if (!any) break;
   }
 
-  const rgba = new Uint8ClampedArray(N * 4);
-  for (let i = 0; i < N; i++) { rgba[i * 4] = out[i * 3]; rgba[i * 4 + 1] = out[i * 3 + 1]; rgba[i * 4 + 2] = out[i * 3 + 2]; rgba[i * 4 + 3] = A[i]; }
   return { rgba, stats: { key: k.map((v) => Math.round(v * 10) / 10), tIn: Math.round(tIn * 1e4) / 1e4, transparent: Math.round((transparent / N) * 1e4) / 1e4 } };
 }

@@ -108,8 +108,11 @@ export function stripStatus(art) {
 }
 
 const BATCH_DONE = ["done", "error", "cancelled"];
-/** Items of payload kind `kind` (strip, pose) of a finished batch that failed: [{actorUuid, error, code}] (stripErrorCode). */
-export function kindBatchFailures(rec, applyId, kind) {
+/**
+ * Items of payload kind `kind` (strip, pose, anchor, expr) of a finished batch that failed: [{actorUuid, error, code}]
+ * (stripErrorCode); `withPayload` adds the item's payload (the anchor / expression report needs its key and `then`).
+ */
+export function kindBatchFailures(rec, applyId, kind, { withPayload = false } = {}) {
   if (!rec || !BATCH_DONE.includes(rec.status)) return [];
   const ours = (rec.items ?? []).filter((i) => i?.meta?.apply === applyId && i.meta?.payload?.kind === kind);
   if (!ours.length) return [];
@@ -119,7 +122,7 @@ export function kindBatchFailures(rec, applyId, kind) {
   for (const it of ours) {
     const p = it.meta.payload, f = failed.get(it.id);
     const error = f ? String(f.error ?? "error") : (rec.status !== "done" && !settled.has(it.id) ? String(rec.error ?? rec.status) : "");
-    if (error) out.push({ actorUuid: p.actorUuid, error, code: stripErrorCode(error) });
+    if (error) out.push({ actorUuid: p.actorUuid, error, code: stripErrorCode(error), ...(withPayload ? { payload: p } : {}) });
   }
   return out;
 }

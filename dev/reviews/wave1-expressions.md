@@ -201,3 +201,48 @@ Counts: critical 0, high 2, medium 3, low 7.
 - Batch registration after a reload: the handler is registered on `aiImageGen.ready` (fired before ai-gen's poller
   starts) and again on `ready`. A result that arrives with Talking Heads off stays saved and retryable.
 - `onBatchUpdate` reports only records finished in the last 15 minutes, once per client.
+
+---
+
+## Fixes (wave 1)
+
+Fixer, 2026-11-25. Not committed. All fixes have regression tests in the new `dev/test-expr-wave1.mjs` (14 tests; it
+runs generate.mjs and workshop.mjs in Node with Foundry, the canvas and ai-gen's save / batch / depth-run stubbed;
+synthetic key-colour pictures go through the real chroma cutout). All TH dev tests pass (14 files) and all 40 ai-gen
+dev tests pass. ai-gen was not changed. The pose prompt text is unchanged.
+
+| Finding | Status | What changed | Test (`dev/test-expr-wave1.mjs`) |
+| --- | --- | --- | --- |
+| H1 | fixed | `gen-plan.mjs:181` `exprBatchFailures` (anchor + expr items, with the `then` keys a failed anchor did not send; `strip.mjs:115` `kindBatchFailures(..., {withPayload})`). `generate.mjs:434` `reportPictureFailures`, called from `onBatchUpdate` (`:451`): one warning per batch, per failure the tile status goes to `refused` / `failed` (in-memory progress, until reload). New keys `Notify.PicsBatchFailed`, `AnchorFailedPart`, `AnchorRefusedPart`, `ExprFailedPart`, `ExprRefusedPart`, `NotSentPart` (en + pl). Not done: a per-key error stored on the set (the tile falls back to "missing" after a reload). | `:175` |
+| H2 | fixed | `gen-plan.mjs:133-171` `pendingKeys`, `defaultSelection`, `missingSelection`, `pendingInJobs`. `workshop.mjs:100` default selection and `:673` "Select missing" leave out keys a pending batch brings (incl. `then` keys, strip, pose). `:472` the confirmation warns about pending keys (`Confirm.Pending`; a deliberate regeneration stays possible). `:614-618` Depth (tile and "selected") skips keys whose map is in a depth batch (`DepthPending`). | `:197`, `:209` |
+| M1 | fixed | `workshop.mjs:89` `inFlight`, set synchronously at the top of `#run` (`:438-440`) and `#depthFor` (`:614-622`), cleared in `finally` (also after a "no"). | `:233` |
+| M2 | fixed | `generate.mjs:408-431` depth queue per source batch + actor (`queueDepth` / `flushDepth` / `flushDepthQueue`); batch pictures go through `processBatchPicture` (`:747`, `deferDepth`), the queue is flushed as ONE depth batch when that batch record finishes (`onBatchUpdate` `:455`), fallback 30 s after the last picture (`DEPTH_FLUSH_MS`). A character now takes anchor + anchor depth + expressions + expressions depth + strip + pose = 6 records, not ~13. | `:250` |
+| M3 | fixed | Payload carries the source anchor's `keyColor` + `canvas` (`generate.mjs:705`, Now path `:678`); `processResult` uses them (`:525`, `:534`); old payloads fall back to the current anchor. | `:268` |
+| L1 | fixed | `gen-plan.mjs:93-116`: `calibrated` scales the OUTPUT part of `MEASURED_25` (280 / 1162 tokens) by ai-gen's growth above 2.4 MP (`outputGrowth`, same numbers as `scaleTokens`); callers pass the size (`generate.mjs:597`, `:857`, `:987`). | `:286` |
+| L2 | fixed | `generate.mjs:576` `regenerateDepth` writes only when `items[key].keyed` is still the one the map was made from; otherwise error code `changed`, nothing written. | `:304` |
+| L3 | fixed | Batch handler no longer records / announces strip and pose processing errors (`generate.mjs:777`, `:780`): it clears the tile's progress (back to "in a batch") and rethrows for ai-gen's retry; `onBatchUpdate` reports the final verdict once. Same for expression pictures (`processBatchPicture`, non-permanent errors). | `:318` |
+| L4 | fixed | (a) `processResult` returns early when the raw picture is already the anchor's / item's raw (`generate.mjs:518`): a replay uploads and orders nothing. (b) The `then` expressions go out only after `markAnchorThen` (`art.mjs:335`, new anchor field `thenAt` kept by `cleanAnchor` `:97`) wrote the marker (`generate.mjs:763`). (c) Paid sync depth maps are cached by keyed path until the flag write succeeds (`paidDepth`, `:505`): a retried handler reuses the map. | `:337` |
+| L5 | fixed | `generate.mjs:630`: a failing `saveCandidate` sets the tile to "failed" before rethrowing. | `:364` |
+| L6 | partial | `chroma.mjs`: channels as bytes, alpha / luma Float32, the colour work directly in the output RGBA (no `out` Float64 x3), queue N instead of 2N, the flood-fill stack freed early: ~30 bytes a pixel instead of ~90. Output bit-identical to the old implementation (hash check on three synthetic pictures). 2000x3000: peak RSS 444 MB -> 161 MB; time unchanged (~0.6 s). Not done: moving the cutout to a worker (the UI still freezes for that time). | `:375` |
+| L7 | moved | Moved to the stage fixer (owner of `depth-aigen.mjs`); not touched here. | - |
+
+### Measured cost corrections (2026-11-24/25)
+
+- Generative depth: `depth-plan.mjs:109-131` `GEN_DEPTH_MEASURED` + `measuredDepthCost`: measured tokens (2.5 Sunburst low
+  ~106 out, 2.6 Sunburst low ~447 out, prompt ~195 in) plus the references' own tokens as ai-gen plans them
+  (`genEstimate`), at the mode's rates; output grows above 2.4 MP. 720x1280 batch -> $0.0067 (table said $0.0156), 2.6
+  sync -> $0.0236. `generate.mjs:243` `depthPerMap` is used by the workshop figure, the batch submit check (`:346`) and,
+  through `calibratedDepthEstimate` (`:254`, `:297`), the sync engine's per-map question, so the GM's approval and the
+  checks compare the same figure. Applies only while ai-gen has its table guess (learned figures win).
+- Intro pose 2.6 Sunburst: `pose.mjs:42-71` `POSE_MEASURED_26` (low $0.0327, medium $0.0463 at 1024x1536, 1 reference,
+  sync) split into input (~576 reference + ~420 prompt tokens) and output, so a reference sheet adds its tokens and big
+  sizes grow; `estimatePose` passes the reference count (`generate.mjs:988`).
+- Tests: `:383`, `:405`. `dev/test-expr-depth-batch.mjs`: the "above the approval" case now uses a learned ai-gen figure
+  (a table guess is replaced by the measured usage).
+
+### Not verifiable without live Foundry
+
+The real ai-gen batch flow (hook order of `batchUpdate` vs the last handler call, lease takeover replays), the workshop
+rendering of the new warnings, and the real token counts of other portrait / reference sizes. The depth-flush relies on
+ai-gen firing `aiImageGen.batchUpdate` with a terminal status after the last item is ingested (`ingest.mjs` /
+`apply.mjs finishPatch`), with the 30 s debounce as a fallback.

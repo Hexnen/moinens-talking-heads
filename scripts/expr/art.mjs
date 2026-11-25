@@ -93,6 +93,8 @@ function cleanAnchor(raw) {
   a.keyColor = ["cyan", "magenta", "green"].includes(raw.keyColor) ? raw.keyColor : "cyan";
   const src = cleanPath(raw.src); if (src) a.src = src;
   a.at = Number.isFinite(raw.at) ? raw.at : 0;
+  // when the expressions this anchor was to send (a batch's `then`) went out: a replayed batch result sends them once
+  if (Number.isFinite(raw.thenAt)) a.thenAt = raw.thenAt;
   return a;
 }
 
@@ -323,6 +325,18 @@ export function revertExpression(art, key) {
   const [prev, ...rest] = it.history;
   const { history, ...cur } = it;
   a.sets[SET].items[key] = { label: it.label, origin: key === "neutral" && it.origin === "anchor" ? "anchor" : it.origin, ...prev, history: [...rest, cur].slice(0, MAX_HISTORY) };
+  return normalizeArt(a);
+}
+
+/**
+ * Mark that the expressions a batch anchor brought along (`then`) were sent, once (wave-1 L4: ai-gen may run a handler
+ * again when its marker could not be written). null = not this anchor (`raw` = its raw picture) or already marked.
+ */
+export function markAnchorThen(art, raw, at) {
+  const a = clone(normalizeArt(art));
+  const an = a.sets[SET].anchor;
+  if (!an || !raw || an.raw !== raw || Number.isFinite(an.thenAt)) return null;
+  an.thenAt = Number.isFinite(at) ? at : 0;
   return normalizeArt(a);
 }
 

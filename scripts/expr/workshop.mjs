@@ -7,7 +7,7 @@ import { normalizeArt, revertExpression, expressionStatus, revertStrip, pickPose
 import { STRIP_KEY, STRIP_DEFAULTS, STRIP_GEN, stripStatus, cleanCrop, cropRange } from "./strip.mjs";
 import { POSE_KEY, POSE_DEFAULTS, poseStatus, poseRefPaths } from "./pose.mjs";
 import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY, cleanLevel, cleanKeyId } from "./catalog.mjs";
-import { planJobs, overCap } from "./gen-plan.mjs";
+import { planJobs, overCap, defaultSelection, missingSelection, pendingInJobs, pendingKeys } from "./gen-plan.mjs";
 import {
   aigen, canGenerate, sourceOf, imageSize, estimateFor, runNow, runBatch, pendingBatches, progress, writeArt,
   regenerateDepth, startPolling, depthStatus, estimateGenDepth, styleRefFor, STYLE_SETTING, submitDepthBatch,
@@ -86,6 +86,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.levels = {};      // key -> 1..3 (this window; default 2)
     this.selected = null;  // Set of keys ("neutral" = the anchor), null = default selection
     this.busy = false;
+    this.inFlight = false; // set synchronously by #run / #depthFor before their first await (wave-1 M1: no double pay)
     this.canvasSize = null;
     this.stripCrop = null; // the band centre on the slider (null = the strip's own)
     this.hooks = [];
@@ -95,14 +96,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
 
   #art() { return normalizeArt(this.actor.getFlag(MODULE_ID, "art")); }
 
-  #defaultSelection(art) {
-    const set = art.sets[SET];
-    const sel = new Set(GENERATED_KEYS.filter((k) => !set.items[k]));
-    if (!set.anchor) { sel.add("neutral"); for (const k of GENERATED_KEYS) sel.add(k); }
-    if (stripStatus(art) === "missing") sel.add(STRIP_KEY);   // a refused character is not asked again by default
-    if (poseStatus(art) === "missing") sel.add(POSE_KEY);
-    return sel;
-  }
+  /** What the set lacks, minus what a pending batch is already bringing (gen-plan defaultSelection; wave-1 H2). */
+  #defaultSelection(art) { return defaultSelection(art, pendingBatches(this.actor.uuid)); }
 
   async _prepareContext() {
     const art = this.#art();
@@ -439,7 +434,13 @@ export class ExpressionWorkshop extends ApplicationV2 {
 
   /** Confirm the estimate, then run (Now: here, with progress on the tiles; Batch: submitted, results arrive later). */
   async #run(jobs) {
-    if (this.busy) return;
+    // one run at a time, from the first click on: a second click while the estimate / confirmation is open is ignored
+    if (this.busy || this.inFlight) return;
+    this.inFlight = true;
+    try { await this.#runConfirmed(jobs); } finally { this.inFlight = false; }
+  }
+
+  async #runConfirmed(jobs) {
     this.#fitPrefs();
     const p = { ...this.prefs, mode: this.prefs.mode === "batch" && aigen().providers.supportsBatchFor(this.prefs.provider, this.prefs.model) ? "batch" : "now" };
     const pics = !!(jobs.anchor || jobs.items.length);
@@ -466,9 +467,12 @@ export class ExpressionWorkshop extends ApplicationV2 {
     // a strip / pose alone may go Now although the mode is Batch (its model has no Batch API, e.g. 2.6 Sunburst)
     const extras = [est.strip, est.pose].filter(Boolean);
     const headMode = pics ? p.mode : extras.every((e) => e.mode === "batch") ? "batch" : "now";
+    // items a pending batch is already bringing (a deliberate regeneration stays possible, but never unnoticed)
+    const dup = pendingInJobs(jobs, pendingBatches(this.actor.uuid));
+    const dupLine = dup.length ? `<p class="notification warning">${esc(t("Confirm.Pending", { keys: dup.join(", ") }))}</p>` : "";
     const ok = await DialogV2.confirm({
       window: { title: t("Confirm.Title") },
-      content: `<p>${esc(t("Confirm.Text", { name: this.actor.name, model: est.modelLabel, mode: t(headMode === "batch" ? "Mode.batch" : "Mode.now") }))}</p><ul>${lines}</ul>
+      content: `${dupLine}<p>${esc(t("Confirm.Text", { name: this.actor.name, model: est.modelLabel, mode: t(headMode === "batch" ? "Mode.batch" : "Mode.now") }))}</p><ul>${lines}</ul>
         <p><strong>${esc(t("Estimate"))}: ${usd(est.total)}</strong></p><p class="hint">${esc(t(headMode === "batch" ? "Confirm.Batch" : "Confirm.Now"))}</p>`,
       rejectClose: false, modal: true
     });
@@ -607,7 +611,18 @@ export class ExpressionWorkshop extends ApplicationV2 {
 
   /** Make the maps of `keys` one after another (paid ones after #confirmDepth); through the Batch API: one batch. */
   async #depthFor(keys) {
+    if (this.busy || this.inFlight) return;
+    // a key whose map is already in a depth batch is not ordered again (wave-1 H2)
+    const inBatch = pendingKeys(pendingBatches(this.actor.uuid)).depth;
+    const skip = keys.filter((k) => inBatch.has(k));
+    if (skip.length) ui.notifications.warn(t("DepthPending", { keys: skip.join(", ") }));
+    keys = keys.filter((k) => !inBatch.has(k));
     if (!keys.length) return;
+    this.inFlight = true;
+    try { await this.#depthConfirmed(keys); } finally { this.inFlight = false; }
+  }
+
+  async #depthConfirmed(keys) {
     const c = await this.#confirmDepth(keys);
     if (!c) return;
     this.busy = true; this.render();
@@ -655,11 +670,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   static #onCheck() { aigen()?.batch?.checkBatches?.({ force: true }); }
 
   static #onSelectMissing() {
-    const art = this.#art();
-    this.selected = new Set(GENERATED_KEYS.filter((k) => !art.sets[SET].items[k] || expressionStatus(art, k) === "oldAnchor"));
-    if (!art.sets[SET].anchor) this.selected.add("neutral");
-    if (stripStatus(art) === "missing") this.selected.add(STRIP_KEY);
-    if (poseStatus(art) === "missing") this.selected.add(POSE_KEY);
+    this.selected = missingSelection(this.#art(), pendingBatches(this.actor.uuid));   // minus pending keys (wave-1 H2)
     this.render();
   }
 }

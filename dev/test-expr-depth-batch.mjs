@@ -85,11 +85,11 @@ function makeActor({ portrait = "worlds/invincible/portraits/rudy.webp" } = {}) 
 }
 const items = (a) => normalizeArt(a.getFlag(MODULE_ID, "art")).sets[SET].items;
 
-function stub({ per = 0.0156, submitError = null, runDepth = null } = {}) {
+function stub({ per = 0.0156, source = "table", submitError = null, runDepth = null } = {}) {
   const seen = { submits: [], runs: [], estimates: [] };
   globalThis.__stub = {
     typeConfig: {},
-    estimateInfo: (cfg, refs, mode) => { seen.estimates.push({ model: cfg.model, quality: cfg.quality, refs, mode, w: cfg.width, h: cfg.height }); return { display: per, source: "table", n: 0 }; },
+    estimateInfo: (cfg, refs, mode) => { seen.estimates.push({ model: cfg.model, quality: cfg.quality, refs, mode, w: cfg.width, h: cfg.height }); return { display: per, source, n: 0 }; },
     submit: async (o) => { seen.submits.push(o); if (submitError) throw submitError; return { id: `rec${seen.submits.length}`, status: "pending" }; },
     runDepth: async (o) => { seen.runs.push(o); if (runDepth) return runDepth(o); return { depthPath: `${SETDIR}/x.generative-r1_depth.png`, cost: 0 }; }
   };
@@ -137,7 +137,8 @@ await test("style example: no portrait map -> the anchor's map for expressions, 
 
 await test("not sent: per-map estimate above the approved one, no keyed picture; a 2.6 type model goes out as 2.5 Sunburst", async () => {
   const a = makeActor();
-  let seen = stub({ per: 0.05 });
+  // a learned figure above the approval (a table guess is replaced by the measured usage, see the wave-1 test)
+  let seen = stub({ per: 0.05, source: "learned" });
   let r = await G.submitDepthBatch(a, ["sad"], { approved: 0.0156 });
   assert.equal(seen.submits.length, 0); assert.deepEqual(r.skipped.map((s) => s.error), ["notApproved"]);
   assert.ok(notes.some(([lvl, m]) => lvl === "error" && m.includes("DepthProblem.notApproved")));

@@ -98,6 +98,39 @@ export const DEPTH_CODES = Object.freeze(["noDepthApi", "noWebGPU", "plan", "ext
 // IoU 0.975-0.984, local offsets 0-4 px: as good as 2.6 Sunburst sync ($0.0236), much better aligned than 2.5 Flare
 // batch (13-15 px drift). Sync (2.6 / the type's model, "now") and local Depth Anything stay selectable.
 
+/** OpenAI image-model rates, USD per 1M tokens (ai-gen providers/models.mjs OPENAI_RATES; Batch = half). */
+export const OPENAI_RATES = Object.freeze({ sync: Object.freeze({ textIn: 5, imageIn: 8, imageOut: 30 }), batch: Object.freeze({ textIn: 2.5, imageIn: 4, imageOut: 15 }) });
+/**
+ * Measured token usage of one generative map (OpenAI usage, 2026-11-24, Rudy's anchor / sad / laugh, 720x1280 out, two
+ * references at the 512 tier = 2 x 576 image tokens): 2.5 Sunburst low via Batch ~1347 in / ~106 out = $0.0067 a map
+ * (ai-gen's table said $0.0156: it counts 1536 tokens per reference and 196 output tokens); 2.6 Sunburst low sync $0.0236
+ * (same input -> ~447 output tokens). `textTokens` = the prompt part of the input (1347 - 1152).
+ */
+export const GEN_DEPTH_MEASURED = Object.freeze({
+  "gpt-image-2.5": Object.freeze({ low: Object.freeze({ outTokens: 106 }) }),
+  "gpt-image-2.6": Object.freeze({ low: Object.freeze({ outTokens: 447 }) })
+});
+export const GEN_DEPTH_TEXT_TOKENS = 195;
+const PX_FLAT = 2_400_000, PX_4K = 3840 * 2160;
+const growth = (w, h) => { const px = (Number(w) || 0) * (Number(h) || 0); return px > PX_FLAT ? 1 + 0.9 * Math.min(1, (px - PX_FLAT) / (PX_4K - PX_FLAT)) : 1; };
+const depthFamily = (model) => (/gpt-image-2\.6/i.test(String(model)) ? "gpt-image-2.6" : /gpt-image-2\.5/i.test(String(model)) ? "gpt-image-2.5" : "");
+
+/**
+ * USD of one generative map from MEASURED token usage, scaled to this request: the references' own image tokens
+ * (`refTokens`, as ai-gen plans them: generative.mjs genEstimate), the measured prompt and output tokens (output grows
+ * above 2.4 MP like ai-gen's table), at the mode's rates. Applies while ai-gen has only its table guess (`source`
+ * "table") for a measured family / quality; otherwise ai-gen's own figure `tableUSD` stays.
+ * @returns {{cost:number, source:string}}
+ */
+export function measuredDepthCost(tableUSD, { model = "", quality = "", source = "table", mode = "batch", refTokens, width = 0, height = 0 } = {}) {
+  const m = GEN_DEPTH_MEASURED[depthFamily(model)]?.[quality];
+  const ref = Number(refTokens);
+  if (source !== "table" || !m || !Number.isFinite(ref) || ref < 0) return { cost: tableUSD, source };
+  const r = mode === "batch" ? OPENAI_RATES.batch : OPENAI_RATES.sync;
+  const usd = (ref * r.imageIn + GEN_DEPTH_TEXT_TOKENS * r.textIn + m.outTokens * growth(width, height) * r.imageOut) / 1e6;
+  return { cost: Math.round(usd * 1e6) / 1e6, source: "measured" };
+}
+
 /** Engines the workshop offers for expression maps: the image model (paid, default) or local Depth Anything (free). */
 export const DEPTH_ENGINES = Object.freeze(["browser", "generative"]);
 export const cleanDepthEngine = (v) => (DEPTH_ENGINES.includes(v) ? v : "generative");

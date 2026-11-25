@@ -33,12 +33,39 @@ export const POSE_HISTORY = 5;
 export const POSE_MEASURED = Object.freeze({ low: 0.017, medium: 0.023, high: 0.053 });
 
 /**
- * Per-pose USD: the measured figure for gpt-image-2.5-sunburst while ai-gen has only its table guess (source "table"),
- * else `fallback` (gen-plan calibrated(): {cost, source}) or ai-gen's own figure.
+ * Measured sync cost per pose of GPT Image 2.6 Sunburst (2026-11-25, OpenAI usage, 1024x1536, ONE reference): low
+ * $0.0327, medium $0.0463 (ai-gen's table said ~$0.038 for low). Split into tokens so it scales: the input is one
+ * reference at the 512 tier (~576 image tokens) + the pose prompt (~420 text tokens) = ~$0.0067 sync, the rest is output
+ * (low ~866, medium ~1320 tokens). Each further reference (the reference sheet) adds its image tokens; output grows above
+ * 2.4 MP like ai-gen's table. 2.6 has no Batch API; a batch figure would be half.
  */
-export function poseCost(tableCost, { model = "", quality, mode = "batch", source = "table" } = {}, fallback = null) {
+export const POSE_MEASURED_26 = Object.freeze({ low: 0.0327, medium: 0.0463 });
+export const POSE_26_INPUT = Object.freeze({ refTokens: 576, textTokens: 420 });
+const RATES = Object.freeze({ sync: { textIn: 5, imageIn: 8, imageOut: 30 }, batch: { textIn: 2.5, imageIn: 4, imageOut: 15 } });
+const growth = (w, h) => { const px = (Number(w) || 0) * (Number(h) || 0); return px > 2_400_000 ? 1 + 0.9 * Math.min(1, (px - 2_400_000) / (3840 * 2160 - 2_400_000)) : 1; };
+
+/** 2.6 Sunburst pose cost from the measured tokens: `refs` references, `width` x `height`, mode "batch" | sync. */
+export function pose26Cost(quality, { refs = 1, mode = "sync", width = POSE_GEN.w, height = POSE_GEN.h } = {}) {
+  const total = POSE_MEASURED_26[quality];
+  if (!total) return null;
+  const s = RATES.sync, inUsd = (POSE_26_INPUT.refTokens * s.imageIn + POSE_26_INPUT.textTokens * s.textIn) / 1e6;
+  const outUsd = total - inUsd;
+  const sync = inUsd + Math.max(0, Math.round(refs) - 1) * POSE_26_INPUT.refTokens * s.imageIn / 1e6 + outUsd * growth(width, height);
+  return Math.round((mode === "batch" ? sync / 2 : sync) * 1e6) / 1e6;
+}
+
+/**
+ * Per-pose USD while ai-gen has only its table guess (source "table"): the measured figure for gpt-image-2.5-sunburst
+ * (POSE_MEASURED) and for gpt-image-2.6-sunburst (pose26Cost, `refs` references), else `fallback` (gen-plan
+ * calibrated(): {cost, source}) or ai-gen's own figure.
+ */
+export function poseCost(tableCost, { model = "", quality, mode = "batch", source = "table", refs = 1 } = {}, fallback = null) {
   const m = POSE_MEASURED[quality];
   if (source === "table" && m && /gpt-image-2\.5-sunburst/i.test(String(model))) return { cost: mode === "batch" ? m / 2 : m, source: "measured" };
+  if (source === "table" && /gpt-image-2\.6-sunburst/i.test(String(model))) {
+    const c = pose26Cost(quality, { refs, mode: mode === "batch" ? "batch" : "sync" });
+    if (c !== null) return { cost: c, source: "measured" };
+  }
   return fallback ?? { cost: tableCost, source };
 }
 
