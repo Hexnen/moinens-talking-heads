@@ -467,3 +467,5 @@ Każde znalezisko sprawdzone w kodzie przed decyzją.
 - Użytkownik: Omni-Man wyszedł dobrze.
 - **Na potem (użytkownik):** Szara ma we wszystkich trzech jakościach trzy nogi. To błąd anatomii modelu, nie jakości. Do rozwiązania później: sprawdzanie anatomii, poprawka promptu albo ponowna generacja.
 - Domyślna jakość póz: medium (decyzja użytkownika 2026-11-25).
+- Test promptu (Szara, medium): dopisek o wiernym stroju i anatomii usunął trzecią nogę na 2.5 ($0.023), 2.6 też poprawny ($0.047), ale portret Szarej to biust, więc dół stroju model zgaduje (body / spodnie / kozaki zmieniają się co generację). Dopisek trafia do promptu póz.
+- **Plan użytkownika:** później powstanie *character reference sheet* każdej postaci (cała sylwetka). Pozy biorą go jako drugą referencję, gdy istnieje (pole w fladze grafiki); do tego czasu dół stroju u postaci z portretem-biustem pozostaje zgadywany.
