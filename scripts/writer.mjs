@@ -21,6 +21,13 @@ let chain = Promise.resolve();
 /** Run one operation on THIS client (must be the writer). Serialised: the next starts after this one is written. */
 function applyHere(op) {
   const run = chain.then(async () => {
+    // the designated writer may have changed while this op waited in the queue (a higher-ranked GM connected): writing
+    // here now would race the new writer's own writes, so the op goes to it instead (wave-1 review L5)
+    const writer = stageWriter();
+    if (writer?.id !== game.user.id) {
+      if (!writer) throw new Error("noWriter");
+      return writer.query(QUERY_OP, op, { timeout: 8000 });
+    }
     const { state, changed, result } = applyOp(readStage(), op, { newId: () => foundry.utils.randomID(12) });
     if (result?.error) throw new Error(result.error);
     if (changed) await game.settings.set(MODULE_ID, STAGE_SETTING, state);
@@ -52,7 +59,16 @@ export async function stageOp(op) {
   const writer = stageWriter();
   if (!writer) throw new Error("noWriter");
   if (writer.id === game.user.id) return applyHere(op);
-  return writer.query(QUERY_OP, op, { timeout: 8000 });
+  try {
+    return await writer.query(QUERY_OP, op, { timeout: 8000 });
+  } catch (err) {
+    // our view of the writer was a moment behind (a hand-over): ask the current one once more
+    if (err?.message !== "notWriter") throw err;
+    const now = stageWriter();
+    if (!now) throw new Error("noWriter");
+    if (now.id === writer.id) throw err;
+    return now.id === game.user.id ? applyHere(op) : now.query(QUERY_OP, op, { timeout: 8000 });
+  }
 }
 
 export function registerWriter() {

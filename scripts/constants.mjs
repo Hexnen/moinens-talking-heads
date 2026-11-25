@@ -13,6 +13,12 @@ export function reducedMotion() {
   return own || !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 }
 
+/** A GPU texture (or picture probe) whose load failed is tried again after this long (wave-1 review L3): a network
+ *  blip must not keep a look flat for the session, and a broken file is not refetched every frame. */
+export const RETRY_MS = 30000;
+/** Is this cache record a failed load whose back-off is over? ({status: "error", failedAt} in performance.now() ms) */
+export const retryDue = (rec, now, wait = RETRY_MS) => rec?.status === "error" && now - (Number(rec.failedAt) || 0) >= wait;
+
 /**
  * Soft edges of a bust, the same in all three draw paths (CSS mask on .mth-img in module.css, depth-aigen.mjs and
  * depth-view.mjs shaders) and in the GM hit test. l = 0..1 inside the image (x right, y down).

@@ -17,7 +17,7 @@
 // same look / box; in a mixed crossfade only the side with depth (expr/swap.mjs glLayers), like depth-aigen.mjs.
 // Memory (phase 1b): one LRU in bytes over the colour ("c:<img>") and depth ("d:<depth>|<img>": its range is measured on
 // that cutout) textures, the same budget and protection as depth-aigen.mjs. Files come through expr/preload.mjs urlFor.
-import { EDGE_GLSL } from "./constants.mjs";
+import { EDGE_GLSL, reducedMotion, retryDue } from "./constants.mjs";
 import { glLayers, looksInUse } from "./expr/swap.mjs";
 import { SizedLru, MB, GPU_BUDGET, rgba8MipBytes } from "./expr/lru.mjs";
 import { urlFor } from "./expr/preload.mjs";
@@ -48,6 +48,37 @@ void main(){
   o = vec4(c.rgb * uBright, c.a) * uOpacity;
 }`;
 
+/**
+ * Draw after layout, not inside requestAnimationFrame (wave-1 perf P3). Reading a bust's rect in rAF forces any layout
+ * something else dirtied (Foundry's chat timestamps every 10 s: 6-9 ms) to run synchronously inside our frame, which
+ * dropped frames. Instead the rAF only nudges a 1 px sentinel; the ResizeObserver callback runs right after the
+ * browser's own layout of the same frame (before paint), where the rects are clean and current, and draws there.
+ * If the callback did not come (sentinel not laid out), the next request draws the pending frame itself.
+ */
+export class PostLayoutTicker {
+  constructor(parent, draw) {
+    this.draw = draw; this.pend = null; this.flip = false;
+    const el = this.el = document.createElement("div");
+    el.className = "mth-depth-tick";
+    parent.append(el);
+    this.ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => this.flush()) : null;
+    this.ro?.observe(el);
+  }
+  /** Queue one draw (args) for after this frame's layout. */
+  request(...args) {
+    if (this.pend) this.flush(); // the last one never got its callback: draw it now (one frame late)
+    this.pend = args;
+    if (!this.ro) { this.flush(); return; }
+    this.flip = !this.flip;
+    this.el.style.width = this.flip ? "2px" : "1px";
+  }
+  flush() { const a = this.pend; if (!a) return; this.pend = null; this.draw(...a); }
+  cancel() { this.pend = null; }
+}
+
+/** The stage is not shown (hideLocal, combat view hidden): nothing to draw, no loop (render() wakes the view). */
+export const stageHidden = (stage) => !stage?.isConnected || !!stage.classList?.contains("is-hidden");
+
 const loadImage = (src) => new Promise((res, rej) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = rej; im.src = src; });
 
 export class DepthView {
@@ -61,6 +92,36 @@ export class DepthView {
     c.className = "mth-depth";
     const gl = this.gl = c.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: false });
     if (!gl) throw new Error("no webgl2");
+    this.lost = false;
+    this.#initGl();
+    // key -> {status: loading|ready|error|evicted, promise, tex, w, h, dn?, failedAt?}
+    this.tex = new SizedLru({ budget: GPU_BUDGET, onEvict: (_k, r) => { if (r.tex && !this.lost && !gl.isContextLost()) gl.deleteTexture(r.tex); r.status = "evicted"; } });
+    this.looks = new Map(); // entry id -> {x, y}
+    this.focus = false; this.last = 0; this.raf = 0; this.active = false;
+    this.pointer = null;
+    this.ticker = new PostLayoutTicker(stage, (nodes, time, dt) => this.draw(nodes, time, dt));
+    window.addEventListener("pointermove", (e) => { this.pointer = { x: e.clientX, y: e.clientY, t: performance.now() }; }, { passive: true });
+    document.addEventListener("visibilitychange", () => this.wake());
+    // context loss (GPU reset, driver update, the page's context cap): without preventDefault the browser never gives
+    // it back. The textures died with it; the busts show their flat <img> until it is restored (review M1).
+    c.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault(); this.lost = true;
+      cancelAnimationFrame(this.raf); this.raf = 0; this.ticker.cancel();
+      this.tex.clear({ free: false });
+      for (const [, n] of this.getNodes()) n.el.classList.remove("depth-live");
+    });
+    c.addEventListener("webglcontextrestored", () => {
+      try { this.#initGl(); } catch (err) { console.warn("moinens-talking-heads | depth canvas: no restore", err); return; }
+      this.tex.clear({ free: false }); this.lost = false;
+      console.info("moinens-talking-heads | depth canvas: WebGL context restored");
+      this.wake();
+    });
+    stage.append(c);
+  }
+
+  /** Program, uniforms and fixed state on the (new or restored) context. */
+  #initGl() {
+    const gl = this.gl;
     const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
     const p = this.prog = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p);
@@ -68,19 +129,14 @@ export class DepthView {
     this.u = Object.fromEntries(["uCol", "uDep", "uLook", "uDN", "uFocusD", "uBright", "uFlip", "uLod", "uOpacity", "uFrame"].map((k) => [k, gl.getUniformLocation(p, k)]));
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.SCISSOR_TEST);
-    // key -> {status: loading|ready|error|evicted, promise, tex, w, h, dn?}
-    this.tex = new SizedLru({ budget: GPU_BUDGET, onEvict: (_k, r) => { if (r.tex && !gl.isContextLost()) gl.deleteTexture(r.tex); r.status = "evicted"; } });
-    this.looks = new Map(); // entry id -> {x, y}
-    this.focus = false; this.last = 0; this.raf = 0;
-    this.pointer = null;
-    window.addEventListener("pointermove", (e) => { this.pointer = { x: e.clientX, y: e.clientY, t: performance.now() }; }, { passive: true });
-    document.addEventListener("visibilitychange", () => this.wake());
-    stage.append(c);
   }
 
   setFocus(f) { this.focus = f; this.wake(); }
 
-  wake() { if (!this.raf) this.raf = requestAnimationFrame((t) => this.frame(t)); }
+  wake() { if (!this.raf && !this.lost) this.raf = requestAnimationFrame((t) => this.frame(t)); }
+
+  /** Did this look's textures fail to load (retried after a back-off)? The preloader does not wait for those. */
+  failed(e) { return !!e?.depth && [this.tex.peek(`c:${e.img}`), this.tex.peek(`d:${e.depth}|${e.img}`)].some((r) => r?.status === "error"); }
 
   /** Resolves once this entry's colour + depth textures are on the GPU (or failed): an entrance waits for it so the
    *  bust does not swap from the flat <img> to the depth drawing halfway up. */
@@ -95,14 +151,17 @@ export class DepthView {
 
   /** The ready texture record (marked as just used), else null (and loading starts unless it is loading / failed). */
   texture(key, src, depthOf = null) {
-    const have = this.tex.get(key);
+    if (this.lost) return null; // nothing loads onto a lost context (it would never become ready)
+    let have = this.tex.get(key);
+    // a failed load is retried after a back-off: a network blip must not keep the look flat for the session (L3)
+    if (have && retryDue(have, performance.now())) { this.tex.delete(key); have = null; }
     if (have) return have.status === "ready" ? have : null;
     const gl = this.gl;
     const rec = { status: "loading", promise: null, tex: null, w: 0, h: 0 };
     this.tex.set(key, rec, 0);
     rec.promise = (async () => {
       const im = await loadImage(urlFor(src));
-      if (this.tex.peek(key) !== rec || gl.isContextLost()) return; // evicted / context lost meanwhile
+      if (this.tex.peek(key) !== rec || this.lost || gl.isContextLost()) return; // evicted / context lost meanwhile
       const t = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !depthOf);
@@ -119,7 +178,7 @@ export class DepthView {
       rec.status = "ready";
       this.trim();
       this.wake();
-    })().catch((e) => { if (rec.status === "loading") rec.status = "error"; console.warn("moinens-talking-heads | depth texture", src, e); });
+    })().catch((e) => { if (rec.status === "loading") { rec.status = "error"; rec.failedAt = performance.now(); } console.warn("moinens-talking-heads | depth texture", src, e); });
     return null;
   }
 
@@ -152,18 +211,25 @@ export class DepthView {
 
   frame(t) {
     this.raf = 0;
-    if (document.hidden) return;
-    const nodes = [...this.getNodes().entries()].filter(([, n]) => n.el.isConnected && glLayers(n).length);
-    if (!nodes.length) { this.clear(); return; }
-    this.raf = requestAnimationFrame((tt) => this.frame(tt));
-    // every display frame (no 30 fps cap: it made the breathing look stop-motion next to the CSS motion)
+    if (document.hidden || this.lost || stageHidden(this.stage)) { this.ticker.cancel(); return; } // render() wakes it when shown (L1)
+    const all = this.getNodes();
+    const nodes = [...all.entries()].filter(([, n]) => n.el.isConnected && glLayers(n).length);
+    // motion state of busts that left the stage (entry ids are new on every show, L7)
+    if (this.looks.size > nodes.length) for (const id of this.looks.keys()) if (!all.has(id)) this.looks.delete(id);
+    this.active = nodes.length > 0;
+    if (!nodes.length) { this.ticker.cancel(); this.clear(); return; }
+    // every display frame (no 30 fps cap: it made the breathing look stop-motion next to the CSS motion). Reduced
+    // motion: no sway, no pointer turn, so one frame per change (layout, focus, loads and the drag wake it), no loop (M3)
+    if (!reducedMotion()) this.raf = requestAnimationFrame((tt) => this.frame(tt));
     const dt = Math.min(0.1, (t - this.last) / 1000); this.last = t;
-    this.draw(nodes, t / 1000, dt);
+    this.ticker.request(nodes, t / 1000, dt);
   }
 
   clear() { const gl = this.gl; gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); }
 
   draw(nodes, time, dt) {
+    if (this.lost || this.gl.isContextLost()) return;
+    const still = reducedMotion();
     const gl = this.gl, c = this.canvas, sr = this.stage.getBoundingClientRect();
     const k = Math.min(window.devicePixelRatio || 1, 1.5);
     const W = Math.round(sr.width * k), H = Math.round(sr.height * k);
@@ -188,9 +254,9 @@ export class DepthView {
       if (w < 2 || h < 2 || x > W || y > H || x + w < 0 || y + h < 0) continue;
       // look: idle sway + pointer turn, eased
       const ph = n.phase;
-      let tx = Math.sin(time * 0.33 + ph) * 0.6 + Math.sin(time * 0.11 + ph * 2) * 0.4;
-      let ty = Math.sin(time * 0.24 + ph * 1.7) * 0.35;
-      const p = this.pointer;
+      let tx = still ? 0 : Math.sin(time * 0.33 + ph) * 0.6 + Math.sin(time * 0.11 + ph * 2) * 0.4;
+      let ty = still ? 0 : Math.sin(time * 0.24 + ph * 1.7) * 0.35;
+      const p = still ? null : this.pointer;
       if (p && performance.now() - p.t < 4000) {
         const cx = r.left + r.width / 2, cy = r.top + r.height * 0.3;
         const near = Math.max(0, 1 - Math.hypot((p.x - cx) / (r.width * 2.2), (p.y - cy) / (r.height * 1.6)));
@@ -198,14 +264,14 @@ export class DepthView {
         ty = ty * (1 - near) + Math.max(-1, Math.min(1, (p.y - cy) / (r.height * 1.2))) * near;
       }
       const L = this.looks.get(id) ?? { x: tx, y: ty };
-      const ease = 1 - Math.exp(-dt / 0.35);
+      const ease = still ? 1 : 1 - Math.exp(-dt / 0.35);
       L.x += (tx - L.x) * ease; L.y += (ty - L.y) * ease;
       this.looks.set(id, L);
       const amp = n.focus ? 0.03 : 0.022;
       const opacity = Number(getComputedStyle(n.el).opacity) || 0;
       gl.viewport(x, H - (y + h), w, h); gl.scissor(Math.max(0, x), Math.max(0, H - (y + h)), w, h);
       const bT = this.focus && !n.focus && !n.dragging ? 0.6 : 1;
-      n.bright = n.bright === undefined ? bT : n.bright + (bT - n.bright) * kB;
+      n.bright = n.bright === undefined || still ? bT : n.bright + (bT - n.bright) * kB;
       for (const [c1, d1, weight] of layers) {
         if (!c1 || weight <= 0.001) continue;
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c1.tex);

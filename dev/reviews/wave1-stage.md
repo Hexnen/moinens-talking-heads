@@ -184,3 +184,51 @@ Counts: High 0, Medium 3, Low 9.
 - Scene change clear: only the writer acts, once per activation.
 - Reduced motion on the DOM side: no breath/nods/FLIP/rise, crossfades become cuts, CSS transitions off, live switch
   handled (`onReducedChange`). (Depth side: see M3.)
+
+---
+
+## Fixes (wave 1)
+
+Stage fixer, 2026-11-25. Not committed. Tests: new `dev/test-stage-wave1.mjs` (15 tests); all TH dev tests and all ai-gen dev
+tests are green. Lane 1 was used live as GM `claude`, from a headed Chrome on the 165 Hz screen with
+`framePacing=display` (reset to `even` afterwards). Perf numbers: dev/reviews/wave1-perf.md, section "Stage fixes".
+
+| # | Status | What changed | Test |
+|---|---|---|---|
+| M1 | fixed | `depth-view.mjs`: program setup moved to `#initGl`. On `webglcontextlost`: `preventDefault`, `lost`, the LRU cleared without freeing, `depth-live` removed, loop stopped. `texture()` starts nothing while lost, and `draw` / `frame` bail. On restore: rebuild + `wake`. | test-stage-wave1 "DepthView: context loss" |
+| M2 | fixed | `stage.mjs reconcileOrder()`: during a drag, `shownOrder` reconciles `drag.order` and `drag.start` with the state (ids that left are dropped, new ones go to their state index). `dragTick` only reads standing busts, and moving the dragged id keeps the places of ids still waiting to enter. | reconcileOrder |
+| M3 | fixed | Reduced motion: DepthView has no sway and no pointer turn and snaps the dim. AigenDepthView skips `stepMotion` (static parallax, light at its amount), gets no pointer wakes and draws one frame per change (no loop) in both renderers. | DepthView reduced / AigenDepthView reduced; live: 0 draws/s with reduced on, 165/s after |
+| L1 | fixed | `frame()` stops on a hidden stage (`is-hidden`); `render()` wakes it. The ai-gen pointermove wakes only while a depth bust was drawn in the last frame (`active`). | tests + live: hideLocal 0 draws/s, 166/s once shown; empty stage + pointer 990 -> 0 depth frames / 6 s |
+| L2 | fixed | A failed probe is removed from `probing` (retried on the next apply / swap). `hitTest` falls back to the box (edgeFade > 0.25) when no alpha map exists. | (DOM; `prunable`/`alphaFacts` pure parts tested) |
+| L3 | fixed | Both renderers store `failedAt` and retry an error record after `RETRY_MS` (30 s, constants.mjs `retryDue`). New `failed(look)`: `runPreload` no longer counts such looks as busy. | retryDue, DepthView / Aigen retry |
+| L4 | fixed | `blur` clears `press`; a pointermove without the primary button (`buttons & 1`) ends the press before `beginDrag`. | not testable in node (window events); code read |
+| L5 | fixed | `writer.applyHere` re-checks the writer inside the queued step and forwards the op to the new writer (`query`). `stageOp` retries once when the writer it asked answers `notWriter`. | writer hand-over test |
+| L6 | fixed | Expression errors show `MTH.Err.Code.<code>` (fallback `.other`), never the raw code. The aria-label is `MTH.Stage.Label`. 10 keys added in en + pl. | errKey + key presence |
+| L7 | fixed | Per-path maps (probing, aspect, alphaMap, headTop, fullFrames, opaqueBoxes) above 64 paths drop every path no bust uses (`prunable`, on every render). Depth `motions` / `looks` are pruned in `frame()` for ids no longer on stage (also expressions-review L7: depth-aigen). | prunable, pruning tests |
+| L8 | fixed | `placeHud` measures the two layouts only when the bar's content changes (cached by key), and follows every 150 ms only for 1.2 s after something that may move the bust (`syncHud`, `layout`). An open bar costs nothing at rest. | not in node; code read |
+| L9 | fixed | `escapeElsewhere()`: Escape in inputs / textarea / select / contenteditable / `.application` / `.app` / `dialog` is no longer swallowed by the bar. | escapeElsewhere |
+
+Perf items (wave1-perf.md) in these files:
+- **P1 probe.** `decodeAlpha`: the bytes come through `fetchInto` (shared preload cache), with a direct fetch if it failed. The size
+  comes from the PNG/WebP/GIF header (`imageSize`; JPEG and EXIF files get a full off-thread decode). One
+  `createImageBitmap(blob, {resize to 128 px, "low"})` follows. There is no `HTMLImageElement` decode on the main thread any more.
+  - Visual side effect, measured on 30 pictures in the world: the downscale filter differs from the old canvas path, so for 6 of
+    30 the first opaque row (name tag) moves by 1 of 128 rows (<= 0.8 % of the bust height). Cutout / full-frame detection
+    matched for all 30.
+- **P3 forced layout.** `PostLayoutTicker` (depth-view.mjs): the rAF only resizes a 1 px sentinel, and the draw runs in its
+  ResizeObserver callback after the browser's own layout in the same frame. The rects are the same `getBoundingClientRect`
+  values, so placement is identical, with no lag. A missed callback is drawn by the next request.
+- **Item 6.**
+  - The empty-stage pointer wakes are gone (L1).
+  - Head drop-shadow off on `depth-live` busts (`:not(.is-xf)`); the name tag gets the same filter variants itself. Live:
+    head filter `none`, name `drop-shadow(0 8px 18px .6)` on the focus.
+  - Mixed crossfades get `is-xf` (filter back at once, no 600 ms transition).
+  - Cold-show arrivals are batched in one rAF (`flushArrivals`: one snapshot + layout + FLIP). Busts that arrive together rise
+    with the normal 70 ms stagger instead of separately.
+- **P6 ai-gen getParameter.** `parallax-gl.mjs` caches `MAX_TEXTURE_SIZE` and the anisotropy extension + limit per renderer
+  (not when the context is lost). Test: moinens-ai-gen `dev/test-parallax-gl-params.mjs`, 3 tests.
+
+Not verified live: context loss/restore (forced loss not triggered), drag during another bust's exit, phantom drag after
+Alt-Tab, writer hand-over between two GMs, player error texts, HUD follow timing, Escape in a sheet, the DepthView
+fallback renderer (ai-gen was active; it is covered by node tests only), and GPU cost of the removed head filters (no
+util x clock A/B taken).

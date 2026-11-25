@@ -27,7 +27,7 @@
 // - reduced motion (prefers-reduced-motion or the client setting): cuts only (no FLIP, rise, breath, speech; the drag still follows the pointer).
 import { MODULE_ID, edgeFade, reducedMotion } from "./constants.mjs";
 import { XF_MS, xfWeights, xfMode, xfHold, lookOf, sameLook, planSwap, looksInUse } from "./expr/swap.mjs";
-import { urlFor, preload, setInUse } from "./expr/preload.mjs";
+import { urlFor, preload, setInUse, fetchInto } from "./expr/preload.mjs";
 import { canChangeExpression } from "./expr/expressions.mjs";
 import { DepthView } from "./depth-view.mjs";
 import { AigenDepthView } from "./depth-aigen.mjs";
@@ -169,6 +169,7 @@ function layout({ first = null } = {}) {
   });
   if (first) playFlip(first);
   depth?.wake();
+  if (menu) kickHud(); // the bust under an open bar may glide now
 }
 
 function mount() {
@@ -176,7 +177,7 @@ function mount() {
   const host = document.getElementById("interface") ?? document.body;
   root = document.createElement("section");
   root.id = "mth-stage";
-  root.setAttribute("aria-label", "Talking Heads");
+  root.setAttribute("aria-label", game.i18n.localize("MTH.Stage.Label"));
   row = document.createElement("div");
   row.className = "mth-row";
   root.append(row);
@@ -197,29 +198,107 @@ function mount() {
   measure();
 }
 
-/** First row with alpha > 32 (fraction of the height) and the aspect of an image. Cached per src. */
+/**
+ * Pixel size of a PNG / WebP / GIF from its first bytes (no decode), or null (JPEG, AVIF, unknown, or a file whose EXIF
+ * orientation may turn it: those are measured by a full decode instead, which applies the orientation like the <img>).
+ * @param {Uint8Array} b
+ */
+export function imageSize(b) {
+  if (!b || b.length < 30) return null;
+  const u32be = (i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const u16le = (i) => b[i] | (b[i + 1] << 8), u24le = (i) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+  const str = (i, n) => String.fromCharCode(...b.subarray(i, i + n));
+  const ok = (w, h) => (w > 0 && h > 0 ? { w, h } : null);
+  if (b[0] === 0x89 && str(1, 3) === "PNG") {
+    if (str(12, 4) !== "IHDR") return null;
+    // an eXIf chunk before the pixels: the browser may rotate the picture
+    for (let i = 8; i + 8 <= b.length;) { const len = u32be(i), type = str(i + 4, 4); if (type === "eXIf") return null; if (type === "IDAT") break; i += 12 + len; }
+    return ok(u32be(16), u32be(20));
+  }
+  if (str(0, 4) === "RIFF" && str(8, 4) === "WEBP") {
+    const kind = str(12, 4);
+    if (kind === "VP8X") return b[20] & 0x08 ? null : ok(u24le(24) + 1, u24le(27) + 1); // 0x08: has EXIF
+    if (kind === "VP8L") { if (b[20] !== 0x2f) return null; const v = (b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24)) >>> 0; return ok((v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1); }
+    if (kind === "VP8 ") { if (b[23] !== 0x9d || b[24] !== 0x01 || b[25] !== 0x2a) return null; return ok(u16le(26) & 0x3fff, u16le(28) & 0x3fff); }
+    return null;
+  }
+  if (str(0, 4) === "GIF8") return ok(u16le(6), u16le(8));
+  return null;
+}
+
+/** What one probe learns from a 128 px high alpha copy `a` (w x h): first opaque row, cutout or full frame. Pure. */
+export function alphaFacts(a, w, h) {
+  let clear = 0;
+  for (let i = 0; i < w * h; i++) if (a[i] < 10) clear++;
+  let y = 0;
+  outer: for (; y < h; y++) for (let x = 0; x < w; x++) if (a[y * w + x] > 32) break outer;
+  // already a cutout = more than 5% (nearly) transparent pixels (proposal §7.3); otherwise a full-frame picture
+  return { headTop: y / h, frame: clear <= 0.05 * w * h };
+}
+
+/**
+ * The 128 px alpha copy of a picture, decoded OFF the main thread (wave-1 perf P1: the old Image + drawImage path
+ * decoded the full picture synchronously inside the 2D canvas, 13-21 ms per depth picture, at every show and cold swap).
+ * Bytes come through the preloader (one fetch, shared with every other loader); the size is read from the header
+ * where possible, else from a full off-thread decode; createImageBitmap(blob) decodes on a worker thread.
+ */
+const routeOf = (p) => (/^(https?:|blob:)/i.test(p) ? p : foundry.utils.getRoute(String(p).replace(/^\/+/, "")));
+async function decodeAlpha(src) {
+  await fetchInto(src); // (a failed preload stays failed in its cache: then fetch it here directly)
+  const u = urlFor(src);
+  const res = await fetch(u.startsWith("blob:") ? u : routeOf(src));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  let size = imageSize(new Uint8Array(await blob.slice(0, 4096).arrayBuffer()));
+  let full = null;
+  if (!size) { full = await createImageBitmap(blob); size = { w: full.width, h: full.height }; }
+  try {
+    const h = 128, w = Math.max(1, Math.round(128 * size.w / size.h));
+    const bm = await createImageBitmap(full ?? blob, { resizeWidth: w, resizeHeight: h, resizeQuality: "low" });
+    const g = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
+    g.drawImage(bm, 0, 0); bm.close();
+    const d = g.getImageData(0, 0, w, h).data;
+    const a = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
+    return { aspect: size.w / size.h, w, h, a };
+  } finally { full?.close(); }
+}
+
+/** First row with alpha > 32 (fraction of the height) and the aspect of an image. Cached per src; a failed probe is
+ *  forgotten, so the next apply / swap of that picture tries again (review L2). */
 const probing = new Map();
 function probe(src) {
   if (!probing.has(src)) probing.set(src, (async () => {
     headTop.set(src, 0);
     try {
-      const im = new Image(); im.crossOrigin = "anonymous"; im.src = urlFor(src); await im.decode();
-      aspect.set(src, im.naturalWidth / im.naturalHeight);
-      const h = 128, w = Math.max(1, Math.round(128 * im.naturalWidth / im.naturalHeight));
-      const c = new OffscreenCanvas(w, h); const g = c.getContext("2d", { willReadFrequently: true });
-      g.drawImage(im, 0, 0, w, h);
-      const d = g.getImageData(0, 0, w, h).data;
-      const a = new Uint8Array(w * h); let clear = 0;
-      for (let i = 0; i < w * h; i++) { a[i] = d[i * 4 + 3]; if (a[i] < 10) clear++; }
-      alphaMap.set(src, { w, h, a });
-      // already a cutout = more than 5% (nearly) transparent pixels (proposal §7.3); otherwise a full-frame picture
-      if (clear <= 0.05 * w * h) fullFrames.add(src); else fullFrames.delete(src);
-      let y = 0;
-      outer: for (; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 32) break outer;
-      headTop.set(src, y / h);
-    } catch { /* keep 0 */ }
+      const r = await decodeAlpha(src);
+      aspect.set(src, r.aspect);
+      alphaMap.set(src, { w: r.w, h: r.h, a: r.a });
+      const f = alphaFacts(r.a, r.w, r.h);
+      if (f.frame) fullFrames.add(src); else fullFrames.delete(src);
+      headTop.set(src, f.headTop);
+    } catch (err) {
+      probing.delete(src); // keep headTop 0 / the default aspect for now; retried on the next apply or swap
+      console.debug(`${MODULE_ID} | probe`, src, err);
+    }
   })());
   return probing.get(src);
+}
+
+/** Keys of a per-path cache to drop: when it holds more than `max`, every key not in use (pure; review L7). */
+export function prunable(keys, inUse, max) {
+  const all = [...keys];
+  if (all.length <= max) return [];
+  const keep = new Set(inUse);
+  return all.filter((k) => !keep.has(k));
+}
+
+/** The per-picture caches grow with every new picture (the workshop writes a new path per generation): beyond
+ *  PATH_CACHE_MAX pictures, forget the ones no bust shows, fades to or loads (a later swap probes them again). */
+const PATH_CACHE_MAX = 64;
+function prunePathCaches() {
+  const drop = prunable(new Set([...probing.keys(), ...aspect.keys(), ...alphaMap.keys()]), pathsInUse(), PATH_CACHE_MAX);
+  for (const p of drop) { probing.delete(p); aspect.delete(p); alphaMap.delete(p); headTop.delete(p); fullFrames.delete(p); opaqueBoxes.delete(p); }
 }
 
 /* ---------------- one bust ---------------- */
@@ -359,24 +438,41 @@ function apply(n, e) {
     n.img.src = urlFor(e.img);
     const ready = [probe(e.img)];
     if (depth && e.depth && n.waiting) ready.push(Promise.race([depth.preload(e), new Promise((r) => setTimeout(r, 2500))]));
-    Promise.all(ready).then(() => {
-      if (n.entry.img !== e.img || !n.el.isConnected) return;
-      n.look = lookOf(n.entry);
-      n.el.style.setProperty("--mth-head-top", headTop.get(e.img) ?? 0);
-      n.frame = fullFrames.has(e.img);
-      n.el.classList.toggle("is-frame", n.frame);
-      const first = snapshot();
-      const wasWaiting = n.waiting;
-      if (wasWaiting) { n.waiting = false; n.el.classList.remove("is-waiting"); }
-      layout({ first });
-      if (wasWaiting && !n.exiting) enter(n);
-      syncChrome();
-    });
+    Promise.all(ready).then(() => arrive(n, e));
   }
   n.name.textContent = e.name;
   n.el.classList.toggle("is-flipped", !!e.flip);
   n.el.style.setProperty("--mth-offset", e.offsetY ?? 0);
   syncDepthClass(n);
+}
+
+/**
+ * A probed picture is ready: the bust takes its look and (when it was waiting) joins the row. Arrivals within one frame
+ * are applied together, with ONE snapshot + layout + FLIP for the row (perf item 6: a cold show of N busts re-laid the
+ * row and restarted every glide N times).
+ */
+let arrivals = [], arrivalRaf = 0;
+function arrive(n, e) {
+  arrivals.push([n, e]);
+  if (!arrivalRaf) arrivalRaf = requestAnimationFrame(flushArrivals);
+}
+function flushArrivals() {
+  arrivalRaf = 0;
+  const list = arrivals.filter(([n, e]) => n.entry.img === e.img && n.el.isConnected); arrivals = [];
+  if (!list.length) return;
+  const first = snapshot();
+  const entering = [];
+  for (const [n, e] of list) {
+    n.look = lookOf(n.entry);
+    n.el.style.setProperty("--mth-head-top", headTop.get(e.img) ?? 0);
+    n.frame = fullFrames.has(e.img);
+    n.el.classList.toggle("is-frame", n.frame);
+    if (n.waiting) { n.waiting = false; n.el.classList.remove("is-waiting"); if (!n.exiting) entering.push(n); }
+    syncDepthClass(n);
+  }
+  layout({ first });
+  entering.forEach((n, i) => enter(n, Math.min(420, STAGGER_MS * i)));
+  syncChrome();
 }
 
 /** has-depth follows the look SHOWN (not the entry while its new expression still loads). The depth canvas only
@@ -431,6 +527,8 @@ async function swapLook(n, want) {
   const mode = xfMode(n.look, want, (l) => !!depth?.has?.(l));
   const hold = xfHold(mode, n.look);
   const xf = n.xf = { mode, hold, to: want, im, tok, start: t0, anims: [] };
+  // a flat <img> fades in or out under the head: it needs the head's filter (shadow / dim) back meanwhile (module.css)
+  n.el.classList.toggle("is-xf", mode === "mix");
   if (mode !== "dom") {
     // GL draws both layers ("gl") or the side with depth ("mix"), with the bust's motion. The clock is a target-less
     // Web Animation, so the GL fade keeps the page's animation rate (DevTools / recorder slow motion) like the DOM.
@@ -481,6 +579,7 @@ function watchXf(n, xf) {
 function endXf(n, forward) {
   const x = n.xf; if (!x) return;
   n.xf = null; x.clock?.cancel(); clearTimeout(x.watch);
+  n.el.classList.remove("is-xf");
   if (forward) commitLook(n, x.to, x.im, x.start);
   else { x.im.remove(); if (depth?.has?.(n.look)) n.el.classList.add("depth-live"); } // back to the shown look, as drawn
   x.anims?.forEach((a) => a.cancel());
@@ -608,13 +707,25 @@ function hitTest(x, y) {
   for (const [id, n] of list) {
     const r = n.img.getBoundingClientRect();
     if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-    const m = alphaMap.get(n.look?.img ?? n.entry.img); if (!m) continue;
     let u = (x - r.left) / r.width; if (n.entry.flip) u = 1 - u;
     const v = (y - r.top) / r.height;
+    const m = alphaMap.get(n.look?.img ?? n.entry.img);
+    if (!m) { if (edgeFade(u, v, !!n.frame) > 0.25) return id; continue; } // not probed (failed load): the box (L2)
     const a = m.a[Math.min(m.h - 1, Math.floor(v * m.h)) * m.w + Math.min(m.w - 1, Math.floor(u * m.w))];
     if (a * edgeFade(u, v, !!n.frame) > 64) return id; // the faded edges let the click through, as they look
   }
   return null;
+}
+
+/** The i18n key of an error code (setExpression / writer errors), never the raw code (review L6). */
+export const ERR_CODES = Object.freeze(["notOwner", "notPermitted", "noWriter", "notWriter", "noEntry", "noActor", "noSet", "noKey"]);
+export const errKey = (err) => (ERR_CODES.includes(err?.message) ? `MTH.Err.Code.${err.message}` : "MTH.Err.Code.other");
+
+/** Escape meant for something else: typing in a field, or inside an application window / dialog (review L9). */
+export function escapeElsewhere(t) {
+  if (!t || typeof t.closest !== "function") return false;
+  if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? "")) return true;
+  return !!t.closest(".application, .app, dialog, [contenteditable=''], [contenteditable='true']");
 }
 
 function hudButton(action, icon, key) {
@@ -655,7 +766,7 @@ function mountHud() {
       }
     } catch (err) {
       console.warn(`${MODULE_ID} | head bar`, err);
-      if (b.dataset.action === "setExpr") ui.notifications?.warn(game.i18n.format("MTH.Err.Expression", { error: err?.message ?? err }));
+      if (b.dataset.action === "setExpr") ui.notifications?.warn(game.i18n.format("MTH.Err.Expression", { error: game.i18n.localize(errKey(err)) }));
     }
     syncHud();
   });
@@ -679,7 +790,7 @@ function mountHud() {
       setHover(hitTest(ev.clientX, ev.clientY));
     }, { passive: true });
     window.addEventListener("keydown", (ev) => {
-      if (menu && ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); closeMenu(); }
+      if (menu && ev.key === "Escape" && !escapeElsewhere(ev.target)) { ev.preventDefault(); ev.stopImmediatePropagation(); closeMenu(); }
     }, { capture: true });
     return;
   }
@@ -698,6 +809,8 @@ function mountHud() {
   });
   window.addEventListener("pointermove", (ev) => {
     if (drag) { if (ev.pointerId === drag.pointerId) { drag.px = ev.clientX; drag.py = ev.clientY; } return; }
+    // (the button must still be down: a release the window never saw, e.g. after Alt-Tab, ends the press: L4)
+    if (press && ev.pointerId === press.pointerId && !(ev.buttons & 1)) press = null;
     if (press && ev.pointerId === press.pointerId && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > DRAG_PX) beginDrag(ev);
     if (!root || root.classList.contains("is-hidden")) return setHover(null);
     if (ev.target instanceof Node && hud.contains(ev.target)) return;
@@ -710,12 +823,12 @@ function mountHud() {
   window.addEventListener("pointerup", up);
   window.addEventListener("pointercancel", up);
   window.addEventListener("keydown", (ev) => {
-    if (menu && !drag && ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); closeMenu(); return; }
+    if (menu && !drag && ev.key === "Escape" && !escapeElsewhere(ev.target)) { ev.preventDefault(); ev.stopImmediatePropagation(); closeMenu(); return; }
     if (!drag || ev.key !== "Escape") return;
     ev.preventDefault(); ev.stopImmediatePropagation();
     cancelDrag();
   }, { capture: true });
-  window.addEventListener("blur", () => { if (drag) cancelDrag(); });
+  window.addEventListener("blur", () => { press = null; if (drag) cancelDrag(); });
 }
 
 /* ---------------- GM drag reorder ---------------- */
@@ -748,12 +861,17 @@ function dragTick() {
   const now = performance.now(), dt = Math.min(0.05, (now - drag.last) / 1000) || 0.016; drag.last = now;
   const cx = drag.px - drag.grab; // where the bust's centre should be
   // slot: how many of the others stand left of the dragged centre
-  const others = drag.order.filter((id) => id !== drag.id);
+  // (a bust that is leaving / already gone has no slot: skipped, never read)
+  const standing = drag.order.filter((id) => id === drag.id || (nodes.get(id) && live(nodes.get(id))));
+  const others = standing.filter((id) => id !== drag.id);
   const idx = others.filter((id) => slotX(nodes.get(id)) < cx).length;
-  if (drag.order.indexOf(drag.id) !== idx) {
+  if (standing.indexOf(drag.id) !== idx) {
     const first = snapshot();
-    others.splice(idx, 0, drag.id); drag.order = others;
-    drag.order.forEach((id, i) => { const m = nodes.get(id); m.order = i; m.el.style.order = String(i); });
+    // move the dragged id next to the standing busts only; ids still waiting to enter keep their places
+    const rest = drag.order.filter((id) => id !== drag.id);
+    const at = idx < others.length ? rest.indexOf(others[idx]) : rest.lastIndexOf(others[others.length - 1]) + 1;
+    rest.splice(Math.max(0, at), 0, drag.id); drag.order = rest;
+    drag.order.forEach((id, i) => { const m = nodes.get(id); if (m) { m.order = i; m.el.style.order = String(i); } });
     layout({ first });
   }
   // follow the pointer horizontally; lift a little, lean into the motion
@@ -846,6 +964,7 @@ function syncHud() {
   eb.hidden = !canChangeExpression(n.entry); // the GM always; nothing to switch without a base actor
   eb.classList.toggle("active", !!menu.expr);
   syncExprStrip(n, !!menu.expr && !eb.hidden);
+  hudFollowUntil = performance.now() + HUD_FOLLOW_MS;
   placeHud();
 }
 
@@ -885,15 +1004,26 @@ export function hudPlace(b, { w, h, wt, ht }, s, cx, cy) {
   return { x: ax, y: Math.max(s.top + 4, b.top - HUD_GAP - ht), side: "above" };
 }
 
-let hudFollow = 0;
+/** Keep following the bust (every 150 ms) only this long after something that may move it (open, a re-layout, a
+ *  focus step, a swap): a bar left open costs nothing at rest (review L8). The longest motion is the 820 ms rise. */
+const HUD_FOLLOW_MS = 1200;
+let hudFollow = 0, hudFollowUntil = 0, hudSizes = null;
+function kickHud() { hudFollowUntil = performance.now() + HUD_FOLLOW_MS; if (menu && !hudFollow) placeHud(); }
 function placeHud() {
   const n = !drag && menu && nodes.get(menu.id);
-  if (!n || !hud.classList.contains("is-on")) { clearTimeout(hudFollow); hudFollow = 0; return; }
+  clearTimeout(hudFollow); hudFollow = 0;
+  if (!n || !hud.classList.contains("is-on")) { hudSizes = null; return; }
   const sr = root.getBoundingClientRect();
-  // measure both layouts (a column beside, a row above), then keep the one that fits
-  hud.style.translate = "none";
-  hud.classList.add("is-side"); const w = hud.offsetWidth, h = hud.offsetHeight;
-  hud.classList.remove("is-side"); const wt = hud.offsetWidth, ht = hud.offsetHeight;
+  // measure both layouts (a column beside, a row above) once per content, then keep the one that fits
+  const strip = hud.querySelector(".mth-expr");
+  const key = `${[...hud.children].map((c) => (c.hidden ? 0 : 1)).join("")}|${strip?.childElementCount}|${strip?.textContent}`;
+  if (hudSizes?.key !== key) {
+    hud.style.translate = "none";
+    hud.classList.add("is-side"); const w = hud.offsetWidth, h = hud.offsetHeight;
+    hud.classList.remove("is-side"); const wt = hud.offsetWidth, ht = hud.offsetHeight;
+    hudSizes = { key, w, h, wt, ht };
+  }
+  const { w, h, wt, ht } = hudSizes;
   // above the bottom UI the thumbnails are lifted over (macro bar, tactics dock): the row's bottom padding
   const s = { left: Math.max(0, sr.left), right: Math.min(window.innerWidth, sr.right), top: 0,
     bottom: Math.min(window.innerHeight, sr.bottom - (parseFloat(row.style.paddingBottom) || 0)) };
@@ -902,7 +1032,7 @@ function placeHud() {
   hud.dataset.side = p.side;
   hud.style.left = `${Math.round(p.x - sr.left)}px`;
   hud.style.top = `${Math.round(p.y - sr.top)}px`;
-  clearTimeout(hudFollow); hudFollow = setTimeout(placeHud, 150); // follow the bust while open
+  if (performance.now() < hudFollowUntil) hudFollow = setTimeout(placeHud, 150); // follow the bust while it moves
 }
 
 /** The expression strip under the bar: one button per expression of the bust's set, the shown one lit. */
@@ -939,9 +1069,25 @@ function syncChrome() {
   syncHud();
 }
 
+/**
+ * A drag's own order brought in line with the stage that changed under it (review M2): ids that left are dropped, new
+ * ones are inserted at their index in the state's order, the rest keep the dragged arrangement. Pure.
+ */
+export function reconcileOrder(order, stateOrder) {
+  const inState = new Set(stateOrder);
+  const out = order.filter((id) => inState.has(id));
+  const have = new Set(out);
+  stateOrder.forEach((id, i) => { if (!have.has(id)) { out.splice(Math.min(i, out.length), 0, id); have.add(id); } });
+  return out;
+}
+
 /** The order to show: the state's, unless the GM just dropped a new one that has not come back yet. */
 function shownOrder(state) {
-  if (drag && drag.order.length === state.order.length && drag.order.every((id) => state.entries[id])) return drag.order;
+  if (drag) {
+    drag.order = reconcileOrder(drag.order, state.order);
+    drag.start = reconcileOrder(drag.start, state.order);
+    return drag.order;
+  }
   if (pendingOrder) {
     const same = pendingOrder.order.length === state.order.length && pendingOrder.order.every((id) => state.entries[id]);
     if (!same || performance.now() > pendingOrder.until || pendingOrder.order.join() === state.order.join()) pendingOrder = null;
@@ -996,6 +1142,7 @@ export function render() {
   queueMeasure(); // thumbs lift may change with the view
   syncChrome();
   schedulePreload();
+  prunePathCaches();
 }
 
 /* ---------------- preloading (phase 1b) ---------------- */
@@ -1012,7 +1159,7 @@ async function runPreload() {
   const api = game.modules.get(MODULE_ID)?.api;
   if (!api?.listExpressions) return;
   // what is on screen loads first: wait while a bust still waits to enter or draws its look flat for want of textures
-  const busy = [...nodes.values()].some((n) => !n.exiting && (n.waiting || n.pending || (depth && n.look?.depth && !depth.has(n.look))));
+  const busy = [...nodes.values()].some((n) => !n.exiting && (n.waiting || n.pending || (depth && n.look?.depth && !depth.has(n.look) && !depth.failed?.(n.look))));
   if (busy && ++preloadWaits <= 10) { schedulePreload(); return; } // (a map that failed to load must not block it forever)
   preloadWaits = 0;
   const list = [...nodes.entries()].filter(([, n]) => !n.exiting).sort(([, a], [, b]) => (b.focus - a.focus) || (a.order - b.order));

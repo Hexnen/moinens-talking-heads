@@ -24,7 +24,8 @@
 // pictures is uploaded once), in one LRU counted in bytes (expr/lru.mjs, budget GPU_BUDGET). What a bust shows, fades
 // to or loads is never evicted (expr/swap.mjs looksInUse). Files come through expr/preload.mjs urlFor (preloaded bytes).
 // A lost WebGL context is rebuilt when the browser restores it; every texture then loads again on demand.
-import { EDGE_GLSL, reducedMotion as isReduced } from "./constants.mjs";
+import { EDGE_GLSL, reducedMotion as isReduced, retryDue } from "./constants.mjs";
+import { PostLayoutTicker, stageHidden } from "./depth-view.mjs";
 import { glLayers, looksInUse } from "./expr/swap.mjs";
 import { SizedLru, MB, GPU_BUDGET, rgba8MipBytes, rgba16fBytes } from "./expr/lru.mjs";
 import { urlFor } from "./expr/preload.mjs";
@@ -76,12 +77,18 @@ export class AigenDepthView {
     this.#initGl();
     this.view = this.#view();
     this.motions = new Map();  // entry id -> ai-gen motion state
-    this.focus = false; this.last = 0; this.raf = 0; this.clock = 0; this.seq = 0;
+    this.focus = false; this.last = 0; this.raf = 0; this.clock = 0; this.seq = 0; this.active = false;
     this.pointer = null;
-    window.addEventListener("pointermove", (e) => { this.pointer = { x: e.clientX, y: e.clientY, t: performance.now() }; this.wake(); }, { passive: true });
+    this.ticker = new PostLayoutTicker(stage, (nodes, dt) => this.draw(nodes, dt));
+    // the pointer wakes the loop only while a depth bust is drawn (an empty stage stays asleep) and never with reduced
+    // motion (no pointer follow then)
+    window.addEventListener("pointermove", (e) => {
+      this.pointer = { x: e.clientX, y: e.clientY, t: performance.now() };
+      if (this.active && !isReduced()) this.wake();
+    }, { passive: true });
     document.addEventListener("visibilitychange", () => this.wake());
     c.addEventListener("webglcontextlost", (e) => {
-      e.preventDefault(); this.r.lost = true;
+      e.preventDefault(); this.r.lost = true; this.ticker.cancel();
       this.tex.clear({ free: false }); // the textures died with the context
       for (const [, n] of this.getNodes()) n.el.classList.remove("depth-live"); // the flat <img> until the context is back
     });
@@ -144,6 +151,9 @@ export class AigenDepthView {
     return Promise.all([this.tex.peek(`i:${e.img}`)?.promise, this.tex.peek(`d:${e.depth}`)?.promise]).then(() => {});
   }
 
+  /** Did this look's picture or map fail to load (retried after a back-off)? The preloader does not wait for those. */
+  failed(e) { return !!e?.depth && [this.tex.peek(`i:${e.img}`), this.tex.peek(`d:${e.depth}`)].some((t) => t?.status === "error"); }
+
   /** Is this look's picture + map on the GPU? */
   has(e) { return !!e?.depth && this.tex.peek(`i:${e.img}`)?.status === "ready" && this.tex.peek(`d:${e.depth}`)?.status === "ready"; }
 
@@ -155,8 +165,11 @@ export class AigenDepthView {
   }
 
   #texture(key, path) {
-    const have = this.tex.get(key);
-    if (have) return have.status === "ready" ? have : null; // loading, or failed (no retry loop every frame)
+    if (this.r.lost) return null; // nothing loads onto a lost context
+    let have = this.tex.get(key);
+    // failed: tried again after a back-off (no retry loop every frame, but no flat look for the session either: L3)
+    if (have && retryDue(have, performance.now())) { this.tex.delete(key); have = null; }
+    if (have) return have.status === "ready" ? have : null; // loading, or failed recently
     const t = { status: "loading", key: `m${key[0]}${++this.seq}`, w: 0, h: 0, promise: null };
     this.tex.set(key, t, 0);
     const { L, PC } = this.lib, r = this.r;
@@ -178,7 +191,7 @@ export class AigenDepthView {
       t.status = "ready";
       this.trim();
       this.wake();
-    })().catch((err) => { if (t.status === "loading") t.status = "error"; console.warn("moinens-talking-heads | ai-gen parallax asset", path, err); });
+    })().catch((err) => { if (t.status === "loading") { t.status = "error"; t.failedAt = performance.now(); } console.warn("moinens-talking-heads | ai-gen parallax asset", path, err); });
     return null;
   }
 
@@ -202,15 +215,21 @@ export class AigenDepthView {
 
   frame(t) {
     this.raf = 0;
-    if (document.hidden || this.r.lost) return;
-    const nodes = [...this.getNodes().entries()].filter(([, n]) => n.el.isConnected && glLayers(n).length);
-    if (!nodes.length) { this.#clear(); return; }
-    this.raf = requestAnimationFrame((tt) => this.frame(tt));
+    // hidden stage (hideLocal, combat view hidden): no loop; render() wakes it when shown again (L1)
+    if (document.hidden || this.r.lost || stageHidden(this.stage)) { this.ticker.cancel(); return; }
+    const all = this.getNodes();
+    const nodes = [...all.entries()].filter(([, n]) => n.el.isConnected && glLayers(n).length);
+    // spring state of busts that left the stage (entry ids are new on every show: review L7)
+    if (this.motions.size > nodes.length) for (const id of this.motions.keys()) if (!all.has(id)) this.motions.delete(id);
+    this.active = nodes.length > 0;
+    if (!nodes.length) { this.ticker.cancel(); this.#clear(); return; }
     // every display frame: a cap below the refresh rate (60 on a 144-165 Hz screen) gives an uneven 2-3 frame cadence
-    // against the CSS motion of the same busts, which reads as stop-motion breathing (user 2026-11-24)
+    // against the CSS motion of the same busts, which reads as stop-motion breathing (user 2026-11-24). Reduced motion:
+    // a static parallax (no pointer follow, no breathing), one frame per change instead of a loop (review M3).
+    if (!isReduced()) this.raf = requestAnimationFrame((tt) => this.frame(tt));
     const dt = this.last ? Math.min(0.1, (t - this.last) / 1000) : 1 / 30;
     this.last = t; this.clock += dt * 1000;
-    this.draw(nodes, dt);
+    this.ticker.request(nodes, dt); // drawn after this frame's layout (PostLayoutTicker, perf P3)
   }
 
   #clear() { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
@@ -229,6 +248,7 @@ export class AigenDepthView {
   }
 
   draw(nodes, dt) {
+    if (this.r.lost) return;
     const { PC, CORE, FX } = this.lib;
     const gl = this.gl, c = this.canvas, sr = this.stage.getBoundingClientRect();
     const k = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -237,8 +257,8 @@ export class AigenDepthView {
     if (!W || !H) return;
     this.#ensureFbo(W, H);
     this.#clear();
-    const fx = this.#fx(), v = this.view;
-    const p = this.pointer && performance.now() - this.pointer.t < 4000 ? this.pointer : null;
+    const fx = this.#fx(), v = this.view, still = isReduced();
+    const p = !still && this.pointer && performance.now() - this.pointer.t < 4000 ? this.pointer : null;
     // same stacking as the DOM: stage order, the focus in front, a dragged bust above all
     nodes.sort(([, a], [, b]) => (!!a.dragging - !!b.dragging) || (a.focus - b.focus) || (a.order - b.order));
     const kB = 1 - Math.exp(-dt / 0.18); // the dim follows the CSS focus step (~600 ms glide)
@@ -260,7 +280,10 @@ export class AigenDepthView {
       if (!M) { M = PC.createMotion(); this.motions.set(id, M); }
       const pt = p ? PC.pointerTarget(p.x, p.y, { x: r.left, y: r.top, w: r.width, h: r.height }) : null;
       if (pt && e.flip) pt.x = -pt.x;
-      PC.stepMotion(M, dt, {
+      if (still) {
+        // reduced motion: the parallax at rest (straight on), the light at its amount, no springs to settle
+        Object.assign(M, { look: { x: 0, y: 0 }, vel: { x: 0, y: 0 }, breath: 0, breathV: 0, light: fx.light ? fx.lightStrength : 0, lightV: 0, dust: 0, dustV: 0, opacity: 1, opacityV: 0 });
+      } else PC.stepMotion(M, dt, {
         pointer: pt,
         breathLook: fx.breath ? FX.breathLook(this.clock + (n.phase ?? 0) * 60, 1) : null,
         breath: fx.breath ? fx.breathStrength : 0,
@@ -270,7 +293,7 @@ export class AigenDepthView {
       });
       const look = M.look;
       const bT = this.focus && !n.focus && !n.dragging ? 0.6 : 1;
-      n.bright = n.bright === undefined ? bT : n.bright + (bT - n.bright) * kB;
+      n.bright = n.bright === undefined || still ? bT : n.bright + (bT - n.bright) * kB;
       const opacity = Number(getComputedStyle(n.el).opacity) || 0;
       for (const [L, weight] of layers) {
         if (!L || weight <= 0.001) continue;

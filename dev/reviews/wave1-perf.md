@@ -211,3 +211,27 @@ extra copy `figure()` makes for the cache (look-vs.mjs:165).
   module), the DepthView fallback (non-ai-gen), reduced motion / static mode, GM drag-reorder, combat thumbnails, voice talk.
 - Viewport 1904x1065 @ dpr 1. On the user's 2560x1440 the depth canvas and the filters have about 1.8x the pixels.
 - No heap snapshots were taken (P5 is inferred from GC events only).
+
+## Stage fixes: before / after (2026-11-25, stage fixer)
+
+The setup was the same as above: lane 1, a headed Chrome 158 on the 165 Hz monitor (rAF 166/s), viewport 1904x1005 @ dpr 1,
+an empty scene, 5 depth busts (AigenDepthView) and `framePacing=display`. Each scenario was run once per side (cold twice
+after). The harness is `dev/perf-stage.mjs`. Budget is 6.06 ms; drops are frames over 9 ms.
+
+| Scenario | before p50/p95/p99/max, drops | after p50/p95/p99/max, drops |
+|---|---|---|
+| Cold show of 5 depth busts (fresh page, 4 s) | 6.1/6.1/12.2/42.4, 10 and 6.1/6.1/6.2/24.2, 2 | 6.1/6.2/12.0/24.2, 7 and 6.1/6.2/6.2/6.3, 0 |
+| Steady 5 depth, chat timestamps forced every 1 s, 20 s | 6.1/6.2/6.2/24.3, 9; draw CPU max 8.6 ms, 21 draws > 4 ms | 6.1/6.2/6.2/12.2, 3; draw CPU max 0.6 ms, 0 draws > 4 ms |
+| Empty stage + pointer every frame, 6 s | 6.1/6.2/6.2/6.3, 0; 990 depth frames | 6.1/6.2/6.2/6.3, 0; 0 depth frames |
+| Cold expression swap x5 (not preloaded) | 6.1/6.2/12.1/18.2, 3 | 6.1/6.2/6.2/12.2, 1 |
+
+Notes:
+- **Steady.** A control run before the fix, in the same page and 15 s per variant, gave these drops: 11 with the loop as it
+  was, 3 with the depth loop paused, 4 with the loop running but rect reads stubbed, 3 with an empty stage. The remaining
+  ~3 drops per 15-20 s are Foundry's own timer + layout, which happen without the module too.
+- **Cold.** The results vary from run to run: the first cold run after a page load still had a 24 ms frame. It was not
+  attributed (no trace). LoAF reports only frames over 50 ms, and none occurred.
+- **Not measured.**
+  - GPU effect of dropping the head filter on depth busts.
+  - The ai-gen getParameter caching (only node-tested).
+  - The DepthView fallback.
