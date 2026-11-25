@@ -279,5 +279,13 @@
   "MTH.Gen.Pose.Failed": "Talking Heads: poza intro postaci {name} się nie udała: {error}",
   "MTH.Gen.Pose.Submitted": "Talking Heads: pozę intro postaci {name} wysłano w batchu; zostanie zastosowana po nadejściu.",
   "MTH.Gen.Pose.Sheet": "arkusz referencyjny",
-  "MTH.Gen.Pose.Done": "Talking Heads: poza intro postaci {name} gotowa ({cost})."
+  "MTH.Gen.Pose.Done": "Talking Heads: poza intro postaci {name} gotowa ({cost}).",
+  "MTH.Gen.Notify.PicsBatchFailed": "Talking Heads: nie przyszły obrazy z batcha: {list}. Szczegóły i ponowienie: okno batchy Moinens AI Gen.",
+  "MTH.Gen.Notify.AnchorFailedPart": "{name}: wzorzec nieudany ({error})",
+  "MTH.Gen.Notify.AnchorRefusedPart": "{name}: wzorzec odrzucony przez moderację",
+  "MTH.Gen.Notify.ExprFailedPart": "{name} {key}: {error}",
+  "MTH.Gen.Notify.ExprRefusedPart": "{name} {key}: odrzucona przez moderację",
+  "MTH.Gen.Notify.NotSentPart": "(niewysłane: {keys})",
+  "MTH.Gen.Confirm.Pending": "Już w oczekującym batchu: {keys}. Potwierdzenie zapłaci za nie ponownie.",
+  "MTH.Gen.DepthPending": "Talking Heads: mapa głębi już w batchu, nie zamawiam ponownie: {keys}."
 }

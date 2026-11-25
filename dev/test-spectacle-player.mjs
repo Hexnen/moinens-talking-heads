@@ -1,0 +1,286 @@
+// Spectacle playback and writer on a mocked Foundry seat (wave 1 review dev/reviews/wave1-spectacle.md S3, S4, S6-S11).
+// The real player.mjs / show-writer.mjs / index.mjs run against a fake game, DOM and a virtual clock; stage.mjs (the bust
+// stage: PIXI, canvas) is replaced by a stub through a module loader hook. Run from the module folder:
+//   node dev/test-spectacle-player.mjs
+import assert from "node:assert/strict";
+import { register } from "node:module";
+
+register("data:text/javascript," + encodeURIComponent(`
+export async function resolve(spec, ctx, next) {
+  if (/(^|\\/)stage\\.mjs$/.test(spec) && ctx.parentURL && /\\/scripts\\/spectacle\\//.test(ctx.parentURL))
+    return { url: "data:text/javascript,export const stageDebug = () => null;", shortCircuit: true };
+  return next(spec, ctx);
+}`));
+
+/* ---------------- virtual clock ---------------- */
+let now = 100000, tid = 0;
+const timers = new Map();
+globalThis.setTimeout = (fn, ms = 0) => { const id = ++tid; timers.set(id, { at: now + Math.max(0, Number(ms) || 0), fn }); return id; };
+globalThis.clearTimeout = (id) => { timers.delete(id); };
+const advance = (ms) => {
+  const end = now + ms;
+  for (;;) {
+    let next = null;
+    for (const [id, t] of timers) if (t.at <= end && (!next || t.at < next[1].at)) next = [id, t];
+    if (!next) break;
+    timers.delete(next[0]); now = next[1].at; next[1].fn();
+  }
+  now = end;
+};
+Object.defineProperty(globalThis.performance, "now", { value: () => now, configurable: true, writable: true });
+globalThis.requestAnimationFrame = () => 0;
+globalThis.cancelAnimationFrame = () => {};
+globalThis.requestIdleCallback = undefined;
+
+/* ---------------- DOM ---------------- */
+class El {
+  constructor(tag) { this.tagName = String(tag).toUpperCase(); this.children = []; this.dataset = {}; this.style = { setProperty() {} }; this.listeners = {}; this.parent = null; this.className = ""; }
+  setAttribute() {} addEventListener(t, f) { (this.listeners[t] ??= []).push(f); }
+  append(...c) { for (const x of c) { x.parent = this; this.children.push(x); } }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this); this.parent = null; }
+  get clientWidth() { return 1920; } get clientHeight() { return 1080; }
+}
+globalThis.HTMLElement = El;
+const body = new El("body");
+globalThis.document = { createElement: (t) => new El(t), body, documentElement: { clientWidth: 1920, clientHeight: 1080 }, fonts: { load: async () => {} } };
+const winListeners = new Map();
+globalThis.window = { addEventListener: (t, f) => winListeners.set(f, t), removeEventListener: (t, f) => winListeners.delete(f) };
+globalThis.innerWidth = 1920; globalThis.innerHeight = 1080;
+const pressEscape = () => { const ev = { key: "Escape", target: body, preventDefault() {}, stopImmediatePropagation() {} }; for (const [f, t] of [...winListeners]) if (t === "keydown") f(ev); };
+
+/* pictures: every url decodes to a 1536 x 1536 bitmap (the largest the cache keeps) */
+let closed = 0;
+globalThis.Image = class { decode() { return Promise.resolve(); } get naturalWidth() { return 1536; } get naturalHeight() { return 1536; } };
+globalThis.createImageBitmap = async () => ({ width: 1536, height: 1536, close() { closed++; } });
+
+/* ---------------- game ---------------- */
+const settings = new Map([["moinens-talking-heads.spectacleMode", "full"], ["moinens-talking-heads.vsAuto", true], ["moinens-talking-heads.vsNames", true],
+  ["moinens-talking-heads.vsLength", 4000], ["moinens-talking-heads.introLength", 3000], ["moinens-talking-heads.spectacleLead", 1200],
+  ["moinens-talking-heads.vsSound", "sounds/vs.ogg"], ["moinens-talking-heads.introSound", "sounds/intro.ogg"], ["core.globalInterfaceVolume", 0.5]]);
+const writes = [];
+let breakOn = false;
+const me = { id: "gm1", isGM: true, active: true, hasPermission: () => true };
+const hooks = new Map(); let hid = 0;
+const hookLog = [];
+globalThis.Hooks = { on(n, f) { const id = ++hid; hooks.set(id, { n, f }); return id; }, once(n, f) { return this.on(n, f); }, off(n, id) { hooks.delete(id); },
+  callAll(n, e) { if (n === "moinensTalkingHeads.spectacle") hookLog.push(e); for (const h of [...hooks.values()]) if (h.n === n) h.f(e); } };
+const played = [];
+globalThis.foundry = {
+  utils: { getRoute: (p) => `/${p}`, randomID: (n = 12) => Math.random().toString(36).slice(2, 2 + n).padEnd(n, "x") },
+  audio: { AudioHelper: { play: (o) => { played.push(o); } } },
+  applications: { api: { ApplicationV2: class {}, HandlebarsApplicationMixin: (c) => c }, ux: {} },
+  data: { fields: { BooleanField: class {}, NumberField: class {}, StringField: class {}, FilePathField: class {} } },
+  documents: { Combatant: class {}, TokenDocument: class {}, Actor: class {} }
+};
+const combats = new Map();
+globalThis.game = {
+  user: me,
+  users: { getDesignatedUser: (fn) => (fn(me) ? me : null) },
+  i18n: { localize: (k) => k, format: (k) => k },
+  time: { get serverTime() { return now; } },
+  combat: null,
+  combats: { get: (id) => combats.get(id), get contents() { return [...combats.values()]; }, find: (fn) => [...combats.values()].find(fn), [Symbol.iterator]: () => combats.values() },
+  modules: { get: (id) => (id === "moinens-technical-break" ? { active: true } : id === "moinens-talking-heads" ? { api: null } : null) },
+  settings: {
+    get: (m, k) => { if (m === "moinens-technical-break" && k === "active") return breakOn; const key = `${m}.${k}`; if (!settings.has(key)) throw new Error(`no setting ${key}`); return settings.get(key); },
+    set: async (m, k, v) => { settings.set(`${m}.${k}`, v); writes.push({ k, v }); },
+    register: () => {}
+  }
+};
+globalThis.canvas = { scene: { id: "S1" } };
+globalThis.CONFIG = { queries: {} };
+globalThis.CONST = { KEYBINDING_PRECEDENCE: { NORMAL: 0, PRIORITY: 1 }, USER_ROLES: { GAMEMASTER: 4 } };
+
+const P = await import("../scripts/spectacle/player.mjs");
+const S = await import("../scripts/spectacle/show-state.mjs");
+const W = await import("../scripts/spectacle/show-writer.mjs");
+
+let passed = 0;
+const test = async (name, fn) => {
+  try { await fn(); passed++; console.log(`ok   ${name}`); }
+  catch (e) { console.error(`FAIL ${name}\n`, e); process.exitCode = 1; }
+};
+
+const mounts = [];
+const look = { id: "fake", mount: (ctx) => { const m = { id: ctx.root.dataset.show, destroyed: false }; mounts.push(m); return { destroy() { m.destroyed = true; } }; } };
+P.registerLook("vs", look); P.registerLook("intro", look);
+
+const intro = { name: "X", img: "", pose: "", title: "", quote: "", color: "" };
+const vsPl = { layout: "auto", sides: { heroes: [{ name: "M", img: "", strip: "", count: 1, color: "", tier: "pc" }], foes: [{ name: "F", img: "", strip: "", count: 1, color: "", tier: "named" }] }, more: { heroes: 0, foes: 0 } };
+const KEY = "moinens-talking-heads.spectacle";
+let n = 0;
+/** The writer writes the next show (the same reducer as show-writer), every seat's onChange runs syncFromSetting. */
+const write = (req) => { const { show } = S.startShow(settings.get(KEY), { tableMs: req.kind === "vs" ? 4000 : 3000, ...req }, { now, lead: 1200, newId: () => `id${++n}` }); settings.set(KEY, show); P.syncFromSetting(); return show; };
+const stopAll = () => { const next = S.stopShow(settings.get(KEY), now); if (next) { settings.set(KEY, next); P.syncFromSetting(); } return next; };
+const ids = () => P.currentRuns().map((r) => `${r.id}:${r.mounted ? "on" : "wait"}`).sort();
+const clean = () => { P.skipLocal(); advance(20000); settings.set(KEY, {}); played.length = 0; hookLog.length = 0; };
+
+await test("S3: skip for everyone stops the intro on screen on this seat; the VS queued behind it still plays", () => {
+  const A = write({ kind: "intro", sceneId: "S1", payload: intro });
+  advance(1300);
+  const B = write({ kind: "vs", sceneId: "S1", combatId: "C1", payload: vsPl });
+  assert.deepEqual(ids(), [`${A.id}:on`, `${B.id}:wait`]);
+  stopAll();
+  assert.deepEqual(ids(), [`${B.id}:wait`], "A gone, B waits");
+  advance(B.at - now + 1);
+  assert.deepEqual(ids(), [`${B.id}:on`], "B plays at its start");
+  clean();
+});
+
+await test("S4: a skip write neither cancels the queued show nor lets the next one overlap", () => {
+  const A = write({ kind: "intro", sceneId: "S1", payload: intro });
+  advance(1300);
+  const B = write({ kind: "vs", sceneId: "S1", combatId: "C1", payload: vsPl });
+  write({ kind: "vs", sceneId: "S2", combatId: "C2", skip: true });
+  assert.deepEqual(ids(), [`${A.id}:on`, `${B.id}:wait`], "B still queued after the skip");
+  const C = write({ kind: "intro", sceneId: "S1", payload: intro });
+  assert.ok(C.at >= B.until, `C at ${C.at} overlaps B until ${B.until}`);
+  assert.deepEqual(ids(), [`${A.id}:on`, `${B.id}:wait`, `${C.id}:wait`]);
+  clean();
+});
+
+await test("S9: Escape and the skip key end only the show on screen, not the one queued behind it", () => {
+  const A = write({ kind: "intro", sceneId: "S1", payload: intro });
+  advance(1300);
+  const B = write({ kind: "vs", sceneId: "S1", combatId: "C1", payload: vsPl });
+  pressEscape();
+  assert.deepEqual(ids(), [`${B.id}:wait`]);
+  assert.ok(!hookLog.some((e) => e.phase === "end" && e.id === B.id), "no 'end' for the queued VS");
+  advance(B.at - now + 1);
+  assert.equal(P.skipLocal({ mountedOnly: true }), true);
+  assert.deepEqual(ids(), []);
+  clean();
+});
+
+await test("S8: a skipped show does not come back on a canvas redraw; a show left with the scene rejoins on return", () => {
+  const A = write({ kind: "intro", sceneId: "S1", payload: intro, tableMs: 3500 });
+  advance(1300);
+  P.skipLocal({ mountedOnly: true });
+  P.onSceneChange();                                       // the GM edits the grid: canvasReady on the same scene
+  assert.deepEqual(ids(), [], "skipped stays skipped");
+  canvas.scene = { id: "S9" }; P.onSceneChange(); canvas.scene = { id: "S1" }; P.onSceneChange();
+  assert.deepEqual(ids(), [], "a round trip does not bring back a skipped show either");
+  clean();
+  const B = write({ kind: "intro", sceneId: "S1", payload: intro, tableMs: 3500 });
+  advance(1300);
+  canvas.scene = { id: "S9" }; P.onSceneChange();
+  assert.deepEqual(ids(), []);
+  canvas.scene = { id: "S1" }; P.onSceneChange(); advance(1);
+  assert.deepEqual(ids(), [`${B.id}:on`], "left with the scene: rejoins");
+  P.onSceneChange();
+  assert.deepEqual(ids(), [`${B.id}:on`], "a redraw while it plays changes nothing");
+  clean();
+  const C = write({ kind: "intro", sceneId: "S2", payload: intro, tableMs: 3500 });   // another scene's show: dropped here
+  assert.deepEqual(ids(), []);
+  advance(1300); canvas.scene = { id: "S2" }; P.onSceneChange(); advance(1);
+  assert.deepEqual(ids(), [`${C.id}:on`], "a show for the scene the seat moves to joins");
+  canvas.scene = { id: "S1" };
+  clean();
+});
+
+await test("S6: a muted interface plays no show sound; a set volume plays it at that volume", () => {
+  settings.set("core.globalInterfaceVolume", 0);
+  write({ kind: "vs", sceneId: "S1", combatId: "C1", payload: vsPl });
+  advance(6000);
+  assert.equal(played.length, 0, "muted: nothing");
+  settings.set("core.globalInterfaceVolume", 0.3);
+  write({ kind: "vs", sceneId: "S1", combatId: "C1", payload: vsPl });
+  advance(6000);
+  assert.equal(played.length, 1); assert.equal(played[0].volume, 0.3);
+  settings.set("core.globalInterfaceVolume", 0.5);
+  clean();
+});
+
+await test("S11: the bitmap cache holds a byte budget, not just a count; evicted bitmaps are closed", async () => {
+  const before = closed;
+  for (let i = 0; i < 40; i++) await P.warm(`pics/p${i}.webp`);
+  const st = P.cacheStats();
+  assert.ok(st.bytes <= P.CACHE_BYTES, `${st.bytes} > ${P.CACHE_BYTES}`);
+  assert.ok(st.count < 40 && st.count >= 1, `count ${st.count}`);
+  assert.equal(closed - before, 40 - st.count, "every evicted bitmap closed");
+});
+
+await test("S10: the automatic VS during a technical break is not used up (no write, no playedAt)", async () => {
+  W.registerShowWriter();
+  const flags = {};
+  const setFlag = async (m, k, v) => { flags[k] = v; };
+  const combat = { id: "C7", round: 1, scene: { id: "S1" }, active: true, combatants: { contents: [] }, getFlag: (m, k) => flags[k], setFlag };
+  combats.set(combat.id, combat);
+  const upd = [...hooks.values()].filter((h) => h.n === "updateCombat").map((h) => h.f);
+  const createC = [...hooks.values()].filter((h) => h.n === "createCombat").map((h) => h.f);
+  for (const f of createC) f({ id: "C7", round: 0 });
+  breakOn = true;
+  const w0 = writes.length;
+  for (const f of upd) f(combat, { round: 1 });
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(writes.length, w0, "nothing written");
+  assert.equal(flags.vs?.playedAt, undefined, "playedAt stays unset");
+  breakOn = false;
+});
+
+await test("S7: with vsNames off the writer's payload carries no names", async () => {
+  settings.set("moinens-talking-heads.vsNames", false);
+  const Ct = foundry.documents.Combatant;
+  const mk = (name, disposition, owned) => Object.assign(Object.create(Ct.prototype), { id: `cb${name}`, name, hidden: false, initiative: 1, token: { id: `t${name}`, name, disposition, hidden: false, texture: { src: "t.webp" }, actorLink: true, getFlag: () => null },
+    actor: { id: `a${name}`, type: "npc", hasPlayerOwner: owned, img: "", prototypeToken: { texture: { src: "t.webp" }, name }, getFlag: () => null }, getFlag: () => null });
+  const flags = {};
+  const combat = { id: "C8", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [mk("Heroname", 1, true), mk("Villainname", -1, false)] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } };
+  combats.set(combat.id, combat);
+  const res = await W.showOp({ type: "vs", combatId: "C8", force: true });
+  assert.ok(res.ok, JSON.stringify(res));
+  const json = JSON.stringify(settings.get(KEY).payload);
+  assert.ok(!/Heroname|Villainname/.test(json), json);
+  settings.set("moinens-talking-heads.vsNames", true);
+  clean();
+});
+
+await test("S1: through the real adapter and writer, a disguised combatant's art name, intro text and colour reach no payload", async () => {
+  const { Combatant: Ct, TokenDocument: Td } = foundry.documents;
+  const actorFlags = { art: { displayName: "Omni-Man" }, intro: { title: "Viltrumite Envoy", quote: "Think, Mark!", color: "#aa0000" } };
+  const actor = { id: "aOmni", type: "superhero", hasPlayerOwner: false, img: "actors/omni.webp", prototypeToken: { texture: { src: "tokens/omni.webp" }, name: "Omni-Man", disposition: -1 },
+    getFlag: (m, k) => actorFlags[k] ?? null };
+  const token = Object.assign(Object.create(Td.prototype), { id: "tS", name: "Mysterious Stranger", disposition: -1, hidden: false, texture: { src: "tokens/stranger.webp" }, actorLink: false,
+    actor, baseActor: actor, parent: { id: "S1" }, uuid: "Scene.S1.Token.tS", getFlag: () => null });
+  const foe = Object.assign(Object.create(Ct.prototype), { id: "cbS", name: "Mysterious Stranger", hidden: false, initiative: 1, token, actor, getFlag: () => null });
+  const hero = Object.assign(Object.create(Ct.prototype), { id: "cbH", name: "Mark", hidden: false, initiative: 2,
+    token: { id: "tH", name: "Mark", disposition: 1, hidden: false, texture: { src: "t/m.webp" }, actorLink: true, getFlag: () => null },
+    actor: { id: "aH", type: "superhero", hasPlayerOwner: true, img: "", prototypeToken: { texture: { src: "t/m.webp" }, name: "Mark" }, getFlag: () => null }, getFlag: () => null });
+  const flags = {};
+  combats.set("C9", { id: "C9", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [hero, foe] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } });
+  await W.showOp({ type: "vs", combatId: "C9", force: true });
+  const vsJson = JSON.stringify(settings.get(KEY).payload);
+  assert.ok(vsJson.includes("Mysterious Stranger"), vsJson);
+  assert.ok(!/Omni|omni|Viltrum|aa0000/.test(vsJson), vsJson);
+  globalThis.fromUuid = async (u) => (u === token.uuid ? token : null);
+  await W.showOp({ type: "intro", uuid: token.uuid });
+  const inJson = JSON.stringify(settings.get(KEY).payload);
+  assert.ok(!/Omni|omni|Viltrum|Think|aa0000/.test(inJson), inJson);
+  assert.equal(settings.get(KEY).payload.title, "Mysterious Stranger");
+  clean();
+});
+
+await test("S7: a show for another scene is not prepared (no download of its cast) on this seat", async () => {
+  const idx = await import("../scripts/spectacle/index.mjs");
+  void idx;
+  // prepareLook is the setting's onChange; drive it through the registered setting
+  let onChange = null;
+  game.settings.register = (m, k, o) => { if (k === "spectacle") onChange = o.onChange; };
+  game.keybindings = { register: () => {} };
+  idx.registerSpectacle();
+  let prepared = 0;
+  P.registerLook("intro", { ...look, prepare: async () => { prepared++; } });
+  settings.set(KEY, S.startShow(null, { kind: "intro", sceneId: "S2", payload: intro }, { now, lead: 1200, newId: () => "off1" }).show);
+  onChange();
+  assert.equal(prepared, 0, "another scene: not prepared");
+  settings.set(KEY, S.startShow(null, { kind: "intro", sceneId: "S1", payload: intro }, { now, lead: 1200, newId: () => "on1" }).show);
+  onChange();
+  assert.equal(prepared, 1, "this scene: prepared");
+  breakOn = true;
+  settings.set(KEY, S.startShow(null, { kind: "intro", sceneId: "S1", payload: intro }, { now, lead: 1200, newId: () => "on2" }).show);
+  onChange();
+  assert.equal(prepared, 1, "during a break: not prepared");
+  breakOn = false;
+  clean();
+});
+
+console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

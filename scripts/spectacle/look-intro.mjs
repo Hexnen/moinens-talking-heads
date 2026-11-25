@@ -17,6 +17,7 @@
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square (.mth-intro-probe) cuts in at the
 // show's start, top-left (dev/spectacle-sync.mjs reads x 10, y 10).
 import { MODULE_ID } from "../constants.mjs";
+import { bakeBudget } from "./bake-budget.mjs";
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { INTRO, bandGeom, ribbonGeom, introBeats, introPalette, fitTitle, fitQuote, placeBalloon, balloonBody, balloonTail, nameDiffers } from "./intro-layout.mjs";
 
@@ -122,7 +123,8 @@ function tinted(src, color) {
 /* ---------------- the panel: rays from the head, halftone, vignette, baked once ---------------- */
 // A canvas, not CSS gradients: a full-window repeating conic + tiled radial-gradient halftone cost ~100 ms of raster on
 // the first show of a page (measured at 165 Hz); the same picture drawn into a canvas during the lead costs a few ms.
-const panels = new Map(); // key -> OffscreenCanvas (window-sized, the last few)
+const panels = new Map(); // key -> OffscreenCanvas (window-sized: only the last one, released when its show ends: review S11)
+let lastPanel = null;     // the panel the latest mount drew from
 const focusOf = (W, H, g) => ({ x: g.head.x, y: Math.max(bandGeom(W, H).top(g.head.x) + 0.1 * H, g.head.y) });
 function panelBake(W, H, pal, g) {
   const f = focusOf(W, H, g), pitch = Math.max(7, Math.min(W, H) * 0.011);
@@ -154,17 +156,19 @@ function panelBake(W, H, pal, g) {
   v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(0.14, "rgba(0,0,0,0)"); v.addColorStop(0.82, "rgba(0,0,0,.45)"); v.addColorStop(1, "rgba(0,0,0,.45)");
   x.fillStyle = v; x.fillRect(0, 0, W, H);
   panels.set(key, c);
-  if (panels.size > 3) panels.delete(panels.keys().next().value);
+  while (panels.size > 1) { const k = panels.keys().next().value, old = panels.get(k); panels.delete(k); if (old !== lastPanel) { old.width = 0; old.height = 0; } }
   return c;
 }
 function panelCanvas(W, H, pal, g) {
   const src = panelBake(W, H, pal, g), out = document.createElement("canvas");
+  lastPanel = src;
   out.width = src.width; out.height = src.height;
   out.getContext("2d").drawImage(src, 0, 0);
   return out;
 }
 
 const baked = new WeakMap(); // bitmap -> Map(key -> OffscreenCanvas)
+const bakes = bakeBudget({ maxBytes: 48 * 1024 * 1024, perMap: 5 }); // all baked figures together stay under a byte budget (review S11)
 /**
  * The figure's canvas: cut-out = accent duplicate (trailing left, the way it came in) + ink outline + the picture;
  * frame = the picture cover-fitted into the band's left part, fading out toward the rays on its right; sil = the
@@ -182,7 +186,7 @@ function figureCanvas(pic, g, accent, dpr) {
   const ox = out.getContext("2d");
   const box = { canvas: out, x: g.x - padX, y: g.y - padT, w: g.w + padX * 2, h: g.h + padT * 2 };
   let cache = pic?.bitmap ? baked.get(pic.bitmap) : null;
-  const hit = cache?.get(key);
+  const hit = cache ? bakes.get(cache, key) : null;
   if (hit) { ox.drawImage(hit, 0, 0); return box; }
   const pw = Math.round(g.w * k), ph = Math.round(g.h * k), X = Math.round(padX * k), Y = Math.round(padT * k);
   const pc = new OffscreenCanvas(cw, ch), p2 = pc.getContext("2d");
@@ -207,8 +211,7 @@ function figureCanvas(pic, g, accent, dpr) {
   }
   if (pic?.bitmap) {
     if (!cache) { cache = new Map(); baked.set(pic.bitmap, cache); }
-    if (cache.size > 4) cache.delete(cache.keys().next().value);
-    const keep = new OffscreenCanvas(cw, ch); keep.getContext("2d").drawImage(out, 0, 0); cache.set(key, keep);
+    const keep = new OffscreenCanvas(cw, ch); keep.getContext("2d").drawImage(out, 0, 0); bakes.put(cache, key, keep);
   }
   return box;
 }
@@ -461,6 +464,12 @@ export const comicIntro = {
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
     const seed = String(root.dataset.show ?? "intro");
     const handles = mountIntro(ctx, W, H, dpr, seed);
-    return { destroy() { for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } } } };
+    const panel = lastPanel;
+    return { destroy() {
+      for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } }
+      // the show is over: its window-sized panel goes (a panel another intro baked ahead in the meantime stays)
+      for (const [k, c] of panels) if (c === panel) { panels.delete(k); c.width = 0; c.height = 0; }
+      if (lastPanel === panel) lastPanel = null;
+    } };
   }
 };

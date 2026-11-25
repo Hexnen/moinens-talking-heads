@@ -5,7 +5,7 @@
 // of their actor; nothing a player types here plays for everyone except text and a colour (the sound is the GM's
 // world setting).
 import { cleanText } from "../state.mjs";
-import { PAYLOAD_LIMITS, nameOf, pictureOf, poseOf, sanitizePayload } from "./cast-pure.mjs";
+import { PAYLOAD_LIMITS, nameOf, pictureOf, poseOf, sanitizePayload, masked } from "./cast-pure.mjs";
 
 const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
 export const INTRO_FIELDS = Object.freeze(["title", "quote", "color"]);
@@ -28,10 +28,14 @@ export const isEmptyIntro = (i) => !i || (!i.title && !i.quote && !i.color);
 
 /**
  * The intro payload from a record (the same record shape as the VS, cast-pure.mjs) and its intro data: the banner title
- * defaults to the name the VS would show; the picture follows the same disguise rule.
+ * defaults to the name the VS would show; the picture follows the same disguise rule. A masked character (disguise,
+ * renamed combatant: cast-pure masked) shows only `ownIntro`, the unlinked token's own intro flag: never the base
+ * actor's title, quote or colour (review S1).
  */
-export function introPayload(record, intro) {
-  const i = cleanIntro(intro);
+export function introPayload(record, intro, ownIntro = null) {
+  const hide = masked(record);
+  const i = cleanIntro(hide ? ownIntro : intro);
   const name = nameOf(record);
-  return sanitizePayload("intro", { name, img: pictureOf(record), pose: poseOf(record), title: i.title || name, quote: i.quote, color: i.color || cleanIntro({ color: record?.color }).color });
+  const fallback = cleanIntro({ color: hide ? record?.ownColor : record?.color }).color;
+  return sanitizePayload("intro", { name, img: pictureOf(record), pose: poseOf(record), title: i.title || name, quote: i.quote, color: i.color || fallback });
 }

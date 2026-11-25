@@ -14,6 +14,7 @@
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square cuts in at the show's start, top-left
 // (dev/spectacle-sync.mjs reads x 10, y 10). Off by default: it is a test mark, not part of the look.
 import { MODULE_ID, EDGE } from "../constants.mjs";
+import { bakeBudget } from "./bake-budget.mjs";
 import { sideCast, sideSlots, tearPoints, tearX, vsBeats, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, faceBand, STRIP_MAX } from "./vs-layout.mjs";
 
 const SIDE = {
@@ -40,6 +41,7 @@ function anim(node, keyframes, from, ms, offsetMs, easing = EASE_OUT) {
 /* ---------------- pictures: analysed and baked once per bitmap and size ---------------- */
 const info = new WeakMap();   // bitmap -> { alpha, top }  (has transparency; first opaque row share)
 const baked = new WeakMap();  // bitmap -> Map(key -> canvas)
+const bakes = bakeBudget({ maxBytes: 128 * 1024 * 1024, perMap: 7 }); // all baked figures together stay under a byte budget (review S11)
 
 export function analyse(bm) {
   let a = info.get(bm);
@@ -116,7 +118,7 @@ function figure(pic, boxH, side, back, dpr) {
   const k = Math.min(dpr, Math.max(0.25, sh / h));                       // canvas px per CSS px, no upscale past the source
   const key = `${kind}|${Math.round(h)}|${side}|${back ? 1 : 0}|${Math.round(k * 100)}`;
   let cache = pic?.bitmap ? baked.get(pic.bitmap) : null;
-  const hit = cache?.get(key);
+  const hit = cache ? bakes.get(cache, key) : null;
   const cw = Math.max(2, Math.round((w + padX * 2) * k)), ch = Math.max(2, Math.round((h + padT * 2) * k));
   const out = document.createElement("canvas");
   out.width = cw; out.height = ch;
@@ -161,8 +163,7 @@ function figure(pic, boxH, side, back, dpr) {
   }
   if (pic?.bitmap) {
     if (!cache) { cache = new Map(); baked.set(pic.bitmap, cache); }
-    if (cache.size > 6) cache.delete(cache.keys().next().value);
-    const keep = new OffscreenCanvas(cw, ch); keep.getContext("2d").drawImage(out, 0, 0); cache.set(key, keep);
+    const keep = new OffscreenCanvas(cw, ch); keep.getContext("2d").drawImage(out, 0, 0); bakes.put(cache, key, keep);
   }
   return { canvas: out, w: w + padX * 2, h: h + padT * 2, padL: padX, padT, kind };
 }

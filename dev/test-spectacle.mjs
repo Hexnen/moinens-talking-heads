@@ -7,6 +7,8 @@ import * as T from "../scripts/spectacle/timeline.mjs";
 import * as I from "../scripts/spectacle/intro-data.mjs";
 import * as V from "../scripts/spectacle/vs-layout.mjs";
 import * as L from "../scripts/spectacle/intro-layout.mjs";
+import { bakeBudget } from "../scripts/spectacle/bake-budget.mjs";
+import { readFileSync } from "node:fs";
 
 let passed = 0;
 const test = (name, fn) => {
@@ -15,8 +17,10 @@ const test = (name, fn) => {
 };
 const D = C.DISP;
 let seq = 0;
+// combatantName = tokenName unless a test says otherwise: core's Combatant#name falls back to the token's name, so a
+// difference means the GM renamed the combatant (cast-pure renamed / masked).
 const rec = (o = {}) => ({ id: `c${++seq}`, type: "npc", owned: false, disposition: D.HOSTILE, hidden: false, tokenHidden: false, vsOut: false,
-  combatantName: `Npc ${seq}`, tokenName: `Tok ${seq}`, actorName: "SECRET ACTOR", civilianName: "Mark Grayson", initiative: null,
+  combatantName: `Npc ${seq}`, tokenName: o.combatantName ?? `Npc ${seq}`, actorName: "SECRET ACTOR", civilianName: "Mark Grayson", initiative: null,
   groupKey: `A${seq}`, members: 1, art: "", tokenSrc: `tokens/t${seq}.webp`, protoSrc: `tokens/t${seq}.webp`, actorImg: `actors/a${seq}.webp`, color: "", ...o });
 
 /* ---------------- sides ---------------- */
@@ -236,8 +240,8 @@ test("intro: markup stays text, javascript: is only text, long fields cut, bad c
 test("intro: token fields win over the actor's; payload uses the VS name and disguise rules", () => {
   assert.deepEqual(I.mergeIntro({ title: "A", quote: "Qa", color: "#111111" }, { quote: "Qt" }), { title: "A", quote: "Qt", color: "#111111" });
   const r = rec({ displayName: "", combatantName: "", tokenName: "Masked", art: "art/real.webp", tokenSrc: "t/mask.webp", protoSrc: "t/real.webp" });
-  const p = I.introPayload(r, { quote: "<i>hi</i>" });
-  assert.deepEqual(p, { name: "Masked", img: "t/mask.webp", pose: "", title: "Masked", quote: "<i>hi</i>", color: "" });
+  const p = I.introPayload(r, { title: "Real Title", quote: "real quote", color: "#123456" }, { quote: "<i>hi</i>" });
+  assert.deepEqual(p, { name: "Masked", img: "t/mask.webp", pose: "", title: "Masked", quote: "<i>hi</i>", color: "" }, "masked: only the token's own intro");
   assert.ok(!JSON.stringify(p).includes("SECRET ACTOR") && !JSON.stringify(p).includes("real"));
 });
 
@@ -348,6 +352,106 @@ test("VS strips layout: bands inside the window, no overlap, rows for small figh
     for (const b of L) assert.ok(b.x >= -1 && b.y >= -1 && b.x + b.w <= W + 1 && b.y + b.h <= H + 1 && b.w / b.h >= 2.2, JSON.stringify(b));
     for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) { const a = L[i], o = L[j]; assert.ok(!(a.x < o.x + o.w - 1 && o.x < a.x + a.w - 1 && a.y < o.y + o.h - 1 && o.y < a.y + a.h - 1), "bands overlap"); }
   }
+});
+
+/* ---------------- wave 1 review fixes (dev/reviews/wave1-spectacle.md) ---------------- */
+test("S1: a disguised token shows only the token-side name, no art displayName, no base-actor intro or colour", () => {
+  const r = rec({ displayName: "Omni-Man", combatantName: "Mysterious Stranger", tokenName: "Mysterious Stranger", art: "art/omni.webp",
+    tokenSrc: "tokens/stranger.webp", protoSrc: "tokens/omni.webp", color: "#aa0000", ownColor: "" });
+  assert.equal(C.masked(r), true);
+  assert.equal(C.nameOf(r), "Mysterious Stranger");
+  const p = C.vsPayload([r, rec({ owned: true, disposition: D.FRIENDLY, combatantName: "Mark" })]);
+  const json = JSON.stringify(p);
+  for (const bad of ["Omni", "omni", "#aa0000"]) assert.ok(!json.includes(bad), `VS leaked ${bad}: ${json}`);
+  const i = I.introPayload(r, { title: "Viltrumite Envoy", quote: "Think, Mark!", color: "#aa0000" });
+  assert.deepEqual(i, { name: "Mysterious Stranger", img: "tokens/stranger.webp", pose: "", title: "Mysterious Stranger", quote: "", color: "" });
+  const own = I.introPayload({ ...r, ownColor: "#00ff00" }, { title: "Viltrumite Envoy" }, { title: "The Stranger", color: "#00ff00" });
+  assert.equal(own.title, "The Stranger", "the unlinked token's own intro still counts"); assert.equal(own.color, "#00ff00");
+  assert.equal(C.buildCast([{ ...r, ownColor: "#00ff00" }]).foes[0].color, "#00ff00");
+});
+
+test("S1: a combatant renamed in the tracker (same texture) wins over the art displayName; not renamed = displayName", () => {
+  const r = rec({ displayName: "Omni-Man", combatantName: "Mysterious Stranger", tokenName: "Omni-Man", art: "art/omni.webp", color: "#aa0000" });
+  assert.equal(C.renamed(r), true); assert.equal(C.nameOf(r), "Mysterious Stranger");
+  assert.ok(!JSON.stringify(I.introPayload(r, { title: "Viltrumite Envoy", quote: "Think, Mark!" })).match(/Viltrum|Think|Omni-Man|aa0000/));
+  assert.equal(C.nameOf(rec({ displayName: "Omni-Man", combatantName: "Nolan", tokenName: "Nolan" })), "Omni-Man", "same names: the art's name");
+  assert.equal(C.nameOf(rec({ displayName: "Omni-Man", combatantName: "", tokenName: "Nolan" })), "Omni-Man", "no combatant (an intro): the art's name");
+});
+
+const pl = { name: "X" };
+const vsPl = { layout: "auto", sides: { heroes: [{ name: "M", img: "", strip: "", count: 1, color: "", tier: "pc" }], foes: [{ name: "F", img: "", strip: "", count: 1, color: "", tier: "named" }] }, more: { heroes: 0, foes: 0 } };
+const ctxAt = (now, id) => ({ now, lead: 1200, newId: () => id });
+
+test("S3: skip for everyone stops the show ON SCREEN, not the one queued behind it", () => {
+  const A = S.startShow(null, { kind: "intro", payload: pl, tableMs: 3000 }, ctxAt(1000, "introA")).show;          // 2200..5200
+  const B = S.startShow(A, { kind: "vs", combatId: "C1", sceneId: "S1", payload: vsPl, tableMs: 4000 }, ctxAt(2500, "vsB")).show; // 5200..9200
+  assert.deepEqual(B.queue, [{ id: "introA", at: 2200, until: 5200 }]);
+  const st = S.normalizeShow(S.stopShow(B, 3000));
+  assert.deepEqual(st.stopped, ["introA"]); assert.equal(st.stop, false, "B keeps playing"); assert.equal(st.until, 9200);
+  assert.ok(S.joinPlan(st, 3000), "B still joinable"); assert.deepEqual(st.queue, []);
+  const st2 = S.normalizeShow(S.stopShow(st, 6000));
+  assert.deepEqual(st2.stopped, ["vsB"]); assert.equal(st2.stop, true); assert.equal(st2.until, 6000);
+  assert.equal(S.stopShow(st2, 6100), null);
+  const lead = S.normalizeShow(S.stopShow(A, 1500));
+  assert.deepEqual(lead.stopped, ["introA"]); assert.equal(lead.stop, true, "nothing on screen yet: the next show stops");
+  // the old setting shape (no queue / stopped) still reads
+  const old = S.normalizeShow({ ...A, queue: undefined, stopped: undefined });
+  assert.deepEqual([old.queue, old.stopped], [[], []]);
+});
+
+test("S4: a skip write keeps the queue: the next show still waits for the show on screen", () => {
+  const A = S.startShow(null, { kind: "intro", payload: pl, tableMs: 3500 }, ctxAt(1000, "introA")).show;          // 2200..5700
+  const K = S.startShow(A, { kind: "vs", combatId: "C2", sceneId: "S2", skip: true }, ctxAt(2500, "skipK")).show;
+  assert.equal(K.skip, true); assert.deepEqual(K.queue.map((e) => e.id), ["introA"]);
+  const C2 = S.startShow(K, { kind: "intro", payload: pl, tableMs: 3000 }, ctxAt(2600, "introC")).show;
+  assert.ok(C2.at >= A.until, `overlap: C at ${C2.at}, A until ${A.until}`);
+  assert.equal(S.tailOf(K, 2600), A.until);
+  // a skip in the middle of a chain of three keeps all live entries
+  const B = S.startShow(A, { kind: "vs", combatId: "C1", payload: vsPl, tableMs: 4000 }, ctxAt(1500, "vsB")).show;   // 5700..9700
+  const K2 = S.startShow(B, { kind: "vs", combatId: "C3", skip: true }, ctxAt(3000, "skipK2")).show;
+  assert.deepEqual(K2.queue.map((e) => e.id), ["introA", "vsB"]);
+  assert.equal(S.startShow(K2, { kind: "intro", payload: pl }, ctxAt(3100, "introD")).show.at, 9700);
+  // stop through a skip: the show on screen is still found
+  assert.deepEqual(S.normalizeShow(S.stopShow(K2, 3200)).stopped, ["introA"]);
+});
+
+test("S5: expect()'s deadline covers the shows already running or queued", () => {
+  const base = { enabled: true, off: false, playedAt: 0, writer: true, relevant: true, breakActive: false, mode: "full", lead: 1200 };
+  assert.equal(S.expectVs(base).deadlineMs, 3200);
+  assert.equal(S.expectVs({ ...base, busy: 3500 }).deadlineMs, 6700);
+  assert.equal(S.expectVs({ ...base, busy: -5 }).deadlineMs, 3200);
+  assert.equal(S.expectVs({ ...base, busy: NaN }).deadlineMs, 3200);
+});
+
+test("S6: a muted interface volume means no sound; only a missing value falls back to 0.5", () => {
+  assert.equal(S.uiVolume(0), 0); assert.equal(S.uiVolume("0"), 0);
+  assert.equal(S.uiVolume(0.3), 0.3); assert.equal(S.uiVolume(undefined), 0.5); assert.equal(S.uiVolume(null), 0.5);
+  assert.equal(S.uiVolume("x"), 0.5); assert.equal(S.uiVolume(""), 0.5); assert.equal(S.uiVolume(4), 1);
+});
+
+test("S7: vsNames off -> no name reaches the payload (the setting is readable on every seat)", () => {
+  const p = C.vsPayload([rec({ owned: true, disposition: D.FRIENDLY, combatantName: "Hero Name" }), rec({ combatantName: "Villain Name", type: "minions", members: 3 })], { names: false });
+  assert.ok(!JSON.stringify(p).includes("Name"), JSON.stringify(p));
+  assert.deepEqual(p.sides.heroes.map((c) => c.name), ["?"]); assert.equal(p.sides.foes[0].count, 3);
+});
+
+test("S11: baked figures share a byte budget (LRU across bitmaps), a per-bitmap cap, evicted canvases shrink to 0", () => {
+  const B = bakeBudget({ maxBytes: 3 * 100 * 100 * 4, perMap: 2 });
+  const cv = () => ({ width: 100, height: 100 });
+  const m1 = new Map(), m2 = new Map();
+  const a = B.put(m1, "a", cv()); B.put(m1, "b", cv());
+  const c = B.put(m1, "c", cv());
+  assert.deepEqual([...m1.keys()], ["b", "c"], "per-map cap"); assert.equal(a.width, 0, "evicted canvas released");
+  B.get(m1, "b");                                            // b is now the most recent
+  B.put(m2, "x", cv()); B.put(m2, "y", cv());
+  assert.ok(B.stats().bytes <= 3 * 100 * 100 * 4, JSON.stringify(B.stats()));
+  assert.equal(m1.has("c"), false, "least recently used goes first"); assert.equal(m1.has("b"), true); assert.equal(c.width, 0);
+  B.clear(); assert.deepEqual(B.stats(), { count: 0, bytes: 0 }); assert.equal(m2.size, 0);
+  const vs = readFileSync(new URL("../scripts/spectacle/look-vs.mjs", import.meta.url), "utf8");
+  const intro = readFileSync(new URL("../scripts/spectacle/look-intro.mjs", import.meta.url), "utf8");
+  for (const src of [vs, intro]) { assert.match(src, /bakes\.put\(cache, key, keep\)/); assert.match(src, /bakes\.get\(cache, key\)/); assert.doesNotMatch(src, /cache\.set\(key, keep\)/); }
+  assert.match(intro, /while \(panels\.size > 1\)/, "one window-sized panel kept");
+  assert.match(intro, /for \(const \[k, c\] of panels\) if \(c === panel\) \{ panels\.delete\(k\)/, "its panel released when the show ends");
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

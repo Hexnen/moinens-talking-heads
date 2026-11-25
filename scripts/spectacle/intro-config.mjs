@@ -4,7 +4,7 @@
 // flag (it overrides the actor's fields). Starting an intro for everyone stays the GM's (api.intro.play).
 import { MODULE_ID } from "../constants.mjs";
 import { cleanIntro, isEmptyIntro, introPayload } from "./intro-data.mjs";
-import { docsOf, introOf, recordOf } from "./adapter.mjs";
+import { docsOf, introOf, ownIntroOf, recordOf } from "./adapter.mjs";
 import { playLocal, tableNow } from "./player.mjs";
 import { startShow, clampLength } from "./show-state.mjs";
 
@@ -18,12 +18,13 @@ function holderOf(target) {
   return token && !token.actorLink ? token : base;
 }
 
-/** A private preview of an intro: built and played only on this screen, nothing written. */
-export function previewIntro(target, intro = null) {
+/** A private preview of an intro: built and played only on this screen, nothing written. own = the unlinked token's
+ *  own fields (what a masked character shows, cast-pure masked); default: its stored flag. */
+export function previewIntro(target, intro = null, own = null) {
   const { token, actor } = docsOf(target);
   if (!actor) throw new Error("notActor");
   const doc = token ?? actor;
-  const payload = introPayload(recordOf(doc), intro ?? introOf(doc));
+  const payload = introPayload(recordOf(doc), intro ?? introOf(doc), own ?? ownIntroOf(doc));
   const { show } = startShow(null, { kind: "intro", payload, tableMs: clampLength("intro", game.settings.get(MODULE_ID, "introLength")) },
     { now: tableNow(), lead: 300, newId: () => `p${foundry.utils.randomID(10)}` });
   return playLocal(show);
@@ -75,7 +76,8 @@ class IntroConfig extends ApplicationV2 {
   static #preview() {
     const { token, actor } = docsOf(this.target);
     const base = introOf(this.target), own = this.#values();
-    try { previewIntro(token ?? actor, { title: own.title || base.title, quote: own.quote || base.quote, color: own.color || base.color }); }
+    const ownOnly = holderOf(this.target) === token ? own : {};
+    try { previewIntro(token ?? actor, { title: own.title || base.title, quote: own.quote || base.quote, color: own.color || base.color }, ownOnly); }
     catch (e) { console.warn(`${MODULE_ID} | intro preview`, e); }
   }
   static #clear() { for (const n of ["title", "quote", "color"]) { const i = this.element.querySelector(`[name="${n}"]`); if (i) i.value = ""; } }

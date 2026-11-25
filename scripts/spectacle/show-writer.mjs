@@ -12,8 +12,8 @@ import { stageWriter } from "../writer.mjs";
 import { startShow, stopShow, clampLead, clampLength, normalizeShow } from "./show-state.mjs";
 import { vsPayload } from "./cast-pure.mjs";
 import { introPayload } from "./intro-data.mjs";
-import { recordsOf, recordOf, introOf, docsOf } from "./adapter.mjs";
-import { tableNow, readShow, SHOW_SETTING } from "./player.mjs";
+import { recordsOf, recordOf, introOf, ownIntroOf, docsOf } from "./adapter.mjs";
+import { tableNow, readShow, breakActive, SHOW_SETTING } from "./player.mjs";
 
 export const QUERY_SHOW = `${MODULE_ID}.show`;
 const get = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
@@ -35,10 +35,12 @@ async function opVs(op) {
   if (!combat) throw new Error("noCombat");
   const flag = vsFlag(combat);
   if (op.auto && (!get("vsAuto", true) || (!combat.scene && !combat.active))) return { ok: false, reason: "notDue" };
+  // a technical break: every seat would drop the show, so the automatic VS is not used up (playedAt stays unset; review S10)
+  if (op.auto && breakActive()) return { ok: false, reason: "notDue" };
   if (!op.force && (flag.off === true || Number(flag.playedAt) > 0 || inFlight.has(combat.id))) return { ok: false, reason: "notDue" };
   inFlight.add(combat.id);
   try {
-    const payload = vsPayload(recordsOf(combat));
+    const payload = vsPayload(recordsOf(combat), { names: get("vsNames", true) !== false });
     const empty = !payload.sides.heroes.length || !payload.sides.foes.length;
     const base = { kind: "vs", combatId: combat.id, sceneId: combat.scene?.id ?? null };
     let show;
@@ -54,7 +56,7 @@ async function opIntro(op) {
   const doc = await fromUuid(op.uuid);
   const { actor, token } = docsOf(doc);
   if (!actor) throw new Error("notActor");
-  const payload = introPayload(recordOf(token ?? actor), introOf(token ?? actor));
+  const payload = introPayload(recordOf(token ?? actor), introOf(token ?? actor), ownIntroOf(token ?? actor));
   const show = await write({ kind: "intro", combatId: null, sceneId: token?.parent?.id ?? null, payload });
   return { ok: true, id: show.id, at: show.at };
 }
@@ -63,7 +65,7 @@ async function opStop() {
   const next = stopShow(readShow(), tableNow());
   if (!next) return { ok: false, reason: "nothingLive" };
   await game.settings.set(MODULE_ID, SHOW_SETTING, next);
-  return { ok: true, id: next.id };
+  return { ok: true, id: next.id, stopped: next.stopped };
 }
 
 function applyHere(op) {

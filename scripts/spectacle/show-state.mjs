@@ -2,13 +2,16 @@
 // Plan: dev/vs-screen-plan.md §2.1, §2.4, §3.1, §5.
 //
 // One world setting `spectacle` holds the LAST show; only the writer (scripts/writer.mjs stageWriter) writes it:
-//   { v, rev, id, kind: "vs" | "intro", combatId, sceneId, wrote, at, until, tableMs, payload, stop, skip }
+//   { v, rev, id, kind: "vs" | "intro", combatId, sceneId, wrote, at, until, tableMs, payload, stop, skip, queue, stopped }
 //   wrote / at / until: table time (server ms); every seat converts them to its own page clock and plays the same
 //   instant. `wrote` = when the writer wrote it (measurements: lead needed per seat).
 //   stop:  the GM skipped it for everyone (until is cut to the moment of the stop).
 //   skip:  the writer decided this VS does not play (a side was empty): every seat that waits for it hears "end" at once.
-// A new show never overlaps the last one: it starts at max(now + lead, previous.until) (a queue without memory: the
-// seat that is playing the previous show keeps it locally until it ends).
+//   queue: [{ id, at, until }] the earlier shows still running or waiting when this one was written (oldest first): the
+//          setting holds only the last show's payload, so this is how a stop reaches the show on screen (review S3) and
+//          how a skip write keeps the queue's end (review S4).
+//   stopped: [id] the shows this write stopped for everyone (the GM's "skip for everyone").
+// A new show never overlaps the earlier ones: it starts at max(now + lead, the end of every live show in the queue).
 import { sanitizePayload } from "./cast-pure.mjs";
 
 export const SHOW_VERSION = 1;
@@ -23,6 +26,8 @@ export const FUTURE_MAX = 60000;
 export const LATE_TAIL = 250;
 /** How long plus-ultra waits for "start" beyond the lead before it decides that no VS comes (plan §2.4). */
 export const DEADLINE_PAD = 2000;
+/** At most this many earlier live shows ride along in `queue` (and ids in `stopped`). */
+export const QUEUE_MAX = 4;
 
 const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
 const fin = (v, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -30,11 +35,18 @@ const idish = (v) => (typeof v === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(v) ?
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 export function emptyShow() {
-  return { v: SHOW_VERSION, rev: 0, id: "", kind: null, combatId: null, sceneId: null, wrote: 0, at: 0, until: 0, tableMs: 0, payload: null, stop: false, skip: false };
+  return { v: SHOW_VERSION, rev: 0, id: "", kind: null, combatId: null, sceneId: null, wrote: 0, at: 0, until: 0, tableMs: 0, payload: null, stop: false, skip: false, queue: [], stopped: [] };
 }
 
 export const clampLength = (kind, ms) => { const L = LENGTH[kind] ?? LENGTH.vs; return clamp(Math.round(fin(ms, L.def)), L.min, L.max); };
 export const clampLead = (ms) => clamp(Math.round(fin(ms, LEAD.def)), LEAD.min, LEAD.max);
+
+const cleanQueue = (q) => (Array.isArray(q) ? q : []).map((e) => {
+  if (!isObj(e) || !idish(e.id)) return null;
+  const at = fin(e.at), until = fin(e.until, at);
+  return { id: e.id, at, until: Math.max(at, until) };
+}).filter(Boolean).slice(-QUEUE_MAX);
+const cleanIds = (l) => [...new Set((Array.isArray(l) ? l : []).map(idish).filter(Boolean))].slice(-QUEUE_MAX * 2);
 
 /** Any stored value -> a valid show (an unknown kind or a bad payload = no show). */
 export function normalizeShow(raw) {
@@ -56,16 +68,29 @@ export function normalizeShow(raw) {
   s.payload = payload;
   s.stop = raw.stop === true;
   s.skip = raw.skip === true;
+  s.queue = cleanQueue(raw.queue).filter((e) => e.id !== s.id);
+  s.stopped = cleanIds(raw.stopped);
   return s;
 }
 
 /** Is `show` still running (or waiting for its start) at table time `now`? */
 export const isLive = (show, now) => !!show?.kind && !show.stop && !show.skip && now < show.until;
 
+/** The shows still running or waiting at `now`: the queue's live entries, then `show` itself when live. [{ id, at, until }] */
+export function liveEntries(show, now) {
+  const s = normalizeShow(show);
+  const out = s.queue.filter((e) => now < e.until);
+  if (isLive(s, now)) out.push({ id: s.id, at: s.at, until: s.until });
+  return out;
+}
+/** When the last live show ends (table ms), -Infinity when nothing is live. */
+export const tailOf = (show, now) => liveEntries(show, now).reduce((m, e) => Math.max(m, e.until), -Infinity);
+
 /**
  * A new show after `prev`: { v, rev, id, kind, combatId, sceneId, at, until, tableMs, payload, stop, skip }.
  * req = { kind, combatId?, sceneId?, payload, tableMs?, skip? }; ctx = { now (table ms), lead (ms), newId() }.
- * at = max(now + lead, prev.until when prev is still live); a skip is written at `now` with no length.
+ * at = max(now + lead, the end of every live show); a skip is written at `now` with no length, and it carries the live
+ * shows on in `queue`, so the next show still waits for them (review S4).
  */
 export function startShow(prev, req, ctx) {
   const p = normalizeShow(prev);
@@ -75,21 +100,34 @@ export function startShow(prev, req, ctx) {
   const skip = req.skip === true;
   const payload = skip ? null : sanitizePayload(kind, req.payload);
   const lead = clampLead(ctx?.lead);
-  const at = skip ? now : Math.max(now + lead, isLive(p, now) ? p.until : -Infinity);
+  const live = liveEntries(p, now);
+  const at = skip ? now : Math.max(now + lead, live.reduce((m, e) => Math.max(m, e.until), -Infinity));
   const tableMs = skip ? 0 : clampLength(kind, req.tableMs);
   let id = idish(ctx?.newId?.()) ?? "";
   if (!id || id === p.id) id = `s${p.rev + 1}x${Math.floor(Math.abs(now)) % 1e6}`;
   return {
-    show: { v: SHOW_VERSION, rev: p.rev + 1, id, kind, combatId: idish(req.combatId), sceneId: idish(req.sceneId), wrote: now, at, until: at + tableMs, tableMs, payload, stop: false, skip },
+    show: { v: SHOW_VERSION, rev: p.rev + 1, id, kind, combatId: idish(req.combatId), sceneId: idish(req.sceneId), wrote: now, at, until: at + tableMs, tableMs, payload, stop: false, skip,
+      queue: live.filter((e) => e.id !== id).slice(-QUEUE_MAX), stopped: [] },
     error: null
   };
 }
 
-/** The GM stops the show for everyone at table time `now`. Unchanged (null) when nothing is live. */
+/**
+ * The GM stops the show for everyone at table time `now`: the show ON SCREEN (at <= now), which may be an earlier show
+ * of the queue and not the last one written (review S3); a show queued behind it keeps its start. Nothing on screen yet
+ * (the lead): the next show to start. Unchanged (null) when nothing is live. `stopped` names what to finish.
+ */
 export function stopShow(prev, now) {
   const p = normalizeShow(prev);
-  if (!isLive(p, now)) return null;
-  return { ...p, rev: p.rev + 1, stop: true, until: Math.max(p.at, Math.min(p.until, fin(now))) };
+  const t = fin(now);
+  const live = liveEntries(p, t);
+  if (!live.length) return null;
+  let hit = live.filter((e) => e.at <= t);
+  if (!hit.length) hit = [live.reduce((a, b) => (b.at < a.at ? b : a))];
+  const ids = new Set(hit.map((e) => e.id));
+  const next = { ...p, rev: p.rev + 1, queue: p.queue.filter((e) => !ids.has(e.id)), stopped: [...ids] };
+  if (ids.has(p.id)) { next.stop = true; next.until = Math.max(p.at, Math.min(p.until, t)); }
+  return next;
 }
 
 /** "none" | "pending" (before at) | "playing" | "over" | "stopped" | "skipped" at table time `now`. */
@@ -136,7 +174,16 @@ export function expectWhy(c) {
   if (c.mode === "off") return "mode";
   return "";
 }
-export const expectVs = (c) => (expectWhy(c) ? null : { deadlineMs: clampLead(c.lead) + DEADLINE_PAD });
+/** deadlineMs = lead + pad + c.busy (ms until the shows already running or queued end: the VS is queued behind them,
+ *  review S5). */
+export const expectVs = (c) => (expectWhy(c) ? null : { deadlineMs: clampLead(c.lead) + DEADLINE_PAD + Math.max(0, Math.round(fin(c.busy, 0))) });
+
+/** The volume of the show's sound from core's interface volume: a muted 0 stays 0 (no sound), only a missing / bad value
+ *  falls back to 0.5 (review S6). */
+export function uiVolume(raw) {
+  const v = typeof raw === "string" && raw.trim() === "" ? NaN : Number(raw ?? NaN);
+  return Number.isFinite(v) ? clamp(v, 0, 1) : 0.5;
+}
 
 /** Does a show belong on this seat? sceneId set: the seat views that scene. No scene: the seat's combat is the show's
  *  combat, or the show has no combat either (an intro from the actor directory plays for everyone). */

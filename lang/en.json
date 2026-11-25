@@ -279,5 +279,13 @@
   "MTH.Gen.Pose.Failed": "Talking Heads: the intro pose of {name} failed: {error}",
   "MTH.Gen.Pose.Submitted": "Talking Heads: the intro pose of {name} was sent as a batch; it is applied when it arrives.",
   "MTH.Gen.Pose.Sheet": "reference sheet",
-  "MTH.Gen.Pose.Done": "Talking Heads: the intro pose of {name} is ready ({cost})."
+  "MTH.Gen.Pose.Done": "Talking Heads: the intro pose of {name} is ready ({cost}).",
+  "MTH.Gen.Notify.PicsBatchFailed": "Talking Heads: pictures from a batch did not arrive: {list}. Details and retry: Moinens AI Gen's batch window.",
+  "MTH.Gen.Notify.AnchorFailedPart": "{name}: the anchor failed ({error})",
+  "MTH.Gen.Notify.AnchorRefusedPart": "{name}: the anchor was refused by moderation",
+  "MTH.Gen.Notify.ExprFailedPart": "{name} {key}: {error}",
+  "MTH.Gen.Notify.ExprRefusedPart": "{name} {key}: refused by moderation",
+  "MTH.Gen.Notify.NotSentPart": "(not sent: {keys})",
+  "MTH.Gen.Confirm.Pending": "Already in a pending batch: {keys}. Confirming pays for them again.",
+  "MTH.Gen.DepthPending": "Talking Heads: depth map already in a batch, not ordered again: {keys}."
 }

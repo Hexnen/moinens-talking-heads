@@ -87,7 +87,7 @@ function registerKeys() {
   const kb = (action, onDown, restricted) => game.keybindings.register(MODULE_ID, action, {
     name: `MTH.Show.Keys.${action}`, restricted, editable: [], precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL, onDown: () => onDown() === true
   });
-  kb("spectacleSkip", () => showing() && skipLocal(), false);
+  kb("spectacleSkip", () => showing() && skipLocal({ mountedOnly: true }), false);   // only the show on screen (review S9)
   kb("spectacleSkipAll", () => { api()?.vs?.stop().catch(warnShow); return true; }, true);
   kb("vsPlay", () => { if (game.combat) api()?.vs?.play(game.combat, { force: true }).catch(warnShow); return true; }, true);
 }

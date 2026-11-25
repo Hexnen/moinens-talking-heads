@@ -9,7 +9,9 @@
 //  - Late joiners and reloads: the setting is read in `ready` and on every scene change; a live show starts at its
 //    current offset (show-state joinPlan).
 //  - Skip: a click on the show or the "skip" key ends it here; Escape too, but only while a show is up and the focus is
-//    not in a text field. A GM's Shift+click (or api.vs.stop / the "skip for all" key) stops it for everyone.
+//    not in a text field. All three end only the show on screen, never one queued behind it. A GM's Shift+click (or
+//    api.vs.stop / the "skip for all" key) stops the show on screen for everyone. A skipped show never comes back on a
+//    canvas redraw; only a show this seat left with its scene rejoins when the seat comes back.
 //  - Everything runs on timers from the clock, nothing waits for animationend (hidden tabs, late joiners).
 //  - While a show is up the bust stage's depth parallax loop is paused (its rAF loop draws even when the stage is
 //    collapsed to thumbnails: plan §2.3 / review W1) and resumed at the end.
@@ -32,7 +34,7 @@
 //   clash() is called at the clash beat (not for a late joiner past it).
 import { MODULE_ID, reducedMotion, edgeFade } from "../constants.mjs";
 import { stageDebug } from "../stage.mjs";
-import { normalizeShow, joinPlan, showIsMine, isLive } from "./show-state.mjs";
+import { normalizeShow, joinPlan, showIsMine, isLive, uiVolume } from "./show-state.mjs";
 import { normalizeTimeline, defaultTimeline, beatsAhead } from "./timeline.mjs";
 import { payloadImages } from "./cast-pure.mjs";
 
@@ -41,6 +43,8 @@ export const SHOW_SETTING = "spectacle";
 const BREAK = "moinens-technical-break";
 const MAX_SIDE = 1536;
 const CACHE_MAX = 48;
+/** Decoded bitmaps kept warm, in bytes (w x h x 4): a count alone let 48 bitmaps of 1536 px hold ~450 MB (review S11). */
+export const CACHE_BYTES = 160 * 1024 * 1024;
 
 /* ---------------- clock ---------------- */
 let L = null;
@@ -73,7 +77,8 @@ export const readShow = () => normalizeShow(get(SHOW_SETTING, null));
 const here = () => ({ sceneId: canvas?.scene?.id ?? null, combatId: game.combat?.id ?? null });
 
 /* ---------------- pictures: warm-up cache ---------------- */
-const cache = new Map(); // url -> { promise, pic: {bitmap, w, h} | null, used }
+const cache = new Map(); // url -> { promise, pic: {bitmap, w, h} | null, used, bytes }
+let cacheBytes = 0;
 const route = (p) => (/^https?:/i.test(p) ? p : foundry.utils.getRoute(p));
 /** Fetch + decode one picture into an ImageBitmap (longer side <= 1536). Cached; never rejects (null = failed). */
 export function warm(url) {
@@ -91,6 +96,8 @@ export function warm(url) {
       const k = Math.min(1, MAX_SIDE / Math.max(w, h, 1));
       const bitmap = await createImageBitmap(img, k < 1 ? { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: "high" } : {});
       e.pic = { bitmap, w: bitmap.width, h: bitmap.height };
+      if (cache.get(url) === e) { e.bytes = bitmap.width * bitmap.height * 4; cacheBytes += e.bytes; trimCache(); }
+      else { bitmap.close?.(); e.pic = null; }              // evicted while it decoded: nobody keeps it
     } catch (err) { console.warn(`${MODULE_ID} | spectacle picture`, url, err?.message ?? err); e.pic = null; }
     return e.pic;
   })();
@@ -98,12 +105,17 @@ export function warm(url) {
   trimCache();
   return e.promise;
 }
+/** Evict the least recently used pictures (never one a run here needs) until both the count and the byte budget hold. */
 function trimCache() {
-  if (cache.size <= CACHE_MAX) return;
+  if (cache.size <= CACHE_MAX && cacheBytes <= CACHE_BYTES) return;
   const inUse = new Set([...runs.values()].flatMap((r) => r.images));
   const old = [...cache.entries()].filter(([u]) => !inUse.has(u)).sort((a, b) => a[1].used - b[1].used);
-  for (const [u, e] of old.slice(0, cache.size - CACHE_MAX)) { cache.delete(u); e.pic?.bitmap?.close?.(); }
+  for (const [u, e] of old) {
+    if (cache.size <= CACHE_MAX && cacheBytes <= CACHE_BYTES) break;
+    cache.delete(u); cacheBytes -= e.bytes ?? 0; e.bytes = 0; e.pic?.bitmap?.close?.();
+  }
 }
+export const cacheStats = () => ({ count: cache.size, bytes: cacheBytes });
 const pictureNow = (url) => cache.get(url)?.pic ?? null;
 
 /* ---------------- looks ---------------- */
@@ -120,6 +132,7 @@ export const lookOf = (kind) => looks.get(kind) ?? null;
 /* ---------------- runs ---------------- */
 const runs = new Map();      // show id -> run (at most one playing and one waiting: the writer never overlaps shows)
 const done = new Set();      // show ids this seat finished or skipped (a re-delivered setting must not restart them)
+const rejoin = new Set();    // show ids this seat dropped only because it was on another scene (they may join on return)
 const stats = [];            // measurements, newest last (api.spectacle.stats())
 let paused = null;           // the depth view this seat paused
 
@@ -152,7 +165,10 @@ export const depthPaused = () => !!paused;
 export function schedule(show, { local = false } = {}) {
   if (!show?.kind || runs.has(show.id) || done.has(show.id)) return null;
   if (show.skip) { if (showIsMine(show, here())) emit("end", show); done.add(show.id); return null; }
-  if (!local && (!showIsMine(show, here()) || breakActive() || seatMode() === "off")) { emit("end", show); done.add(show.id); return null; }
+  if (!local && (!showIsMine(show, here()) || breakActive() || seatMode() === "off")) {
+    if (!showIsMine(show, here())) rejoin.add(show.id);
+    emit("end", show); done.add(show.id); return null;
+  }
   const now = tableNow();
   const plan = joinPlan(show, now);
   if (!plan) { done.add(show.id); return null; }
@@ -217,6 +233,8 @@ export function finish(run, reason = "end") {
   runs.delete(run.show.id);
   done.add(run.show.id);
   if (done.size > 200) done.delete(done.values().next().value);
+  if (reason === "scene" && !run.local) rejoin.add(run.show.id); else rejoin.delete(run.show.id);
+  if (rejoin.size > 50) rejoin.delete(rejoin.values().next().value);
   for (const t of run.timers) clearTimeout(t);
   try { run.handle?.destroy?.(); } catch (e) { console.warn(`${MODULE_ID} | spectacle destroy`, e); }
   run.root?.remove();
@@ -227,10 +245,11 @@ export function finish(run, reason = "end") {
   emit("end", run.show);
 }
 
-/** Skip whatever plays (or waits) here. */
-export function skipLocal() {
+/** Skip here. mountedOnly (Escape, the skip key): only the show on screen, the one queued behind it still plays, the
+ *  same as a click (review S9); else everything that plays or waits (spectacles switched off, api.spectacle.skip). */
+export function skipLocal({ mountedOnly = false } = {}) {
   let any = false;
-  for (const run of [...runs.values()]) { finish(run, "skipped"); any = true; }
+  for (const run of [...runs.values()]) { if (mountedOnly && !run.mounted) continue; finish(run, "skipped"); any = true; }
   return any;
 }
 export const showing = () => [...runs.values()].some((r) => r.mounted);
@@ -247,7 +266,7 @@ function onKey(ev) {
   const t = ev.target;
   if (t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
   ev.preventDefault(); ev.stopImmediatePropagation();
-  skipLocal();
+  skipLocal({ mountedOnly: true });
 }
 let escOn = false;
 const addEscape = () => { if (!escOn) { window.addEventListener("keydown", onKey, true); escOn = true; } };
@@ -257,7 +276,8 @@ function playSound(kind) {
   const src = get(kind === "vs" ? "vsSound" : "introSound", "");
   if (!src) return;
   try {
-    const volume = Number(game.settings.get("core", "globalInterfaceVolume")) || 0.5;
+    const volume = uiVolume(game.settings.get("core", "globalInterfaceVolume"));
+    if (!(volume > 0)) return;                             // interface muted: no sound (review S6)
     foundry.audio.AudioHelper.play({ src, volume, autoplay: true, loop: false }, false);
   } catch (e) { console.warn(`${MODULE_ID} | spectacle sound`, e); }
 }
@@ -267,22 +287,34 @@ function playSound(kind) {
 export function syncFromSetting() {
   const show = readShow();
   if (!show.kind) return;
+  // "skip for everyone": the write names every show it stops, also an earlier one still on screen (review S3)
+  for (const id of show.stopped) {
+    const r = runs.get(id);
+    if (r && !r.local) finish(r, "stopped");
+    else if (!r) { done.add(id); rejoin.delete(id); }
+  }
   const run = runs.get(show.id);
   if (run) {
     if (show.stop) finish(run, "stopped");
     return;
   }
-  // a new show replaces a waiting one that never started (the writer only queues after a LIVE show)
-  for (const r of [...runs.values()]) if (!r.mounted && !r.local && r.show.id !== show.id && r.show.at >= show.at) finish(r, "replaced");
+  // a new show replaces a waiting one that never started and is not in its queue (the writer queues every live show);
+  // a skip write replaces nothing: it keeps the queue (review S4)
+  if (!show.skip) {
+    const queued = new Set(show.queue.map((e) => e.id));
+    for (const r of [...runs.values()]) if (!r.mounted && !r.local && r.show.id !== show.id && !queued.has(r.show.id) && r.show.at >= show.at) finish(r, "replaced");
+  }
   if (show.stop) { done.add(show.id); return; }
   schedule(show);
 }
 
-/** Scene changed on this seat: a show that is no longer ours ends; a live one that is ours now joins. */
+/** Scene changed (or the same scene redrawn: canvasReady fires for both) on this seat: a show that is no longer ours
+ *  ends; a live one that is ours now joins, but only when this seat dropped it for being elsewhere. A show the seat
+ *  skipped or finished stays done (review S8). */
 export function onSceneChange() {
   for (const r of [...runs.values()]) if (!r.local && !showIsMine(r.show, here())) finish(r, "scene");
   const show = readShow();
-  if (show.kind && isLive(show, tableNow()) && showIsMine(show, here())) { done.delete(show.id); schedule(show); }
+  if (show.kind && isLive(show, tableNow()) && showIsMine(show, here()) && rejoin.has(show.id)) { rejoin.delete(show.id); done.delete(show.id); schedule(show); }
 }
 
 /** A private preview: the same show only on this screen, nothing written. */

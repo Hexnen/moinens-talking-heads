@@ -6,7 +6,9 @@
 // Record (one per combatant, built by the adapter on the WRITER's client, a GM, who sees everything):
 //   { id, type, side?, owned, disposition, hidden, tokenHidden, vsOut,
 //     displayName, combatantName, tokenName, actorName, civilianName,      (the last two are never shown: see nameOf)
-//     initiative, groupKey, members, art, tokenSrc, protoSrc, actorImg, color }
+//     initiative, groupKey, members, art, tokenSrc, protoSrc, actorImg, color, ownColor }
+//   color: the base actor's intro colour with an unlinked token's own over it; ownColor: the unlinked token's own only
+//          (the only colour a masked character may show, see masked()).
 //   side: "heroes" | "gm" | null from plus-ultra's api.sides.sideOf (null = a thing without a side); undefined = ask
 //         the fallback rule here.
 //   members: how many a minion group holds (system.derived.health.value); 1 for anyone else.
@@ -89,15 +91,31 @@ export function poseOf(r) {
   return usablePicture(r.pose);
 }
 
+/** The GM renamed the combatant in the tracker: its name differs from the token's. Core's Combatant#name falls back to
+ *  the token's name, so a difference is always the GM's own choice (often to hide who it is). */
+export function renamed(r) {
+  const c = cleanText(r?.combatantName, PAYLOAD_LIMITS.name), t = cleanText(r?.tokenName, PAYLOAD_LIMITS.name);
+  return !!(c && t && c !== t);
+}
+
+/** A character whose identity the GM hides (review S1): a disguised token or a renamed combatant. Then only the
+ *  token-side identity may show: the combatant / token name, never the art's display name, never the base actor's
+ *  intro title, quote or colour (the unlinked token's own intro flag still counts). */
+export const masked = (r) => disguised(r) || renamed(r);
+
 /** The card's name: the art's display name, else the combatant's name (the GM may change it in the tracker), else the
- *  token's. Never the actor's name behind the token and never a civilian name (a secret identity). */
+ *  token's; for a masked character (disguise, renamed combatant) only the combatant's, else the token's. Never the
+ *  actor's name behind the token and never a civilian name (a secret identity). */
 export function nameOf(r) {
-  for (const n of [r?.displayName, r?.combatantName, r?.tokenName]) {
+  for (const n of masked(r) ? [r?.combatantName, r?.tokenName] : [r?.displayName, r?.combatantName, r?.tokenName]) {
     const s = cleanText(n, PAYLOAD_LIMITS.name);
     if (s) return s;
   }
   return "?";
 }
+
+/** The card's accent colour: the intro colour; a masked character only its unlinked token's own. */
+export const colorOf = (r) => color(masked(r) ? r?.ownColor : r?.color);
 
 export const tierOf = (r) => (r?.type === "minions" ? "group" : r?.owned === true ? "pc" : "named");
 const TIER_RANK = { pc: 0, named: 1, group: 2 };
@@ -121,7 +139,7 @@ export function buildCast(records) {
     if (!side) continue;
     const n = members(r);
     if (r.type === "minions" && n <= 0) continue; // a group with nobody left
-    const card = { name: nameOf(r), img: pictureOf(r), strip: stripOf(r), count: n, color: color(r.color), tier: tierOf(r) };
+    const card = { name: nameOf(r), img: pictureOf(r), strip: stripOf(r), count: n, color: colorOf(r), tier: tierOf(r) };
     const key = `${side}|${r.groupKey ?? r.id ?? ""}|${card.name}|${card.img}|${card.tier}`;
     const had = groups.get(key);
     if (had) {
@@ -156,10 +174,13 @@ export function fitSide(cards, max = PAYLOAD_LIMITS.cards) {
   return { cards: list.slice(0, m), more: headcount(list.slice(m)) };
 }
 
-/** The VS payload from records: both sides capped at the payload limit with "+N" counts. */
-export function vsPayload(records) {
+/** The VS payload from records: both sides capped at the payload limit with "+N" counts. names: false (the world's
+ *  "names on the VS" is off) = no name reaches the setting at all, every card says "?" (review S7: the setting is
+ *  readable on every seat). */
+export function vsPayload(records, { names = true } = {}) {
   const cast = buildCast(records);
   const h = fitSide(cast.heroes), f = fitSide(cast.foes);
+  if (names === false) for (const c of [...h.cards, ...f.cards]) c.name = "";
   return sanitizePayload("vs", { layout: "auto", sides: { heroes: h.cards, foes: f.cards }, more: { heroes: h.more, foes: f.more } });
 }
 

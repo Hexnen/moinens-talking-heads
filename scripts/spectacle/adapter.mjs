@@ -5,7 +5,7 @@
 import { MODULE_ID } from "../constants.mjs";
 import { artOf } from "../expr/expressions.mjs";
 import { resolveExpression } from "../expr/art.mjs";
-import { mergeIntro } from "./intro-data.mjs";
+import { mergeIntro, cleanIntro } from "./intro-data.mjs";
 
 const PU = "invincible-plus-ultra";
 export const SIDES_MIN_VERSION = 1;
@@ -33,8 +33,13 @@ export function docsOf(target) {
 /** The intro data of a character: the base actor's, with an unlinked token's own fields over it. */
 export function introOf(target) {
   const { token, base } = docsOf(target);
-  const own = token && !token.actorLink ? token.getFlag?.(MODULE_ID, "intro") : null;
-  return mergeIntro(base?.getFlag?.(MODULE_ID, "intro"), own);
+  return mergeIntro(base?.getFlag?.(MODULE_ID, "intro"), ownIntroOf(target));
+}
+
+/** Only the unlinked token's own intro flag (cleaned): all a masked character may show (cast-pure masked, review S1). */
+export function ownIntroOf(target) {
+  const { token } = docsOf(target);
+  return cleanIntro(token && !token.actorLink ? token.getFlag?.(MODULE_ID, "intro") : null);
 }
 
 function artPicture(base) {
@@ -76,7 +81,8 @@ export function recordOf(target, sides = null) {
     tokenSrc: token?.texture?.src ?? (token ? "" : proto?.texture?.src ?? ""),
     protoSrc: proto?.texture?.src ?? "",
     actorImg: actor?.img ?? "",
-    color: introOf(target).color
+    color: introOf(target).color,
+    ownColor: ownIntroOf(target).color
   };
   if (side !== undefined) r.side = side;
   if (!Number.isFinite(r.members)) delete r.members;

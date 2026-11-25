@@ -7,7 +7,7 @@
 // api.vs.expect(combat) -> null | { deadlineMs } (synchronous, this seat's own data), api.vs.busyMs().
 import { MODULE_ID } from "../constants.mjs";
 import { stageWriter } from "../writer.mjs";
-import { LENGTH, LEAD, expectVs, expectWhy, startShow } from "./show-state.mjs";
+import { LENGTH, LEAD, expectVs, expectWhy, startShow, showIsMine, tailOf } from "./show-state.mjs";
 import { vsPayload, payloadImages } from "./cast-pure.mjs";
 import { registerShowWriter, showOp, vsFlag } from "./show-writer.mjs";
 import { recordsOf, recordOf, seenHere, sidesApi } from "./adapter.mjs";
@@ -39,11 +39,13 @@ function registerSettings() {
     onChange: (v) => { if (v === "off") P.skipLocal(); } });
 }
 
-/** A show just arrived: let its look bake ahead during the lead (optional look.prepare; never blocks the start). */
+/** A show just arrived: let its look bake ahead during the lead (optional look.prepare; never blocks the start). Only
+ *  a show this seat will play: not another scene's (no download of an off-scene cast, review S7), not during a break. */
 function prepareLook() {
   try {
     const show = P.readShow();
     if (!show?.kind || show.stop || show.skip || P.seatMode() === "off" || P.tableNow() > show.at) return;
+    if (!showIsMine(show, { sceneId: canvas?.scene?.id ?? null, combatId: game.combat?.id ?? null }) || P.breakActive()) return;
     P.lookOf(show.kind)?.prepare?.(show.payload, { warm: P.warm, startPage: P.toPage(show.at) })?.catch?.(() => {});
   } catch (e) { console.warn(`${MODULE_ID} | spectacle prepare`, e); }
 }
@@ -58,7 +60,9 @@ function expectInput(combat) {
     relevant: combat.scene ? combat.scene.id === canvas?.scene?.id : game.combat?.id === combat.id,
     breakActive: P.breakActive(),
     mode: P.seatMode(),
-    lead: game.settings.get(MODULE_ID, "spectacleLead")
+    lead: game.settings.get(MODULE_ID, "spectacleLead"),
+    // the VS is queued behind every live show (also one for another scene this seat does not play): wait for those too (review S5)
+    busy: Math.max(P.busyMs(), Math.max(0, tailOf(P.readShow(), P.tableNow()) - P.tableNow()))
   };
 }
 const expect = (combat) => { try { return combat ? expectVs(expectInput(combat)) : null; } catch { return null; } };
