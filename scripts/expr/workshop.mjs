@@ -23,7 +23,7 @@ import {
   migrateDepthPrefs, DEPTH_PREFS_V
 } from "./depth-plan.mjs";
 import { kit, statusPillFor, kitSource, orderOf } from "./kit.mjs";
-import { CUSTOM_ID, prefsFromRecipe, recipeFromPrefs, filterSelection, levelsOf, recipeKeys } from "./recipe.mjs";
+import { CUSTOM_ID, prefsFromRecipe, recipeFromPrefs, filterSelection, levelsOf, recipeKeys, SETTING_FIELDS, customBase } from "./recipe.mjs";
 import { registerReadiness } from "./readiness.mjs";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -237,14 +237,32 @@ export class ExpressionWorkshop extends ApplicationV2 {
   #levelOf(key, it) { return cleanLevel(this.levels[key] ?? this.#recipeLevel(key) ?? it?.level ?? DEFAULT_LEVEL); }
 
   /**
-   * One of the old settings changed under a recipe that is not "Własny": the workshop switches to "Własny", which takes
-   * what the GM sees now (the recipe's values) plus the change, so nothing jumps back.
+   * One of the old settings changed under a recipe that is not "Własny" (ai-gen UX phase 4 fix R-07): changing it makes
+   * the workshop follow "Własny", which is the GM's own saved settings. Never silently: the GM picks what "Własny" gets,
+   * their own settings plus this change (the default: nothing of theirs is lost), or this recipe's values plus this
+   * change (they replace the GM's own). Cancel keeps the recipe and puts the control back.
+   * -> true when the workshop now follows "Własny" (this.prefs = the chosen base; the caller applies the change and saves).
    */
-  #toCustom() {
-    if (!this.recipe || this.recipe.id === CUSTOM_ID) return;
+  async #toCustom() {
+    if (!this.recipe || this.recipe.id === CUSTOM_ID) return true;
     const api = recipesApi();
-    this.recipe = api?.get(CUSTOM_ID) ?? { id: CUSTOM_ID };
+    const name = api?.name?.(this.recipe) ?? this.recipe.id;
+    const custom = api?.get(CUSTOM_ID);
+    const how = await DialogV2.wait({
+      window: { title: game.i18n.localize("MTH.Ready.ToCustom.Title") },
+      content: `<p>${esc(game.i18n.format("MTH.Ready.ToCustom.Text", { recipe: name, custom: custom ? api.name(custom) : CUSTOM_ID }))}</p>`,
+      buttons: [
+        { action: "mine", label: game.i18n.localize("MTH.Ready.ToCustom.Mine"), icon: "fa-solid fa-user-pen", default: true },
+        { action: "recipe", label: game.i18n.format("MTH.Ready.ToCustom.Recipe", { recipe: name }), icon: "fa-solid fa-book" },
+        { action: "cancel", label: game.i18n.localize("Cancel"), icon: "fa-solid fa-xmark" }
+      ],
+      rejectClose: false, modal: true
+    }).catch(() => null);
+    if (how !== "mine" && how !== "recipe") return false;
+    this.prefs = customBase(how, { shown: this.prefs, own: prefs() });
+    this.recipe = custom ?? { id: CUSTOM_ID };
     game.settings.set(MODULE_ID, RECIPE_PREF, CUSTOM_ID).catch(() => {});
+    return true;
   }
 
   /**
@@ -839,9 +857,12 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.element.addEventListener("pointerdown", (ev) => this.#eyesPointer(ev));
     this.element.addEventListener("pointermove", (ev) => this.#eyesHover(ev));
     this.element.addEventListener("wheel", (ev) => this.#eyesWheel(ev), { passive: false });
-    this.element.addEventListener("change", (ev) => {
+    this.element.addEventListener("change", async (ev) => {
       const el = ev.target;
-      if (el.closest?.(".mth-ws-settings") && el.name !== "cap") this.#toCustom();   // an old setting under a recipe: Własny
+      // an old setting under a recipe: Własny, after asking what it gets (R-07); cancelled: the control goes back
+      if (el.closest?.(".mth-ws-settings") && SETTING_FIELDS.includes(el.name) && this.recipe && this.recipe.id !== CUSTOM_ID) {
+        if (!(await this.#toCustom())) { this.render(); return; }
+      }
       if (el.name === "sel") { el.checked ? this.selected.add(el.value) : this.selected.delete(el.value); }
       else if (el.name?.startsWith("level-")) this.levels[el.name.slice(6)] = cleanLevel(el.value);
       else if (el.name === "recipe") { this.#setRecipe(el.value); return; }

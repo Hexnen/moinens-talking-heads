@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { normalizeArt, putAnchor, putExpression, putStrip, putPose, setEyes, setStripError, SET } from "../scripts/expr/art.mjs";
 import { GENERATED_KEYS } from "../scripts/expr/catalog.mjs";
 import {
-  TH_ID, CUSTOM_ID, TH_TIERS, prefsFromRecipe, recipeFromPrefs, levelsOf, recipeKeys, filterSelection, fitPrefsWith, wantsPart, MODEL_FIELDS
+  TH_ID, CUSTOM_ID, TH_TIERS, prefsFromRecipe, recipeFromPrefs, levelsOf, recipeKeys, filterSelection, fitPrefsWith, wantsPart, MODEL_FIELDS, SETTING_FIELDS, customBase
 } from "../scripts/expr/recipe.mjs";
 import { anchorCell, exprCell, stripCell, poseCell, eyesCell, introCell, exprToMake, onTheWay } from "../scripts/expr/readiness-status.mjs";
+import { kindBatchFailures } from "../scripts/expr/strip.mjs";
 import { normalizeStore, mergeCustom, getRecipe, STARTERS } from "../../moinens-ai-gen/scripts/readiness/recipes.mjs";
 
 let passed = 0;
@@ -165,6 +166,54 @@ test("eye frame and intro text cells (manual)", () => {
   assert.equal(introCell(null).state, "missing");
   assert.equal(introCell({ color: "#ff0000" }).state, "missing");
   assert.equal(introCell({ title: "  " , quote: "Hold the line." }).state, "ready");
+});
+
+test("ai-gen phase 4 fix R-04: a refused / failed anchor try is an error on the board, not a gap the plan sends again", () => {
+  // the finished batch record's shape (ai-gen batch/apply.mjs): failures at the top level, ingest cleared
+  const rec = { status: "done", createdAt: 5000, ingest: null,
+    items: [{ id: "i1", meta: { apply: "moinens-talking-heads.expr", payload: { kind: "anchor", actorUuid: "Actor.a" } } }],
+    failed: [{ id: "i1", error: "Rejected by the safety system (moderation_blocked)" }] };
+  const f = kindBatchFailures(rec, "moinens-talking-heads.expr", "anchor")[0];
+  assert.equal(f.code, "moderation");
+  const fail = { at: rec.createdAt, code: f.code };
+  assert.deepEqual(anchorCell(normalizeArt(null), { fail }), { state: "error", why: "refused" });
+  assert.deepEqual(anchorCell(normalizeArt(null), { fail: { at: 1, code: "failed" } }), { state: "error", why: "failed" });
+  // a re-make of a stale anchor that was refused: error too; an older failure than the anchor: the anchor's own state
+  const a = withAnchor(1000, "p/hero.webp");
+  assert.equal(anchorCell(a, { src: "p/new.webp", fail }).state, "error");
+  assert.equal(anchorCell(a, { src: "p/new.webp", fail: { at: 500, code: "moderation" } }).state, "stale");
+  assert.equal(anchorCell(a, { src: "p/hero.webp", fail }).state, "ready", "a current anchor is ready, whatever a later try did");
+  // running wins (a new try is out)
+  assert.equal(anchorCell(normalizeArt(null), { fail, pend: [{ kind: "anchor", key: "neutral", then: [] }] }).state, "running");
+});
+
+test("ai-gen phase 4 fix R-19: a stale anchor makes what was made from it stale too (not a hand-set strip / pose)", () => {
+  let a = withAnchor(1000);
+  for (const k of GENERATED_KEYS) a = expr(a, k, 1000);
+  assert.equal(exprCell(a).state, "ready");
+  assert.deepEqual(exprCell(a, { anchorStale: true }), { state: "stale", detail: "8/8", why: "anchorOld" });
+  const s = putStrip(a, { img: "s/strip.png", raw: "s/strip_raw.png", crop: 0.4, model: "m", quality: "medium", cost: 0.01, at: 1500 });
+  assert.deepEqual(stripCell(s, { anchorStale: true }), { state: "stale", why: "anchorOld" });
+  const p = putPose(a, { img: "s/pose.png", raw: "s/pose_raw.png", keyColor: "cyan", model: "m", quality: "low", cost: 0.02, at: 2000 });
+  assert.deepEqual(poseCell(p, { anchorStale: true }), { state: "stale", why: "anchorOld" });
+  const manual = normalizeArt({ ...withAnchor(1000), vsStrip: "s/hand.png" });
+  assert.deepEqual(stripCell(manual, { anchorStale: true }), { state: "ready", why: "manual" });
+  // the planner makes every wanted expression again from the new anchor
+  assert.deepEqual(exprToMake(a, ["smile", "angry"], { anchorNew: true }), ["smile", "angry"]);
+  assert.equal(exprCell(withAnchor(1000), { anchorStale: true }).state, "missing", "a gap stays a gap");
+});
+
+test("ai-gen phase 4 fix R-07: a setting changed under a recipe never silently replaces the GM's own settings", () => {
+  const own = { ...PREFS, quality: "low", anchorQuality: "medium", cap: 2 };
+  const recipe = { id: "villain", options: { [TH_ID]: {} }, assets: { anchor: { on: true, tier: "best" }, expressions: { on: true, tier: "standard" } } };
+  const shown = prefsFromRecipe(recipe, own);
+  // default ("mine"): the GM's own saved settings are the base; the caller then applies only the one change
+  assert.deepEqual(customBase("mine", { shown, own }), own);
+  // "recipe" (asked, explicit): the recipe's values, but the cap stays the GM's own
+  const r = customBase("recipe", { shown, own });
+  assert.equal(r.cap, 2);
+  assert.equal(r.anchorQuality, shown.anchorQuality);
+  assert.ok(SETTING_FIELDS.includes("stripQuality") && !SETTING_FIELDS.includes("cap"), "the cap is no recipe field: never asks");
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);

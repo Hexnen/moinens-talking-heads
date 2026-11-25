@@ -109,3 +109,15 @@ export function fitPrefsWith(prefs, providers, { stripDefaults, poseDefaults } =
   }
   return p;
 }
+
+/** The workshop's settings controls that a recipe sets (changing one under a recipe asks what "Własny" gets; R-07). */
+export const SETTING_FIELDS = Object.freeze(["model", "mode", "quality", "anchorQuality", "keyColor", "depthChoice", "stripModel", "stripQuality", "poseModel", "poseQuality"]);
+
+/**
+ * ai-gen UX phase 4 fix R-07: what "Własny" starts from when the GM changes a setting under another recipe. "mine" =
+ * the GM's own saved settings (nothing of theirs is lost; the default), "recipe" = the recipe's values the GM sees now.
+ * The cap is never a recipe field: it is always the GM's own.
+ */
+export function customBase(how, { shown = {}, own = {} } = {}) {
+  return how === "recipe" ? { ...shown, cap: own.cap ?? shown.cap } : { ...own };
+}

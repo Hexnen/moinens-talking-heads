@@ -15,9 +15,10 @@ import { GENERATED_KEYS, KEY_COLORS, DEFAULT_LEVEL, cleanKeyId } from "./catalog
 import { planJobs, inFlightRows, overCap } from "./gen-plan.mjs";
 import { STRIP_DEFAULTS } from "./strip.mjs";
 import { POSE_DEFAULTS, poseRefPaths } from "./pose.mjs";
-import { DEPTH_CHOICES, cleanDepthEngine, cleanDepthMode, APPROVE_SLACK } from "./depth-plan.mjs";
+import { DEPTH_CHOICES, cleanDepthEngine, cleanDepthMode } from "./depth-plan.mjs";
+import { kindBatchFailures } from "./strip.mjs";
 import {
-  aigen, sourceOf, imageSize, estimateFor, runNow, pendingBatches, progress, startPolling, estimateGenDepth,
+  APPLY_ID, aigen, sourceOf, imageSize, estimateFor, runNow, pendingBatches, progress, startPolling, estimateGenDepth,
   estimateStrip, runStripNow, estimatePose, runPoseNow, poseRefFor,
   anchorBatchItem, exprBatchItems, stripBatchItem, poseBatchItem, submitCastBatch
 } from "./generate.mjs";
@@ -27,6 +28,8 @@ import { TH_ID, CUSTOM_ID, prefsFromRecipe, fitPrefsWith, levelsOf, recipeKeys, 
 const L = (k, data) => (data ? game.i18n.format(`MTH.Ready.${k}`, data) : game.i18n.localize(`MTH.Ready.${k}`));
 const DEFAULT_CANVAS = Object.freeze({ w: 1024, h: 1536 });
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
+/** A plan's run may cost at most this much over the price it was approved at (rounding only; R-18). */
+const PLAN_SLACK = 1.02;
 
 let deps = null;   // {prefs: () => workshop prefs, openWorkshop: (actor, {focus}) => void}
 
@@ -57,14 +60,40 @@ async function depthPrice(p, canvas, n) {
   return { perMap: g.perMap, cost: r6(g.perMap * n), n, mode: g.mode };
 }
 
-const statusText = (st) => (st.why && game.i18n.has(`MTH.Ready.Why.${st.why}`) ? { ...st, title: L(`Why.${st.why}`) } : st);
+/** The kind of an error for ai-gen's plan (phase 4 fix R-04): the free way out it offers instead of paying again. */
+const CODE_OF = { refused: "refused", unprocessed: "unprocessed" };
+const statusText = (st) => {
+  const out = st.why && game.i18n.has(`MTH.Ready.Why.${st.why}`) ? { ...st, title: L(`Why.${st.why}`) } : { ...st };
+  if (out.state === "error" && CODE_OF[st.why]) out.code = CODE_OF[st.why];
+  return out;
+};
+
+/** The newest failed anchor try of this actor in ai-gen's finished batch records: {at, code} or null (R-04). */
+function anchorFail(actor) {
+  let best = null;
+  let list = [];
+  try { list = aigen()?.batch?.listBatches?.() ?? []; } catch { list = []; }
+  for (const rec of list) {
+    for (const f of kindBatchFailures(rec, APPLY_ID, "anchor")) {
+      if (f.actorUuid !== actor.uuid) continue;
+      const at = Number(rec.finishedAt ?? rec.updatedAt ?? rec.createdAt) || 0;
+      if (!best || at > best.at) best = { at, code: f.code };
+    }
+  }
+  return best;
+}
+const anchorOf = (actor, art) => anchorCell(art, { pend: pendOf(actor, art), src: sourceOf(actor), fail: anchorFail(actor) });
+/** R-19: a new portrait makes the anchor stale, and with it everything made from the anchor. */
+const anchorStale = (actor, art) => anchorOf(actor, art).state === "stale";
 
 // ------------------------------------------------------------------------------------------------ plans
 
 async function planAnchor(actor, recipe) {
   const art = artOf(actor);
-  const st = anchorCell(art, { pend: pendOf(actor, art), src: sourceOf(actor) });
-  if (!["missing", "stale"].includes(st.state)) return [];   // an unprocessed paid anchor is processed again in the workshop (free)
+  const st = anchorOf(actor, art);
+  // an unprocessed paid anchor is processed again in the workshop (free); a refused one needs a changed portrait or
+  // description first (the plan shows the refusal); a failed one may simply be tried again
+  if (!["missing", "stale"].includes(st.state) && !(st.state === "error" && st.why === "failed")) return [];
   const p = prefsFor(recipe);
   const canvas = await canvasOf(actor, { anchor: true });
   const est = estimateFor(canvas, planJobs({ keys: [], anchor: true, keyColor: cleanKeyId(p.keyColor) }), p);
@@ -83,7 +112,8 @@ async function planExpressions(actor, recipe) {
   const set = art.sets[SET];
   const custom = !recipe || recipe.id === CUSTOM_ID;
   const want = custom ? GENERATED_KEYS.slice() : recipeKeys(recipe);
-  const keys = exprToMake(art, want, { pend: pendOf(actor, art) });
+  // R-19: with a stale anchor (a new portrait) every wanted expression is made again from the new anchor
+  const keys = exprToMake(art, want, { pend: pendOf(actor, art), anchorNew: anchorStale(actor, art) });
   if (!keys.length) return [];
   const lv = custom ? {} : levelsOf(recipe);
   const levels = Object.fromEntries(keys.map((k) => [k, custom ? (set.items[k]?.level ?? DEFAULT_LEVEL) : lv[k]]));
@@ -106,7 +136,8 @@ const poseOpts = (p) => ({ provider: p.poseProvider || POSE_DEFAULTS.provider, m
 /** Strip / pose: one picture; made from the anchor when the recipe makes one (else from the portrait, like the workshop). */
 async function planPart(actor, recipe, column) {
   const art = artOf(actor);
-  const cell = column === "strip" ? stripCell(art, { pend: pendOf(actor, art) }) : poseCell(art, { pend: pendOf(actor, art) });
+  const o = { pend: pendOf(actor, art), anchorStale: anchorStale(actor, art) };
+  const cell = column === "strip" ? stripCell(art, o) : poseCell(art, o);
   if (!["missing", "stale", "error"].includes(cell.state)) return [];
   const p = prefsFor(recipe);
   const opts = column === "strip" ? stripOpts(p) : poseOpts(p);
@@ -153,7 +184,9 @@ async function runActor(actor, specs, cast) {
           const planned = Math.max(...pics.map((s) => Number(s.params?.depthPerMap) || 0));
           const g = await estimateGenDepth(canvas, cleanDepthMode(run.depthMode));
           if (!g.ok) throw new Error(L("Err.depthPrice", { error: g.error ?? "" }));
-          if (planned > 0 && g.perMap > planned * APPROVE_SLACK) throw new Error(L("Err.priceChanged"));
+          // the plan approved exactly this price (re-priced at its turn): only rounding may differ (ai-gen phase 4 fix R-18;
+          // the workshop's own dialog keeps its APPROVE_SLACK)
+          if (planned > 0 && g.perMap > planned * PLAN_SLACK + 1e-9) throw new Error(L("Err.priceChanged"));
           run.depthGen = { approved: g.perMap, mode: g.mode === "batch" ? "batch" : "now" };
         }
         if (run.mode === "batch") {
@@ -242,7 +275,7 @@ function columns() {
     {
       key: "anchor", order: 100, icon: "fa-solid fa-user", deps: ["portrait"],
       label: () => L("Col.anchor"),
-      status: status((actor, art) => anchorCell(art, { pend: pendOf(actor, art), src: sourceOf(actor) })),
+      status: status((actor, art) => anchorOf(actor, art)),
       open: open("anchor"), plan: (actor, recipe) => planAnchor(actor, recipe), run: runSpecs,
       recipe: { tiers: true, options: [{ key: "keyColor", type: "select", label: () => L("Opt.keyColor"), default: "cyan",
         choices: () => Object.keys(KEY_COLORS).map((k) => ({ value: k, label: game.i18n.localize(`MTH.Gen.Key.${k}`) })) }] }
@@ -250,7 +283,7 @@ function columns() {
     {
       key: "expressions", order: 110, icon: "fa-solid fa-face-smile", deps: ["anchor"],
       label: () => L("Col.expressions"),
-      status: (actor, ctx = {}) => { const art = artOf(actor); return statusText(exprCell(art, { pend: pendOf(actor, art), keys: wantedKeys(ctx.recipe) })); },
+      status: (actor, ctx = {}) => { const art = artOf(actor); return statusText(exprCell(art, { pend: pendOf(actor, art), keys: wantedKeys(ctx.recipe), anchorStale: anchorStale(actor, art) })); },
       open: open("expressions"), plan: (actor, recipe) => planExpressions(actor, recipe), run: runSpecs,
       recipe: { tiers: true, options: [
         { key: "levels", type: "levels", label: () => L("Opt.levels"), max: 3, items: exprItems, default: Object.fromEntries(GENERATED_KEYS.map((k) => [k, DEFAULT_LEVEL])) },
@@ -261,7 +294,7 @@ function columns() {
     {
       key: "strip", order: 120, icon: "fa-solid fa-eye", deps: ["anchor"],
       label: () => L("Col.strip"),
-      status: status((actor, art) => stripCell(art, { pend: pendOf(actor, art) })),
+      status: status((actor, art) => stripCell(art, { pend: pendOf(actor, art), anchorStale: anchorStale(actor, art) })),
       open: open("strip"), plan: (actor, recipe) => planPart(actor, recipe, "strip"), run: runSpecs, recipe: { tiers: true }
     },
     {
@@ -273,7 +306,7 @@ function columns() {
     {
       key: "pose", order: 140, icon: "fa-solid fa-person", deps: ["anchor"],
       label: () => L("Col.pose"),
-      status: status((actor, art) => poseCell(art, { pend: pendOf(actor, art) })),
+      status: status((actor, art) => poseCell(art, { pend: pendOf(actor, art), anchorStale: anchorStale(actor, art) })),
       open: open("pose"), plan: (actor, recipe) => planPart(actor, recipe, "pose"), run: runSpecs, recipe: { tiers: true }
     },
     {
