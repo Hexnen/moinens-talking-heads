@@ -7,20 +7,24 @@
 // the NAME and the title (origin, epithet) on a small black plate read before it (the user 2026-11-25), the catchphrase
 // as a speech balloon lettered word by word, the LETR impact frame and the intro sound at the title hit, rumble words with
 // the JoJo pose, Titles lettering, ink and Invincible yellow.
-//   cut-in  intro-v-cutin.mjs  a slanted band across the screen, the character cuts in from the left (the original)
-//   drop    intro-v-drop.mjs   a tall panel falls from above on the right, the character rises into it, the name lands
-//                              letter by letter on a ribbon from the left
-//   smash   intro-v-smash.mjs  the eyes in a letterbox slit, then a smash zoom out to a full splash page
-//   page    intro-v-page.mjs   a comic page assembles: a close-up panel, the figure panel, the ribbon wipes across, the
-//                              balloon gets its own panel
-// Every variant: the length setting (more motion when longer: intro-layout introExtras), pose / portrait / silhouette,
-// long names and titles fitted, no title (no plate), no quote (no balloon), any window down to 1366 x 768, the static
-// version (the finished composition, no motion), late joiners (WAAPI delay = beat - offsetMs), skip (player.mjs).
+//   cut-in  intro-v-cutin.mjs  FLIGHT: a slanted band, the character dashes in trailing afterimages, a lateral tracking
+//                              shot through the hold, dashes out (v3)
+//   drop    intro-v-drop.mjs   GRAVITY: things fall and land: pillar, figure, the name letter by letter on a ledge,
+//                              aftershocks through the hold, the floor gives way (v3)
+//   smash   intro-v-smash.mjs  HEARTBEAT: the eyes in a slit, an accelerating heartbeat, the smash out to a splash page,
+//                              lub-dub pulses and eye-catch inserts, the shutter closes on the eyes (v3)
+//   page    intro-v-page.mjs   READING: a camera reads a comic page P1, P2 (the hit), P3 (the caption), the whole
+//                              page (and an inset), the page turns (v3)
+// v3 (dev/intro-variants-v3.md): nothing of the hold is shared any more: each variant has its own SCORE
+// (intro-score.mjs: its beats, its events over the hold, its text timing, the pose's words in its rhythm, its exit),
+// the static version (reduced) is the finished composition with no motion, late joiners get WAAPI delay = beat - offsetMs,
+// skip is player.mjs's.
 //
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square (.mth-intro-probe) cuts in at the
 // show's start, top-left (dev/spectacle-sync.mjs reads x 10, y 10).
 import { normalizeTimeline } from "./timeline.mjs";
-import { introExtras, introPalette, introText, introComposition, ribbonAt, variantBeats } from "./intro-layout.mjs";
+import { introPalette, introText, introComposition, ribbonAt, variantBeats } from "./intro-layout.mjs";
+import { scoreOf } from "./intro-score.mjs";
 import { playable } from "./intro-variants.mjs";
 import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
   ahead, menace, menaceOpts, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
@@ -34,6 +38,8 @@ import { page } from "./intro-v-page.mjs";
 export const VARIANT_LOOKS = Object.freeze({ "cut-in": cutIn, drop: dropIn, smash, page });
 const variantOf = (p) => VARIANT_LOOKS[playable(p?.variant)] ?? cutIn;
 const wordsOf = (p) => (p?.quote ? p.quote.split(/\s+/).filter(Boolean) : []);
+/** The variant's own score (intro-score.mjs): its events over the whole show, from the timeline and the texts. */
+const scoreFor = (V, tl, p, pose) => scoreOf(V.id, tl, { words: wordsOf(p).length, pose, quote: wordsOf(p).length > 0, letters: introText(p).main.replace(/\s+/g, "").length });
 
 /* ---------------- the look ---------------- */
 function mountIntro(ctx, W, H, dpr, seed) {
@@ -53,7 +59,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
 
   const posePic = picOf(ctx, p.pose), pic = posePic ?? picOf(ctx, p.img);     // ctx.picture may wrap anew per call
   const quoteWords = wordsOf(p);
-  const ex = introExtras(tl, { words: quoteWords.length, pose: !!posePic });
+  const ex = scoreFor(V, tl, p, !!posePic);
   const comp = introComposition(V.id, W, H, { quote: quoteWords.length > 0 });
   const g = figureGeom(pic, W, H, comp);
   const S = { W, H, dpr, pal, comp, g, pic, posed: !!posePic, main, kicker, quoteWords, ex, rib: ribbonAt(W, H, comp.ribbon), seed, layers: { root, dim, cam, stage, over, fx, letters } };
@@ -104,7 +110,7 @@ function rumble(ctx, S, lay, seed) {
     if (got) busy.set(got[0], ex.menaceEnd[i] ?? ex.menace[i] + 1000);
   }
   lay.spots = spots;
-  return menace(ctx, H, seed, ex, spots, parents);
+  return menace(ctx, H, seed, ex, spots, parents, wl.motion ?? null);
 }
 
 /** Bake ahead during the lead (never into the start): fonts, the picture, the variant's surfaces (one stripe per idle
@@ -130,12 +136,13 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   if (pic) {
     await idle();
     if (late()) return;
-    figureCanvas(pic, g, pal.accent, dpr, null, V.dupDir);
+    const fig = figureCanvas(pic, g, pal.accent, dpr, null, V.dupDir);
+    if (V.warm && !reduced) { await idle(); if (late()) return; V.warm(fig, pal); }   // a variant's own copies of the figure (cut-in: the afterimages)
   }
   const tl = normalizeTimeline(variantBeats(V.id, tableMs, reduced), tableMs, reduced);
   // the pose's rumble words: planned once here (the engine's settle memo serves the mount's play), one per idle slot
   if (posePic && !reduced && L?.word && L?.measure && showId != null) {
-    const ex = introExtras(tl, { words: wordsOf(payload).length, pose: true });
+    const ex = scoreFor(V, tl, payload, true);
     let words = [];
     try { words = rumbleWords(L, String(showId), ex.menace.length); } catch { /* the mount plans them */ }
     for (const [i, v] of words.entries()) {

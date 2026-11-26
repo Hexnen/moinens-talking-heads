@@ -312,12 +312,13 @@ await test("intro ribbon text (the user 2026-11-25): the NAME big on the yellow,
     assert.ok(parseFloat(k.style.left) <= parseFloat(tb.style.left), "the plate starts at or left of the name: read first");
     assert.ok(parseFloat(k.style.fontSize) < parseFloat(r.root.querySelector(".mth-in-title").style.fontSize), "the plate is the small line");
   }
-  // the name re-stamps on the beats of a long intro, the plate right after it
-  const lr = mount("intro", introPay(true), 8000);
-  const stamps = (cls) => lr.anims.filter((a) => a.node.className === cls && a.fill === "none").map((a) => a.delay);
-  assert.ok(stamps("mth-in-title").length >= 1, "re-stamps at 8 s");
-  assert.equal(stamps("mth-in-kicker").length, stamps("mth-in-title").length);
-  stamps("mth-in-title").forEach((d, i) => assert.ok(stamps("mth-in-kicker")[i] > d, "the plate after the name"));
+  // v3 (dev/intro-variants-v3.md): the default (cut-in, FLIGHT) has no beats to re-stamp on; the name lands on the hit and
+  // the plate slides in right after it, at every length
+  for (const ms of [2500, 4500, 8000]) {
+    const lr = mount("intro", introPay(true), ms);
+    const at = (cls) => lr.anims.find((a) => a.node.className === cls && a.fill === "both")?.delay;
+    assert.ok(Number.isFinite(at("mth-in-title")) && at("mth-in-kicker") > at("mth-in-title"), `${ms}: the plate after the name`);
+  }
   // no distinct title (the default, or a masked character: introPayload puts the public name in both): the name alone
   for (const title of ["", "Omni-Man", "OMNI-MAN"]) {
     const { main, kick } = text(mount("intro", { ...introPay(false), title }, 4500));

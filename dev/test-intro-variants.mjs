@@ -211,7 +211,76 @@ await test("beats: every variant keeps the timeline's order over the whole lengt
     const st = T.normalizeTimeline(IL.variantBeats(v, ms, true), ms, true);
     assert.equal(st.clashMs, tl.clashMs); assert.equal(st.endMs, tl.endMs);
   }
-  assert.deepEqual(IL.variantBeats("cut-in", 4500), IL.introBeats(4500), "the original keeps its beats");
+  // v3: no shared clock: at every length each variant hits and leaves at its own time, and the exits are four lengths
+  for (const ms of [2500, 4500, 8000]) {
+    const b = V.INTRO_VARIANTS.map((v) => IL.variantBeats(v, ms));
+    assert.equal(new Set(b.map((x) => Math.round(x.clashMs))).size, 4, `${ms}: four hit times`);
+    assert.equal(new Set(b.map((x) => Math.round(x.endMs - x.exitMs))).size, 4, `${ms}: four exit lengths`);
+  }
+  const ex = (v) => { const b = IL.variantBeats(v, 4500); return b.endMs - b.exitMs; };
+  assert.ok(ex("cut-in") < ex("drop") && ex("cut-in") < ex("smash") && ex("cut-in") < ex("page"), "the flight's whip is the shortest exit");
+});
+
+/* ---------------- the scores (v3: each variant's own events over the hold) ---------------- */
+const SC = await import("../scripts/spectacle/intro-score.mjs");
+const tlOf = (v, ms, reduced = false) => T.normalizeTimeline(IL.variantBeats(v, ms, reduced), ms, reduced);
+const events = (v, sc) => (v === "cut-in" ? sc.passes : v === "drop" ? sc.shocks : v === "smash" ? [...sc.pulses, ...sc.inserts.map((s) => s.t)] : sc.stops.map((s) => s.at));
+
+await test("scores: every variant has its own events through the hold, more of them when longer; none in the static version", () => {
+  for (const v of V.INTRO_VARIANTS) for (const pose of [false, true]) {
+    const sc = (ms) => SC.scoreOf(v, tlOf(v, ms), { words: 4, pose, quote: true, letters: 7 });
+    const s3 = sc(3000), s45 = sc(4500), s8 = sc(8000);
+    assert.ok(events(v, s8).length > events(v, s3).length, `${v} pose ${pose}: 8 s ${events(v, s8)} vs 3 s ${events(v, s3)}`);
+    assert.ok(events(v, s8).length >= events(v, s45).length, `${v}: 8 s at least as many as 4.5 s`);
+    for (const ms of [2500, 3000, 4500, 6000, 8000]) {
+      const tl = tlOf(v, ms), s = sc(ms);
+      for (const t of events(v, s)) assert.ok(t >= 0 && t <= tl.exitMs, `${v} ${ms}: an event inside the show (${t})`);
+      // the pose's words: each starts after the hit and leaves by the exit; never more than three
+      assert.ok(s.menace.length <= 3);
+      s.menace.forEach((t, i) => { assert.ok(t > tl.clashMs && s.menaceEnd[i] > t && s.menaceEnd[i] <= tl.exitMs, `${v} ${ms} word ${i}`); });
+      if (!pose) assert.equal(s.menace.length, 0);
+      assert.ok(s.balloonAt > tl.clashMs, `${v} ${ms}: the quote after the hit`);
+    }
+    const st = SC.scoreOf(v, tlOf(v, 8000, true), { words: 4, pose, quote: true, letters: 7 });
+    assert.equal(st.menace.length, 0); assert.equal(events(v, st).length, 0, `${v}: static has no events`);
+  }
+  // no shared hold clock: the four variants' event times at 8 s never line up as one schedule
+  const at8 = V.INTRO_VARIANTS.map((v) => events(v, SC.scoreOf(v, tlOf(v, 8000), { words: 4, pose: true, quote: true, letters: 7 })).map(Math.round).join(","));
+  assert.equal(new Set(at8).size, 4, `four schedules: ${at8.join(" | ")}`);
+});
+
+await test("scores: the flight's passes never on a clock; the drop's aftershocks settle; the heart accelerates into the hit", () => {
+  const c = SC.cutInScore(tlOf("cut-in", 8000), {});
+  const gaps = c.passes.slice(1).map((t, i) => t - c.passes[i]);
+  assert.ok(gaps.length >= 2 && new Set(gaps).size > 1, `irregular passes ${gaps}`);
+  const d = SC.dropScore(tlOf("drop", 8000), { letters: 7 });
+  const dg = d.shocks.slice(1).map((t, i) => t - d.shocks[i]);
+  assert.ok(dg.every((g, i) => i === 0 || g > dg[i - 1]), `gaps grow ${dg}`);
+  assert.ok(d.amps.every((a, i) => i === 0 || a <= d.amps[i - 1]), `jolts shrink ${d.amps}`);
+  assert.ok(d.letterAt.every((t, i) => i === 0 || t > d.letterAt[i - 1]) && d.letterAt.at(-1) - d.letterAt[0] <= SC.GRAVITY.cascade, "the letters rain left to right within the cascade");
+  for (const ms of [2500, 4500, 8000]) {
+    const tl = tlOf("smash", ms), h = SC.smashScore(tl, {}).heart;
+    assert.ok(h.length >= 2 && h.at(-1) < tl.clashMs, `${ms}: beats before the hit ${h}`);
+    const hg = h.slice(1).map((t, i) => t - h[i]);
+    assert.ok(hg.every((g, i) => i === 0 || g < hg[i - 1]), `${ms}: the heart accelerates ${hg}`);
+  }
+  assert.equal(SC.smashScore(tlOf("smash", 3000), {}).inserts.length, 0, "no eye-catch insert at 3 s");
+  assert.ok(SC.smashScore(tlOf("smash", 8000), {}).inserts.length >= 1, "an eye-catch insert at 8 s");
+});
+
+await test("scores: the page reads P1, P2, P3, then the page; a quote always gets its P3; the caption read word by word", () => {
+  for (const ms of [2500, 3000, 4500, 8000]) for (const pose of [false, true]) {
+    const tl = tlOf("page", ms), s = SC.pageScore(tl, { words: 6, pose, quote: true });
+    const order = s.stops.map((x) => x.panel);
+    assert.deepEqual(order.slice(0, 3), ["p1", "p2", "p3"], `${ms}: ${order}`);
+    assert.ok(s.stops.every((x, i) => i === 0 || x.at - x.ms >= s.stops[i - 1].at), `${ms}: one move at a time`);
+    const p3 = s.stops[2];
+    assert.ok(s.caption > 0 && s.caption <= p3.at && s.caption >= p3.at - p3.ms, `${ms}: the caption stamps as the camera comes down`);
+    assert.ok(s.wordMs >= 60 && s.caption + 180 + 5 * s.wordMs < tl.exitMs, `${ms}: every word lettered before the exit`);
+    if (order.includes("page")) assert.ok(s.stops.at(-1).at <= tl.exitMs - 150);
+    const nq = SC.pageScore(tl, { words: 0, pose, quote: false });
+    assert.ok(!nq.stops.some((x) => x.panel === "p3"), "no quote, no P3");
+  }
 });
 
 /* ---------------- every variant's mount ---------------- */
@@ -298,7 +367,19 @@ await test("layout: the compositions keep their panels on screen and the origina
   const c = IL.introComposition("cut-in", 1600, 900), band = IL.bandGeom(1600, 900);
   assert.equal(c.fig.floor(400), band.bottom(400) + 0.03 * 900);
   assert.deepEqual(IL.ribbonAt(1600, 900, c.ribbon).deg, IL.ribbonGeom(1600, 900).deg);
-  assert.ok(IL.ribbonAt(1600, 900, IL.introComposition("drop", 1600, 900).ribbon).deg > 0, "the drop's ribbon rises to the left");
+  assert.ok(Math.abs(IL.ribbonAt(1600, 900, IL.introComposition("drop", 1600, 900).ribbon).deg) < 5, "the drop's ledge lies nearly flat: the name read left to right (judge D9)");
+  // the page's camera: every view keeps the page over the whole window
+  for (const [W, H] of [[1366, 768], [1920, 1080], [2560, 1080], [1280, 1024]]) for (const q of [true, false]) {
+    const P = IL.pageGeom(W, H, q), vs = IL.pageViews(W, H, P, { face: { x: 0.7 * W, y: 0.22 * H } });
+    for (const [k, v] of Object.entries(vs)) {
+      if (!v) { assert.ok(k === "p3" && !q); continue; }
+      for (const push of [1, 1.05]) {
+        const t = IL.viewTransform(v, W, H, push);
+        assert.ok(t.s >= 1 && t.tx <= 0.001 && t.ty <= 0.001 && t.tx + t.s * W >= W - 0.001 && t.ty + t.s * H >= H - 0.001, `${k} ${W}x${H}: covers ${JSON.stringify(t)}`);
+      }
+    }
+    assert.ok(vs.p1.s > vs.p2.s && vs.p2.s >= 1, `${W}x${H}: P1 is the close-up`);
+  }
 });
 
 await test("drop: the name lands letter by letter (one animation per letter, in order), words never broken", () => {
@@ -306,10 +387,13 @@ await test("drop: the name lands letter by letter (one animation per letter, in 
   const chars = r.root.querySelectorAll(".mth-in-ch");
   assert.equal(chars.map((c) => c.textContent).join(""), "OmniMan");
   assert.equal(r.root.querySelectorAll(".mth-in-wd").length, 2);
+  // v3: one track per letter (the fall, the squash, the aftershocks' ripples, the tumble); each lands after the one before it
   const ent = r.anims.filter((a) => a.node.className === "mth-in-ch" && a.fill === "both");
   assert.equal(ent.length, 7);
-  for (let i = 1; i < ent.length; i++) assert.ok(ent[i].delay > ent[i - 1].delay, "a cascade, left to right");
-  assert.ok(ent.at(-1).delay - ent[0].delay <= 420, "the whole cascade within ~0.4 s");
+  const lands = ent.map((a) => a.keyframes.find((k) => /^translateY\(0px\) scale\(1\.14/.test(k.transform)).offset * a.duration);
+  for (let i = 1; i < lands.length; i++) assert.ok(lands[i] > lands[i - 1], `a cascade, left to right ${lands}`);
+  assert.ok(lands.at(-1) - lands[0] <= SC.GRAVITY.cascade + 1, "the whole cascade within ~0.5 s");
+  assert.ok(lands[0] > r.tl.clashMs, "the name rains down after the figure has landed");
 });
 
 await test("smash: the shutter opens on the eyes and closes at the end; the camera starts zoomed on the head", () => {

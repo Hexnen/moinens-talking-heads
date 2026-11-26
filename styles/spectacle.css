@@ -265,5 +265,25 @@
   font-family: Comic, Titles, sans-serif; font-weight: bold; color: #0b0d16; overflow-wrap: anywhere;
 }
 .mth-in-ccover { position: absolute; inset: 0; background: #fff3b0; transform: scaleX(0); transform-origin: 100% 50%; will-change: transform; }
+/* v3 (dev/intro-variants-v3.md): every variant its own motion; solid shapes only (no gradient layers: a cold gradient stalled) */
+/* cut-in FLIGHT: speed streaks streaming past (a loop), the light bands of the passes, the afterimages */
+.mth-in-hsbox { position: absolute; inset: 0; pointer-events: none; opacity: .8; }
+.mth-in-hstreaks { position: absolute; left: 0; top: 0; overflow: visible; will-change: transform; }
+.mth-in-pass { position: absolute; left: 0; top: 0; background: rgb(255 253 243 / .32); pointer-events: none; will-change: transform; }
+.mth-in-figin.is-ghost { will-change: transform, opacity; }
+/* drop GRAVITY: letters squash on the ledge from their foot; the balloon's cord; rubble and dust on the ledge */
+.mth-in-v-drop .mth-in-ch { transform-origin: 50% 100%; will-change: transform, opacity; }
+.mth-in-cord { position: absolute; background: #0b0d16; transform-origin: 50% 0%; will-change: transform; }
+.mth-in-chunk { position: absolute; border: max(2px, .28vh) solid #0b0d16; will-change: transform; }
+.mth-in-puff { position: absolute; border-radius: 50%; background: #fffdf3; border: max(2px, .22vh) solid #0b0d16; opacity: 0; will-change: transform, opacity; }
+/* page READING: the paper under the panels, the inset P4, the page turn's shade */
+.mth-in-paper { position: absolute; inset: 0; background: #f4ecd6; }
+.mth-in-inset {
+  position: absolute; pointer-events: none; overflow: hidden; background: var(--in-accent);
+  border: var(--in-ibw, 4px) solid #0b0d16; box-shadow: max(4px, .5vh) max(4px, .5vh) 0 #0b0d16; will-change: transform, opacity;
+}
+.mth-in-inset canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mth-in-shade { position: absolute; inset: 0; background: #06070c; opacity: 0; pointer-events: none; will-change: opacity; }
+.mth-in-v-page .mth-in-stage { backface-visibility: hidden; }
 /* the intro window: the variant row's eye */
 .mth-intro-form .mth-in-vprev { flex: 0 0 auto; width: auto; padding: 0 .6em; }

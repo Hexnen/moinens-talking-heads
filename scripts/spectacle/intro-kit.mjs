@@ -299,6 +299,33 @@ export function figureCanvas(pic, g, accent, dpr, used = null, dupDir = -1) {
   return box;
 }
 
+/** Afterimages of a figure canvas: n flat copies in `color` (DOM canvases, one per copy: each is shown once per show),
+ *  cached per source canvas and colour (prepare warms them; the cut-in's dash trails them). Never more than one set per source. */
+const ghostSets = new WeakMap();   // source canvas -> { key, list: [canvas] }
+export function ghostCanvases(src, color, n = 2) {
+  if (!src?.width) return [];
+  const key = `${color}|${n}|${src.width}x${src.height}`;
+  const got = ghostSets.get(src);
+  if (got?.key === key && got.list.every((c) => !c.isConnected)) return got.list;
+  const list = Array.from({ length: n }, () => {
+    const c = document.createElement("canvas");
+    c.width = src.width; c.height = src.height;
+    const x = c.getContext("2d");
+    x.drawImage(src, 0, 0); x.globalCompositeOperation = "source-in"; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
+    kept.add(c);                                                         // shown again by the next show: destroy() never shrinks it
+    return c;
+  });
+  if (got?.key !== key) ghostSets.set(src, { key, list });
+  return list;
+}
+/** A function `at` for LETR (called each frame): the resting spot moved by off(u) where u = ms since `startAt` on the page
+ *  clock; x / y = the resting spot (logs and checks read a place as a point). */
+export function driftAt(rest, startAt, off) {
+  const f = () => { const o = off(performance.now() - startAt); return { x: rest.x + o.dx, y: rest.y + o.dy }; };
+  f.x = rest.x; f.y = rest.y;
+  return f;
+}
+
 /* ---------------- pieces ---------------- */
 /** Paper strips with ink edges along the lines [[x0, y0], [x1, y1]]: panel edges and gutters (g = the paper's width). */
 export function edgeSvg(W, H, lines, g) {
@@ -318,7 +345,7 @@ export const edgeWidth = (W, H) => Math.max(7, Math.min(W, H) * 0.012);
 export const HIT_HOUSE = Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0,
   frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }] });
 export const hitSpec = (seed, impact = HIT_HOUSE) => ({ kind: impact.kind ?? "hit", magnitude: impact.magnitude ?? 1.0, seed: `intro:${seed}`, tone: impact.tone ?? "hero",
-  frames: impact.frames.map((f) => ({ ...f })), hitstop: false, punch: false, figures: false });
+  frames: impact.frames.map((f) => ({ ...f })), ...(Number.isFinite(impact.dir) ? { dir: impact.dir } : {}), hitstop: false, punch: false, figures: false });
 /** The impact's anchor: a square of side `side` x H round (x, y), its middle held inside [mx, 1 - mx] x [my, 1 - my] of the window. */
 export function hitPoint(x, y, W, H, { side = 0.11, mx = 0.2, my = 0.24 } = {}) {
   const s = side * H, cx = Math.min(W * (1 - mx), Math.max(W * mx, x)), cy = Math.min(H * (1 - my), Math.max(H * my, y));
@@ -372,7 +399,7 @@ export const ribbonBw = (H) => Math.max(3, H * 0.0055);
  *  -> { titleBox (the name's rest box on screen), kickBox (the plate's, null without one), rh, kh, avail, left } */
 export function layRibbon(els, W, H, rib, stretch, span, bw) {
   const { ribbon, dupEl, tbox, titleEl, kick } = els;
-  const base = INTRO.title.size * H, floor = INTRO.title.floor * H;
+  const base = INTRO.title.size * H * (stretch.scale ?? 1), floor = INTRO.title.floor * H;   // scale: a variant's bigger name (drop's sign)
   const avail = Math.max(40, (stretch.to - stretch.from) / rib.cos);
   titleEl.style.whiteSpace = "nowrap"; titleEl.style.maxWidth = "none"; titleEl.style.width = "max-content"; titleEl.style.fontSize = px(base);
   const fit = fitTitle(titleEl.offsetWidth, avail, base, floor);
@@ -572,7 +599,7 @@ export function wordSpots({ W, H, zone, wordW, wordH, keepOff = [], cover = () =
 /** The rumble words of a posed intro: LETR words started on the shared clock (a late joiner joins them mid-life), none in
  *  the static version or without LETR. spots: [rect, rect?] (the words alternate between them); parents: the layer each
  *  spot's word goes into (one per spot, or one for both). Returns handles. */
-export function menace(ctx, H, seed, ex, spots, parents) {
+export function menace(ctx, H, seed, ex, spots, parents, motion = null) {
   const { reduced, offsetMs, startPage } = ctx;
   const L = ctx.letters;
   if (reduced || !L?.word || !L?.play || !ex.menace.length || !spots.length) return [];
@@ -585,7 +612,10 @@ export function menace(ctx, H, seed, ex, spots, parents) {
     const o = menaceOpts(H, v.key, i, t, end);
     if (offsetMs > t + o.hold) return;                                          // a late joiner past its life
     try {
-      const h = L.play(v.w.text, { ...v.w.play, ...o, at: { x: sp.x + sp.w / 2, y: sp.y + sp.h / 2 }, parent, startAt: startPage + t });
+      // the variant's own motion of its words (a function `at` on the word's own clock, with x / y = its resting spot)
+      const rest = { x: sp.x + sp.w / 2, y: sp.y + sp.h / 2 };
+      const at = motion ? motion(i, rest, startPage + t) ?? rest : rest;
+      const h = L.play(v.w.text, { ...v.w.play, ...o, at, parent, startAt: startPage + t });
       if (h) handles.push(h);
     } catch (e) { console.warn(`${MODULE_ID} | intro menace`, e); }
   });

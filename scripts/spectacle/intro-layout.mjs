@@ -8,6 +8,7 @@
 // part with the name (the title on a small plate over it); the catchphrase is a speech BALLOON over the panel's upper
 // right, its tail at the head.
 import { safeAccent, lengthShare } from "./vs-layout.mjs";
+import { scoreBeats } from "./intro-score.mjs";
 
 export const INTRO = Object.freeze({
   band: { mid: 0.47, h: 0.54, deg: 5, rise: 0.2 },        // middle line (share of H at x = W / 2), height, tilt, max total rise (share of H)
@@ -215,22 +216,9 @@ export function fitKicker(natural, avail, base, floor = 12) {
 // range and its composition (where the panel, the figure, the ribbon, the text, the balloon and the rumble words go).
 // look-intro.mjs and the intro-v-*.mjs looks play them.
 
-/** Beats per variant (ms on the shared clock), all scaled by the length (a longer intro = more deliberate, not stiller):
- *  enter = the panel has landed, clash = the title hit (sound, impact), exit = the exit starts. */
-const BEATS = {
-  "cut-in": null,                                                                     // introBeats (the original)
-  drop: { enter: [330, 180], clash: [700, 300, 0.26], exit: [400, 260] },             // the pillar falls, the figure rises, the ribbon slams
-  smash: { enter: [150, 0], clash: [880, 420, 0.32], exit: [430, 240] },              // the eyes in a slit, then the smash out
-  page: { enter: [470, 220], clash: [740, 300, 0.27], exit: [460, 260] }              // the panels land one by one, the ribbon wipes on
-};
-export function variantBeats(id, tableMs, reduced = false) {
-  const b = BEATS[id];
-  if (!b) return introBeats(tableMs, reduced);
-  const T = Math.max(0, Number(tableMs) || 0), k = lengthShare("intro", T);
-  const clashMs = Math.min(b.clash[0] + b.clash[1] * k, T * b.clash[2]);
-  const exitMs = reduced ? T : Math.max(clashMs, T - (b.exit[0] + b.exit[1] * k));
-  return { enterMs: reduced ? 0 : Math.min(b.enter[0] + b.enter[1] * k, clashMs), clashMs, exitMs, endMs: T };
-}
+/** Beats per variant (ms on the shared clock): each variant's own (v3, intro-score.mjs SCORE_BEATS: its own build length,
+ *  hit and exit length). enter = the panel has landed, clash = the title hit (sound, impact), exit = the exit starts. */
+export const variantBeats = (id, tableMs, reduced = false) => scoreBeats(id, tableMs, reduced);
 
 /** The ribbon's centre line for a composition's ribbon spec { x, y, deg, rise, dir } (dir 1 = rising to the right, the
  *  original; -1 = rising to the left): y at x, the angle (deg, negative = rising to the right) and the centre point. */
@@ -239,7 +227,7 @@ export function ribbonAt(W, H, r) {
   if (r.spine) return { slope: 0, deg: r.deg, cos: 1, cx: r.x * W, cy: r.y * H, span: r.len * H, spine: true, y: () => r.y * H };
   const s = slopeOf(r.deg, r.rise, W, H), dir = r.dir === -1 ? -1 : 1;
   const cx = r.x * W, cy = r.y * H;
-  return { slope: s * dir, deg: -(dir * Math.atan(s) * 180) / Math.PI, cos: Math.cos(Math.atan(s)), cx, cy, y: (x) => cy + (cx - x) * s * dir };
+  return { ...(r.len ? { span: (r.len * W) / Math.cos(Math.atan(s)) } : {}), slope: s * dir, deg: -(dir * Math.atan(s) * 180) / Math.PI, cos: Math.cos(Math.atan(s)), cx, cy, y: (x) => cy + (cx - x) * s * dir };
 }
 
 /** The drop's pillar: a tall panel leaning right, its left / right edge x at y (px). */
@@ -248,6 +236,28 @@ export function pillarGeom(W, H, pad = 0) {
   const at = (i) => (y) => (PILLAR.top[i] + (PILLAR.bottom[i] - PILLAR.top[i]) * (y / Math.max(1, H))) * W;
   const left = at(0), right = at(1), y0 = -pad, y1 = H + pad;
   return { left, right, poly: [[left(y0), y0], [right(y0), y0], [right(y1), y1], [left(y1), y1]] };
+}
+
+/** The page's camera (v3 READING): a view = { s, cx, cy } (scale, the page point at the window's middle); the transform puts
+ *  it there, held so the page always covers the window (s >= 1, translation clamped). k = a push on top (Ken Burns). */
+export function viewTransform(v, W, H, k = 1) {
+  const s = Math.max(1, v.s * k);
+  return { s, tx: clamp(W / 2 - s * v.cx, W - s * W, 0), ty: clamp(H / 2 - s * v.cy, H - s * H, 0) };
+}
+export const viewPoint = (v, p, W, H, k = 1) => { const t = viewTransform(v, W, H, k); return { x: t.tx + t.s * p.x, y: t.ty + t.s * p.y }; };
+const viewOf = (box, W, H, smax) => ({ s: clamp(Math.min(W / Math.max(1, box.w), H / Math.max(1, box.h)), 1, smax), cx: box.x + box.w / 2, cy: box.y + box.h / 2 });
+/** The camera's views of the page P (pageGeom) for figure g: p1 the eyes' close-up, p2 the figure's panel (the face down
+ *  to the name's ribbon), p3 the caption's panel (null without one), page the whole page. */
+export function pageViews(W, H, P, g) {
+  const f = g?.face ?? g?.head ?? { x: 0.7 * W, y: 0.25 * H };
+  const p1h = P.gy ? Math.max(P.gy(0), P.meet.y) : 0.44 * H, p1y = P.gy ? 0 : clamp(0.36 * H - 0.22 * H, 0, H - p1h);
+  const p2x = P.gx(0.86 * H) - 0.04 * W, p2y = clamp(f.y - 0.16 * H, 0, 0.3 * H);
+  return {
+    p1: viewOf({ x: 0, y: p1y, w: P.gx(0), h: p1h }, W, H, 2.3),
+    p2: viewOf({ x: p2x, y: p2y, w: W - p2x, h: Math.min(H, 0.97 * H) - p2y }, W, H, 1.3),
+    p3: P.p3 ? viewOf({ x: 0, y: P.meet.y, w: P.gx(P.meet.y) + 0.02 * W, h: H - P.meet.y }, W, H, 1.6) : null,
+    page: { s: 1, cx: W / 2, cy: H / 2 }
+  };
 }
 
 /** The comic page: a slanted vertical gutter between the left column and the big right panel, and (with a quote) a
@@ -279,22 +289,21 @@ export function pageGeom(W, H, quote = true, pad = 0) {
  */
 export function introComposition(id, W, H, { quote = true } = {}) {
   if (id === "drop") {
-    // judge 2026-11-26: the left half was bare map under the lettering. Now the left field is the variant's own (an ink
-    // field with falling streaks), the NAME stands up a SPINE at the left edge parallel to the pillar (read top to bottom,
-    // the title plate at its top on the field side), the balloon hangs in the field left of the face, the rumble words sit
-    // in the field under it.
-    const P = pillarGeom(W, H), lean = (Math.atan2((PILLAR.top[0] - PILLAR.bottom[0]) * W, H) * 180) / Math.PI;
-    const sx = 0.075 * W, spineR = sx + 0.11 * H;
+    // v3 (judge D9: the name read top to bottom on a spine): the NAME lies on a LEDGE across the lower left, nearly flat,
+    // its letters falling onto it one by one; the left of the screen is the variant's own dark field with falling streaks;
+    // the balloon hangs on a cord in the field left of the face; the sound words fall into the field above the ledge.
+    const P = pillarGeom(W, H);
+    const ledgeTo = Math.min(P.left(0.8 * H) + 0.12 * W, 0.64 * W);
     return {
       id, pillar: P, fig: { cx: 0.705, top: 0.055, h: 1.0, maxW: 0.5, floor: () => 1.02 * H },
       frame: { x: P.left(H), y: 0, w: P.right(0) - P.left(H), h: 0.94 * H, fade: "bottom", head: [0.5, 0.3] },
       focus: (h) => ({ x: clamp(h.x, P.left(h.y) + 0.06 * W, P.right(h.y) - 0.06 * W), y: Math.max(0.12 * H, h.y) }),
-      ribbon: { spine: true, x: sx / W, y: 0.5, deg: 90 + lean, len: 1.6 },
-      text: () => ({ from: sx - 0.38 * H, to: sx + 0.4 * H, align: "center" }),
-      balloon: (g, head) => ({ side: "left", left: spineR + 0.035 * W, right: Math.min(head.x - 0.035 * W, 0.62 * W), top: 0.04 * H, bottom: () => 0.46 * H }),
+      ribbon: { x: 0.3, y: 0.82, deg: 2, rise: 0.05, dir: 1 },
+      text: () => ({ from: 0.06 * W, to: ledgeTo, align: "left", scale: 1.4 }),             // the name is the ledge's sign: bigger
+      balloon: (g, head) => ({ side: "left", left: 0.035 * W, right: Math.min(head.x - 0.035 * W, 0.6 * W), top: 0.05 * H, bottom: () => 0.5 * H }),
       field: (y) => P.left(y),                                          // the field's right edge (the pillar's left edge)
-      menace: (g) => ({ left: spineR + 0.03 * W, right: P.left(0.7 * H) - 0.02 * W, top: 0.3 * H, bottom: 0.95 * H }),
-      hit: (g, box) => ({ x: P.left(0.84 * H), y: 0.84 * H })              // the landing: the pillar's foot
+      menace: () => ({ left: 0.03 * W, right: P.left(0.6 * H) - 0.01 * W, top: 0.3 * H, bottom: 0.7 * H }),
+      hit: (g) => ({ x: g.x + g.w / 2, y: 0.84 * H })                    // the landing: at the figure's feet
     };
   }
   if (id === "smash") {
@@ -322,14 +331,16 @@ export function introComposition(id, W, H, { quote = true } = {}) {
       id, page: P, fig: { cx: 0.71, top: 0.05, h: 1.0, maxW: 0.5, floor: () => 1.02 * H },
       frame: { x: P.gx(H), y: 0, w: W - P.gx(H), h: H, fade: "none", head: [0.5, 0.3] },
       focus: (h) => ({ x: Math.max(x0 + 0.08 * W, h.x), y: Math.max(0.1 * H, h.y) }),
-      ribbon: { x: 0.46, y: 0.845, deg: 6, rise: 0.2, dir: 1 },
-      text: (g) => ({ from: 0.045 * W, to: clamp(g.x + g.w * 0.3, 0.5 * W, 0.64 * W), align: "left" }),
+      // v3: the ribbon is P2's content (a banner across P2's foot, over the gutter): the hit and the name are the reveal panel's
+      ribbon: (() => { const a = P.gx(0.86 * H) - 0.04 * W, b = 1.06 * W; return { x: (a + b) / 2 / W, y: 0.86, deg: 4, rise: 0.08, dir: 1, len: (b - a) / W }; })(),
+      text: () => ({ from: P.gx(0.86 * H) + 0.02 * W, to: 0.965 * W, align: "left" }),
       // the balloon sits in P3 (below the row gutter, left of the column gutter); no quote = no P3
       balloon: () => ({ side: "right", left: 0.035 * W, right: P.gx(0.6 * H) - 0.035 * W, top: (P.gy ? P.gy(0) : 0) + 0.06 * H, inPanel: true }),
       // the rumble words in the figure's panel, left of the figure (the figure fills the right edge: no room there)
       menace: () => ({ left: P.gx(0) + 0.015 * W, right: 0.985 * W, top: 0.04 * H, bottom: 0.78 * H }),
       menace3: () => (P.p3 ? { left: 0.03 * W, right: P.gx(0.8 * H) - 0.03 * W, top: P.meet.y + 0.03 * H, bottom: 0.8 * H } : null),
-      hit: () => (P.meet ? { x: P.meet.x, y: P.meet.y } : { x: P.gx(0.42 * H), y: 0.42 * H })   // the gutters' junction: the page is struck
+      // in P2, where the camera is at the hit: the page point mapped through the camera's P2 view (the anchor is in window px)
+      hit: (g) => viewPoint(pageViews(W, H, P, g).p2, { x: Math.max(P.gx(0.45 * H) + 0.12 * W, (g.face ?? g.head).x - 0.12 * W), y: 0.5 * H }, W, H)
     };
   }
   // the original cut-in
@@ -344,7 +355,7 @@ export function introComposition(id, W, H, { quote = true } = {}) {
     balloon: (g, head) => { const left = Math.max(head.x + 0.04 * W, 0.4 * W); return { side: "right", left, right: 0.965 * W, top: band.top(left) + 0.03 * H }; },
     band,
     menace: (g) => ({ left: g.x + g.w * 0.3, right: 0.97 * W, top: band.top(0.6 * W) + 0.03 * H, bottom: band.bottom(0.9 * W) - 0.02 * H }),
-    hit: (g, box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
+    hit: (g, box) => ({ x: box.x + Math.min(box.w * 0.2, 0.04 * W), y: box.y + box.h / 2 })   // v3: where the ribbon slams against him (the name's start), not over the name (judge D12)
   };
 }
 
