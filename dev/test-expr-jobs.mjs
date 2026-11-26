@@ -60,6 +60,19 @@ test("paid unprocessed pictures are rows to finish (retry) with the reason; not 
   assert.equal(rows.find((r) => r.uuid === "Actor.om").state, "processing");
 });
 
+test("bugfix H-11: a failure from a partia says so and folds ai-gen's partia row for the character", () => {
+  const progress = new Map([["Actor.bb", new Map([["angry", "refused"], ["calm", "failed"], ["sad", "failed"], ["smile", "generating"]])]]);
+  const from = new Map([["Actor.bb|angry", { batchId: "B7", at: 5000 }], ["Actor.bb|smile", { batchId: "B7", at: 5000 }], ["Actor.bb|calm", { batchId: "B8", at: 6000, error: "No key background." }]]);
+  const by = Object.fromEntries(thJobRows(progress, labelOf, from).filter((r) => r.uuid === "Actor.bb").map((r) => [r.what, r]));
+  assert.equal(by["Mina: angry"].mode, "batch");
+  assert.deepEqual(by["Mina: angry"].fold, { uuid: "Actor.bb", since: 5000, batchId: "B7" });
+  assert.equal(by["Mina: calm"].mode, "batch");
+  assert.match(by["Mina: calm"].detail, /No key background\.$/, "bugfix H-12: the reason is on the row");
+  assert.equal(by["Mina: angry"].detail, "odrzucona (moderacja)", "a refusal keeps its word");
+  assert.equal(by["Mina: smile"].fold, undefined, "only failures fold");
+  assert.equal(by["Mina: sad"].mode, undefined, "a Now failure stays Now");
+});
+
 test("registration is feature-detected; the action opens the character's workshop; owns its Now rows", () => {
   assert.equal(registerJobSource({}, { progress: new Map(), labelOf, openWorkshopFor: () => {} }), null);
   let reg = null;

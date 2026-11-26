@@ -50,12 +50,26 @@ const aigenLib = async () => {
 
 /** In-memory progress of Now runs and of batch results being processed here: actorUuid -> Map(key -> state). */
 export const progress = new Map();
+/** Bugfix H-11: where a failed / refused picture came from (a partia): "actorUuid|key" -> {batchId, at, error}. */
+export const progressFrom = new Map();
 const setProgress = (actorUuid, key, state) => {
+  if (state !== "failed" && state !== "refused") progressFrom.delete(`${actorUuid}|${key}`);
   let m = progress.get(actorUuid);
   if (!m) progress.set(actorUuid, m = new Map());
   if (state) m.set(key, state); else m.delete(key);
   Hooks.callAll(`${MODULE_ID}.genProgress`, actorUuid, key, state);
 };
+
+/**
+ * Bugfix H-12: the picture came back without the key-colour background, so the figure cannot be cut out. Permanent
+ * (processing it again fails the same way); `code` "noKey" and the readable `userMessage` reach ai-gen's batch notice
+ * and Pracownia instead of "the provider returned an error".
+ */
+export function noKeyError(extra = {}) {
+  const k = "MTH.Gen.Err.NoKeyCut";
+  const text = game.i18n?.has?.(k) ? game.i18n.localize(k) : "The picture came back without a plain key-colour background, so the figure cannot be cut out.";
+  return Object.assign(new Error(text), { code: "noKey", userMessage: text, permanent: true, ...extra });
+}
 
 // ------------------------------------------------------------------------------------------------ sources & files
 
@@ -455,7 +469,7 @@ async function orderDepthBatch(actor, keys, depthGen) {
     if (r.keys.length) ui.notifications?.info(game.i18n.format("MTH.Gen.Notify.DepthSubmitted", { name: actor.name, n: r.keys.length }));
     return r;
   } catch (e) {
-    console.error(`${MODULE_ID} | depth batch for ${actor.name}`, e);
+    (e?.aiimgLimit ? console.warn : console.error)(`${MODULE_ID} | depth batch for ${actor.name}`, e?.aiimgLimit ? e.message : e);   // a limit refusal is not a crash (ai-gen H-09)
     ui.notifications?.error(game.i18n.format("MTH.Gen.Notify.DepthBatchError", { name: actor.name, error: e?.message ?? String(e) }), { permanent: true });
     await bumpDepthPending(actor, keys);
     return { rec: null, keys: [], skipped: keys.map((key) => ({ key, error: "failed" })) };
@@ -578,7 +592,7 @@ export async function flushDepthQueue(batchId = null) {
       }
       return r;
     } catch (e) {
-      console.error(`${MODULE_ID} | depth batch for ${entries.map((x) => x.actor.name).join(", ")}`, e);
+      (e?.aiimgLimit ? console.warn : console.error)(`${MODULE_ID} | depth batch for ${entries.map((x) => x.actor.name).join(", ")}`, e?.aiimgLimit ? e.message : e);
       ui.notifications?.error(game.i18n.format("MTH.Gen.Notify.DepthBatchError", { name: entries.map((x) => x.actor.name).join(", "), error: e?.message ?? String(e) }), { permanent: true });
       for (const x of entries) await bumpDepthPending(x.actor, x.keys);
       return { rec: null, keys: [], skipped: entries.flatMap((x) => x.keys.map((key) => ({ actorUuid: x.actor.uuid, key, error: "failed" }))), byActor: new Map() };
@@ -669,6 +683,7 @@ function onBatchUpdate(rec) {
   const actorOf = (uuid) => game.actors?.find?.((a) => a.uuid === uuid) ?? null;
   const fails = [];
   for (const f of exprBatchFailures(rec, APPLY_ID)) {
+    progressFrom.set(`${f.actorUuid}|${f.key}`, { batchId: rec.id, at: Number(rec.completedAt) || Date.now(), error: String(f.error ?? "").slice(0, 300) });
     setProgress(f.actorUuid, f.key, f.code === "moderation" ? "refused" : "failed");
     fails.push(f);
   }
@@ -756,7 +771,7 @@ export async function processResult(j) {
     if (nat) console.info(`${MODULE_ID} | ${actor.name} / ${key}: ${j.rawPath} came back transparent; its own alpha is used (no ${kc} key)`);
     const keyedPath = await uploadPng(dir, st.keyed, await encodeRgb(nat ? nat.keyed : px.data, canvas.w, canvas.h));
     const cut = nat ?? chromaCutout(px.data, canvas.w, canvas.h, { key: keyColor(kc).rgb });
-    if (!cut) throw Object.assign(new Error("noKey"), { permanent: true, keyedPath });
+    if (!cut) throw noKeyError({ keyedPath });
     const imgPath = await uploadPng(dir, st.cut, await encodeRgba(cut.rgba, canvas.w, canvas.h));
     // j.depthGen = {approved, mode}: the GM chose depth through the API and confirmed its cost with this run. Batch mode:
     // the map is ordered after the flag is written (below, or by the caller for a whole Now run: j.deferDepth)
@@ -1039,8 +1054,11 @@ export async function anchorBatchItem(actor, jobs, opts) {
   const r = rnd();
   const st = stems("anchor", r);
   const parts = thenPartsOf(opts.thenParts);
+  // ai-gen bugfix H-06: a custom expression's text is the GM's own words: it rides as the item's `secret` (kept in this
+  // browser by ai-gen), never in the payload (a world setting every player receives)
+  const clauses = Object.fromEntries(jobs.items.filter((it) => it.clause && it.clause !== clauseFor(it.key, it.level)).map((it) => [it.key, it.clause]));
   const then = jobs.items.length || parts ? {
-    items: jobs.items.map((it) => ({ key: it.key, level: it.level, ...(it.clause !== clauseFor(it.key, it.level) ? { clause: it.clause } : {}) })),
+    items: jobs.items.map((it) => ({ key: it.key, level: it.level })),
     quality: opts.quality, model: opts.model, provider: opts.provider,
     ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {}),
     ...(parts ?? {})
@@ -1049,7 +1067,8 @@ export async function anchorBatchItem(actor, jobs, opts) {
     id: itemId("anchor", r), description: jobs.anchorPrompt, name: st.raw, editImage: src, width: canvas.w, height: canvas.h,
     saveTo: { dir: setDir(setId), name: st.raw },
     payload: { kind: "anchor", actorUuid: actor.uuid, r, setId, canvas, keyColor: cleanKeyId(opts.keyColor), src, quality: opts.anchorQuality, model: opts.model, then,
-      ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {}) }
+      ...(opts.depthGen ? { depthGen: { approved: Number(opts.depthGen.approved) || 0, mode: depthModeOf(opts.depthGen) } } : {}) },
+    ...(Object.keys(clauses).length ? { secret: { clauses } } : {})
   };
 }
 
@@ -1112,7 +1131,7 @@ async function thenNotSent(actor, raw, keys, error, { replaced = false } = {}) {
 }
 
 /** ai-gen hands every finished item of our batches here (after saving the raw picture losslessly under our name). */
-async function onBatchResult({ path, payload, cost, batch }) {
+async function onBatchResult({ path, payload, cost, batch, secret }) {
   const p = payload ?? {};
   const actor = p.actorUuid ? await fromUuid(p.actorUuid).catch(() => null) : null;
   if (!actor) throw Object.assign(new Error(`The actor ${p.actorUuid} is gone; the picture stays at ${path}.`), { permanent: true });
@@ -1130,12 +1149,16 @@ async function onBatchResult({ path, payload, cost, batch }) {
       for (const k of thenParts) setTimeout(() => runThenPart(actor, k, p.then[k]), 0);
       if (!thenKeys.length) return;
       // the GM confirmed the whole set: the expressions go out as soon as their edit source (the anchor) exists
-      const items = p.then.items.map((it) => {
+      // a custom text comes back only in the browser that sent the anchor (ai-gen H-06); older records still carry `clause`
+      const all = p.then.items.map((it) => {
         const level = cleanLevel(it.level);
-        const clause = it.clause || clauseFor(it.key, level);
-        return { key: it.key, level, clause, prompt: planJobs({ keys: [it.key], levels: { [it.key]: level }, clauses: { [it.key]: clause } }).items[0]?.prompt };
-      }).filter((it) => it.prompt);
-      setTimeout(() => submitExpressions(actor, items, { provider: p.then.provider, model: p.then.model, quality: p.then.quality, depthGen: p.then.depthGen ?? null })
+        const clause = secret?.clauses?.[it.key] || it.clause || clauseFor(it.key, level);
+        return { key: it.key, level, clause, prompt: clause ? planJobs({ keys: [it.key], levels: { [it.key]: level }, clauses: { [it.key]: clause } }).items[0]?.prompt : "" };
+      });
+      const items = all.filter((it) => it.prompt);
+      const lost = all.filter((it) => !it.prompt).map((it) => it.key);
+      if (lost.length) setTimeout(() => thenNotSent(actor, path, lost, game.i18n.localize("MTH.Gen.Notify.ThenOtherBrowser")), 0);
+      if (items.length) setTimeout(() => submitExpressions(actor, items, { provider: p.then.provider, model: p.then.model, quality: p.then.quality, depthGen: p.then.depthGen ?? null })
         .then(() => ui.notifications?.info(game.i18n.format("MTH.Gen.Notify.ExprSubmitted", { name: actor.name, n: items.length })))
         .catch((e) => thenNotSent(actor, path, items.map((i) => i.key), e)), 0);
     }
@@ -1394,7 +1417,7 @@ async function cutPose(actor, rawPath, keyId) {
   const nat = alphaCutout(rgba, w, h, { key });
   if (nat) console.info(`${MODULE_ID} | ${actor.name} / pose: ${rawPath} came back transparent; its own alpha is used`);
   const cut = nat ?? chromaCutout(rgba, w, h, { key });
-  if (!cut) throw new Error(`noKey: no ${cleanKeyId(keyId)} background found`);
+  if (!cut) { console.warn(`${MODULE_ID} | ${actor.name} / pose: no ${cleanKeyId(keyId)} background found in ${rawPath}`); throw noKeyError(); }
   const r = /\.([a-z0-9]{6})_raw\.[a-z0-9]+$/i.exec(rawPath)?.[1] ?? rnd();
   return uploadPng(POSE_DIR, poseStems(stripBase(actor), r).cut, await encodeRgba(cut.rgba, w, h));
 }
@@ -1500,7 +1523,7 @@ function registerWithAigen(api) {
   try { api.registerBatchApply?.(APPLY_ID, onBatchResult, batchUiSpec()); } catch (e) { console.warn(`${MODULE_ID} | ai-gen batch handler`, e); }
   if (pendingBatches().length) startPolling();
   // ai-gen's Pracownia (UX phase 3): our in-browser work as rows; feature-detected (older ai-gen: nothing happens)
-  registerJobSource(api, { progress, labelOf: (p) => batchItemKind(p, { then: false }), openWorkshopFor });
+  registerJobSource(api, { progress, progressFrom, labelOf: (p) => batchItemKind(p, { then: false }), openWorkshopFor });
   try { requeuePendingDepth(); } catch (e) { console.warn(`${MODULE_ID} | depth orders after start-up`, e); }
 }
 

@@ -33,7 +33,7 @@ export function anchorCell(art, { pend = [], src = "", fail = null } = {}) {
   if (set.unprocessed?.[ANCHOR_KEY]) return { state: "error", why: "unprocessed" };
   const gap = !set.anchor ? { state: "missing" } : set.anchor.src && src && set.anchor.src !== src ? { state: "stale", why: "oldPortrait" } : null;
   if (!gap) return { state: "ready" };
-  if (fail && (!set.anchor || (Number(fail.at) || 0) > (Number(set.anchor.at) || 0))) return { state: "error", why: fail.code === "moderation" ? "refused" : "failed" };
+  if (fail && (!set.anchor || (Number(fail.at) || 0) > (Number(set.anchor.at) || 0))) return { state: "error", why: fail.code === "moderation" ? "refused" : fail.code === "cut" ? "cutFailed" : "failed" };
   return gap;
 }
 

@@ -99,7 +99,7 @@ async function planAnchor(actor, recipe) {
   const st = anchorOf(actor, art);
   // an unprocessed paid anchor is processed again in the workshop (free); a refused one needs a changed portrait or
   // description first (the plan shows the refusal); a failed one may simply be tried again
-  if (!["missing", "stale"].includes(st.state) && !(st.state === "error" && st.why === "failed")) return [];
+  if (!["missing", "stale"].includes(st.state) && !(st.state === "error" && (st.why === "failed" || st.why === "cutFailed"))) return [];
   const p = prefsFor(recipe);
   const canvas = await canvasOf(actor, { anchor: true });
   const est = estimateFor(canvas, planJobs({ keys: [], anchor: true, keyColor: cleanKeyId(p.keyColor) }), p);
@@ -109,7 +109,7 @@ async function planAnchor(actor, recipe) {
   return [{
     column: "anchor", label: L("Plan.anchor", { q: qText(p.anchorQuality) }), labelKey: "MTH.Ready.Plan.anchor", labelData: { q: qRef(p.anchorQuality) }, count: 1 + d.n, mode: specMode(p), tier: tierOf(recipe, "anchor"),
     deps: ["portrait"], est: { cost, low: cost, source: est.source === "table" ? "table" : "learned", n: 1 + d.n },
-    params: { prefs: p, depthPerMap: d.perMap }
+    params: { prefs: p, depthPerMap: d.perMap, depthN: d.n }
   }];
 }
 
@@ -132,7 +132,7 @@ async function planExpressions(actor, recipe) {
   return [{
     column: "expressions", label: L("Plan.expressions", { n: keys.length, q: qText(p.quality) }), labelKey: "MTH.Ready.Plan.expressions", labelData: { n: keys.length, q: qRef(p.quality) }, count: keys.length + d.n, mode: specMode(p),
     tier: tierOf(recipe, "expressions"), deps: ["anchor"], est: { cost, low: cost, source: est.source === "table" ? "table" : "learned", n: keys.length + d.n },
-    params: { prefs: p, keys, levels, depthPerMap: d.perMap }
+    params: { prefs: p, keys, levels, depthPerMap: d.perMap, depthN: d.n }
   }];
 }
 

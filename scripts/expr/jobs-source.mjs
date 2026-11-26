@@ -29,8 +29,10 @@ function stateWord(kind, state) {
 /**
  * @param {Map<string, Map<string,string>>} progress  generate.mjs progress (actorUuid -> key -> state)
  * @param {(p:{kind:string,key:string}) => string} labelOf  batchItemKind without "then"
+ * @param {Map<string, {batchId:string, at:number}>} [from]  bugfix H-11: failures that came from a partia
+ *   ("actorUuid|key"): the row says "partia" (not "teraz") and replaces ai-gen's row of that partia for the character
  */
-export function thJobRows(progress, labelOf) {
+export function thJobRows(progress, labelOf, from = null) {
   const rows = [];
   const actorOf = (uuid) => { try { return foundry.utils.fromUuidSync?.(uuid) ?? null; } catch { return null; } };
   const seen = new Set();
@@ -41,10 +43,13 @@ export function thJobRows(progress, labelOf) {
       if (!st) continue;
       const w = whatOf(key, labelOf);
       seen.add(`${uuid}|${key}`);
+      const b = (st === "error" || st === "refused") ? from?.get?.(`${uuid}|${key}`) : null;
       rows.push({
         id: `${uuid}|${key}`, uuid, name: actor?.name ?? "", img: actor?.img ?? "", kind: "actor",
-        what: w.text, state: st, detail: st === "running" ? "" : stateWord(w.kind, state),
-        actionLabel: loc("MTH.Gen.Notify.OpenWorkshop", "Open the workshop")
+        // bugfix H-12: a failure from a partia says why (the partia's own row, folded into this one, said it)
+        what: w.text, state: st, detail: st === "running" ? "" : [stateWord(w.kind, state), st === "error" ? b?.error : ""].filter(Boolean).join(": "),
+        actionLabel: loc("MTH.Gen.Notify.OpenWorkshop", "Open the workshop"),
+        ...(b?.batchId ? { mode: "batch", at: b.at, fold: { uuid, since: b.at, batchId: b.batchId } } : {})
       });
     }
   }
@@ -72,14 +77,14 @@ export function thJobRows(progress, labelOf) {
  * @param {{progress:Map, labelOf:Function, openWorkshopFor:(uuid:string)=>Promise<void>}} deps
  */
 let hooked = false;
-export function registerJobSource(api, { progress, labelOf, openWorkshopFor }) {
+export function registerJobSource(api, { progress, progressFrom = null, labelOf, openWorkshopFor }) {
   if (typeof api?.jobs?.register !== "function") return null;
   try {
     const off = api.jobs.register({
       id: MODULE_ID,
       title: game.modules.get(MODULE_ID)?.title ?? MODULE_ID,
       ownsNow: true,   // our Now calls go through ai-gen's generateImage: we describe them better (character + key)
-      list: () => thJobRows(progress, labelOf),
+      list: () => thJobRows(progress, labelOf, progressFrom),
       act: (rowId) => openWorkshopFor(String(rowId ?? "").split("|")[0])
     });
     if (!hooked) { hooked = true; Hooks.on(`${MODULE_ID}.genProgress`, () => globalThis.game?.modules?.get("moinens-ai-gen")?.api?.jobs?.changed?.()); }

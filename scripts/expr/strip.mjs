@@ -121,8 +121,13 @@ export function kindBatchFailures(rec, applyId, kind, { withPayload = false } = 
   const out = [];
   for (const it of ours) {
     const p = it.meta.payload, f = failed.get(it.id);
-    const error = f ? String(f.error ?? "error") : (rec.status !== "done" && !settled.has(it.id) ? String(rec.error ?? rec.status) : "");
-    if (error) out.push({ actorUuid: p.actorUuid, error, code: stripErrorCode(error), ...(withPayload ? { payload: p } : {}) });
+    const raw = f ? String(f.error ?? "error") : (rec.status !== "done" && !settled.has(it.id) ? String(rec.error ?? rec.status) : "");
+    if (!raw) continue;
+    // bugfix H-12: our own handler's reason comes back as "[module:<code>] <text>" (ai-gen moduleErrorText)
+    const own = /^\[module(?::([\w-]{1,40}))?\]\s*([\s\S]*)$/.exec(raw);
+    const error = own ? own[2].trim() || raw : raw;
+    const code = own?.[1] === "noKey" ? "cut" : stripErrorCode(error);
+    out.push({ actorUuid: p.actorUuid, error, code, ...(withPayload ? { payload: p } : {}) });
   }
   return out;
 }

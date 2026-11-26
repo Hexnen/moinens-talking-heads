@@ -64,3 +64,26 @@ export function orderOf(est, { batch = false, depthBatch = false } = {}) {
   }
   return { cost: Math.max(0, Number(est?.total) || 0), perImage, count: Math.max(1, count), requests };
 }
+
+/**
+ * ai-gen bugfix H-13: the timing a run is labelled with. Pictures (anchor / expressions) set it (`picsBatch`); a run of
+ * only a strip and / or a pose is a partia only when every one of them goes in a partia (gpt-image-2.6 has no Batch
+ * API: a 2.6 pose always runs Teraz). -> "batch" | "now". Pure.
+ */
+export function runModeOf(est, picsBatch = false) {
+  const parts = Array.isArray(est?.parts) ? est.parts : [];
+  if (parts.some((p) => p?.part === "anchor" || p?.part === "expressions")) return picsBatch ? "batch" : "now";
+  const extras = ["strip", "pose"].filter((k) => parts.some((p) => p?.part === k)).map((k) => est?.[k]);
+  return extras.length && extras.every((e) => e?.mode === "batch") ? "batch" : "now";
+}
+
+/**
+ * ai-gen bugfix H-03: which of ai-gen's limits stops the WHOLE run (null = it fits, or no kit / no live wallet). The
+ * workshop checks this before anything is sent, so a run is never paid half and then cut by a limit.
+ * @param {object|null} ui  the kit (api.ui, with the GM-only live `wallet`)
+ * @param {object} order    orderOf(est, modes)
+ */
+export function runBlock(ui, order) {
+  if (!ui || typeof ui.wallet !== "function" || !order) return null;
+  try { return ui.wallet(order)?.block ?? null; } catch { return null; }
+}

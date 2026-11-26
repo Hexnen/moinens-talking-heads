@@ -184,6 +184,9 @@ await test("H1: failed / refused anchor and expressions of a finished batch: ONE
   };
   assert.deepEqual(GP.exprBatchFailures(rec, APPLY).map((f) => [f.kind, f.key, f.code, f.notSent]),
     [["anchor", "neutral", "moderation", ["smile", "sad"]], ["expr", "worry", "failed", []]]);
+  // bugfix H-12: our own handler's reason ("[module:noKey] …", ai-gen moduleErrorText) is shown as it is and coded "cut"
+  const cutRec = { ...rec, failed: [{ id: "anchor-r1", error: "[module:noKey] No key background." }] };
+  assert.deepEqual(GP.exprBatchFailures(cutRec, APPLY).filter((f) => f.kind === "anchor").map((f) => [f.code, f.error]), [["cut", "No key background."]]);
   Hooks.callAll("aiImageGen.batchUpdate", rec);
   Hooks.callAll("aiImageGen.batchUpdate", rec);
   const w = notes.filter(([lvl, m]) => lvl === "warn" && m.includes("BatchFailedActor"));
@@ -325,7 +328,7 @@ await test("M3: an expression is cut with the key colour / canvas of the anchor 
   assert.ok(r.chroma, "cut out (the magenta key would have found no background: noKey)");
   assert.equal(setOf(a).items.worry.raw, `${SETDIR}/worry.m3m3m3_raw.png`);
   // an old payload without them still uses the current anchor (and fails on the wrong key, as before)
-  await assert.rejects(G.processResult({ actor: a, kind: "expr", key: "shy", r: "m3old0", rawPath: rawPic("shy.m3old0_raw.png", "cyan"), level: 2 }), /noKey/);
+  await assert.rejects(G.processResult({ actor: a, kind: "expr", key: "shy", r: "m3old0", rawPath: rawPic("shy.m3old0_raw.png", "cyan"), level: 2 }), (e) => e.code === "noKey" && e.permanent && !!e.userMessage);
 });
 
 // ================================================================= L1

@@ -22,7 +22,7 @@ import {
   DEPTH_CODES, cleanDepthEngine, cleanDepthMode, genDepthCost, depthKeys, STYLE_DEFAULT, DEPTH_CHOICES, depthChoiceOf, depthPrefsOf,
   migrateDepthPrefs, DEPTH_PREFS_V
 } from "./depth-plan.mjs";
-import { kit, statusPillFor, kitSource, orderOf } from "./kit.mjs";
+import { kit, statusPillFor, kitSource, orderOf, runBlock, runModeOf } from "./kit.mjs";
 import { CUSTOM_ID, prefsFromRecipe, recipeFromPrefs, filterSelection, levelsOf, recipeKeys, SETTING_FIELDS, customBase } from "./recipe.mjs";
 import { registerReadiness } from "./readiness.mjs";
 
@@ -129,6 +129,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       check: ExpressionWorkshop.#onCheck,
       pracownia: () => pracowniaOpener()?.({ view: "running" }),
       selectMissing: ExpressionWorkshop.#onSelectMissing,
+      openLimits: ExpressionWorkshop.#onOpenLimits,
       stripRegen: ExpressionWorkshop.#onStripRegen,
       stripRevert: ExpressionWorkshop.#onStripRevert,
       stripCrop: ExpressionWorkshop.#onStripCrop,
@@ -146,6 +147,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
   };
 
   static #open = new Map();
+
+  /** ai-gen bugfix H-03: the limit that stops the run as last drawn (for the meter's "Otwórz limity"). */
+  #lastLimit = null;
 
   /**
    * The per-run cap can also be edited in Moinens AI Gen's settings hub (it writes this same client setting). Open
@@ -340,12 +344,17 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const cur = models.find((m) => m.value === `${this.prefs.provider}|${this.prefs.model}`);
     const stripCur = models.find((m) => m.value === `${this.prefs.stripProvider}|${this.prefs.stripModel}`);
     const poseCur = models.find((m) => m.value === `${this.prefs.poseProvider}|${this.prefs.poseModel}`);
+    // ai-gen bugfix H-03: ai-gen's limits for the WHOLE run (every part, depth included): the button is off with the reason
+    const limit = est ? runBlock(kit(), orderOf(est, { batch: this.prefs.mode === "batch" && !!cur?.batch, depthBatch: genDepth?.mode === "batch" })) : null;
+    let limitText = "";
+    try { limitText = limit ? String(api?.limits?.limitMessage?.(limit) ?? "") : ""; } catch { limitText = ""; }
+    this.#lastLimit = limit;
     return {
-      strip, stripQualities: stripCur?.qualities ?? null, pose, poseQualities: poseCur?.qualities ?? null,
+      strip, stripQualities: stripCur?.qualities ?? null, pose, poseQualities: poseCur?.qualities ?? null, stripCur, poseCur,
       gen, src, set, tiles, est, estError, jobs, models, cur, pend, prefs: this.prefs, busy: this.busy,
       noAigen: !aigen(), canBatch: !!cur?.batch, qualities: cur?.qualities ?? null,
       canvas: (pics && runCanvas) || this.canvasSize, onStage: !!this.#entryId(), depth, genDepth, depthEngine, depthMode, depthChoice: depthChoiceOf(this.prefs),
-      thenFailed: set.anchor?.thenFailed ?? null
+      thenFailed: set.anchor?.thenFailed ?? null, limit, limitText
     };
   }
 
@@ -453,7 +462,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   #walletHTML(ui, c) {
     if (!ui || !c.gen || typeof ui.wallet !== "function") return "";
     // ai-gen R-14: one row (title + sum, bar, what is left) so the action bar leaves the grid its room at 1366x768
-    try { return `<div class="mth-ws-wallet">${ui.moneyMeterHTML(ui.wallet(c.est ? orderOf(c.est, { batch: c.prefs.mode === "batch" && c.canBatch, depthBatch: c.genDepth?.mode === "batch" }) : 0), { compact: true, line: true })}</div>`; }
+    try { return `<div class="mth-ws-wallet">${ui.moneyMeterHTML(ui.wallet(c.est ? orderOf(c.est, { batch: c.prefs.mode === "batch" && c.canBatch, depthBatch: c.genDepth?.mode === "batch" }) : 0), { compact: true, line: true, limitAction: c.limit ? "openLimits" : "", limitLabel: t("OpenLimits") })}</div>`; }
     catch (e) { console.warn(`${MODULE_ID} | money meter`, e); return ""; }
   }
 
@@ -465,7 +474,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (r && r.id !== CUSTOM_ID) {
       const n = recipeKeys(r).length;
       bits.push(game.i18n.format("MTH.Ready.Summary.expr", { n, of: GENERATED_KEYS.length }));
-      const extra = [r.assets?.strip?.on ? t("Strip.Short") : "", r.assets?.pose?.on ? t("Pose.Short") : ""].filter(Boolean);
+      // ai-gen bugfix H-13: a part whose model has no Batch API runs Teraz even in a partia recipe
+      const nowTag = (cur) => (p.mode === "batch" && c.canBatch && cur && !cur.batch ? ` (${game.i18n.localize("MTH.Ready.Mode.now")})` : "");
+      const extra = [r.assets?.strip?.on ? t("Strip.Short") + nowTag(c.stripCur) : "", r.assets?.pose?.on ? t("Pose.Short") + nowTag(c.poseCur) : ""].filter(Boolean);
       if (extra.length) bits.push(extra.join(" + "));
     }
     bits.push(t(`Key.${cleanKeyId(p.keyColor)}`).replace(/\s*\(.*\)\s*$/, ""), game.i18n.localize(`MTH.Ready.Depth.${c.depthChoice}`));
@@ -534,16 +545,19 @@ export class ExpressionWorkshop extends ApplicationV2 {
         </div>
       </div>`).join("");
     const est = c.est;
+    // ai-gen bugfix H-13: the timing of what THIS run sends (a 2.6 pose alone runs Teraz: 2.6 has no Batch API)
+    const runMode = est ? runModeOf(est, c.prefs.mode === "batch" && c.canBatch) : "now";
     const estLine = !c.gen ? "" : c.estError ? `<p class="notification error">${esc(c.estError)}</p>`
       : !est ? `<p class="hint">${esc(t("Nothing"))}</p>`
       : `<p class="mth-ws-est"><strong>${esc(t("Estimate"))}:</strong> ${esc(est.parts.map(partText).join(" + "))} = ${ui
         // the kit's chip: the one price ("do ~$x"), the timing (Teraz / Partia) and where the number comes from
-        ? `${ui.costChipHTML({ cost: est.total, mode: c.prefs.mode === "batch" ? "batch" : "fast", source: kitSource(est.source) }, { showSource: true, decimals: 3 })}${est.unknown?.length ? " + ?" : ""}
+        ? `${ui.costChipHTML({ cost: est.total, mode: runMode === "batch" ? "batch" : "fast", source: kitSource(est.source) }, { showSource: true, decimals: 3 })}${est.unknown?.length ? " + ?" : ""}
          · ${esc(est.modelLabel)} · ${esc(est.size)}`
         : `<strong>${esc(usdTotal(est))}</strong>
-         · ${esc(est.modelLabel)} · ${esc(c.prefs.mode === "batch" ? t("Mode.batch") : t("Mode.now"))} · ${esc(est.size)}`}${est.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}
+         · ${esc(est.modelLabel)} · ${esc(runMode === "batch" ? t("Mode.batch") : t("Mode.now"))} · ${esc(est.size)}`}${est.hasKey ? "" : ` · <span class="mth-ws-warn">${esc(t("NoKey"))}</span>`}
          ${est.unknown.length ? `<br><span class="mth-ws-warn">${esc(t("UnknownPart", { parts: est.unknown.map((p) => partText({ part: p, n: est.parts.find((x) => x.part === p)?.n ?? 1, per: NaN, cost: NaN })).join(", ") }))}</span>` : ""}
-         ${overCap(est.total, c.prefs.cap) ? `<br><span class="mth-ws-warn">${esc(t("OverCap", { cap: usd(c.prefs.cap) }))}</span>` : ""}</p>`;
+         ${overCap(est.total, c.prefs.cap) ? `<br><span class="mth-ws-warn">${esc(t("OverCap", { cap: usd(c.prefs.cap) }))}</span>` : ""}
+         ${c.limit ? `<br><span class="mth-ws-warn" role="status">${esc(t("LimitStop"))}${c.limitText ? ` ${esc(c.limitText)}` : ""}</span>` : ""}</p>`;
     const d = c.depth, dStep = d?.step, g = c.genDepth;
     const styleText = (st) => (st ? `${t(`DepthStyleSource.${st.source}`)}: ${st.path.split("/").pop()}` : t("DepthStyleSource.none"));
     const depthLine = g ? (!g.ok ? `<p class="notification warning mth-ws-depth">${esc(g.error)}</p>`
@@ -592,7 +606,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       ${c.gen ? `<footer class="form-footer">
         <button type="button" data-action="selectMissing"${c.busy ? " disabled" : ""}><i class="fa-solid fa-list-check"></i> ${esc(t("SelectMissing"))}</button>
         <button type="button" data-action="depthSelected"${c.busy ? " disabled" : ""} data-tooltip="${esc(t(c.depthEngine === "generative" ? "DepthSelectedGen" : "DepthSelectedLocal"))}"><i class="fa-solid fa-layer-group"></i> ${esc(t("DepthSelected"))}</button>
-        <button type="button" data-action="generate" class="mth-ws-go"${c.busy || !c.est || !c.src ? " disabled" : ""}><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(t("Generate"))}${c.est ? ` (${esc(usdTotal(c.est))})` : ""}</button>
+        <button type="button" data-action="generate" class="mth-ws-go"${c.busy || !c.est || !c.src || c.limit ? " disabled" : ""}${c.limit ? ` data-tooltip="${esc(t("LimitStop"))}"` : ""}><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(t("Generate"))}${c.est ? ` (${esc(usdTotal(c.est))})` : ""}</button>
       </footer>` : ""}</div>`;
     return div;
   }
@@ -957,6 +971,21 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (!est.hasKey) return ui.notifications.warn(t("NoKey"));
     if (genDepth && !est.depth?.ok) return ui.notifications.warn(est.depth?.code === "noKey" ? t("NoKey") : t("DepthNoEstimate", { error: genDepth.error ?? est.depth?.code ?? "" }));
     if (overCap(est.total, p.cap)) return ui.notifications.warn(t("OverCap", { cap: usd(p.cap) }));
+    // ai-gen bugfix H-03: the whole run against ai-gen's limits BEFORE anything is sent (a partia paid, then the depth
+    // partia or the strip refused, is half a run the GM never wanted); same refusal as ai-gen's plan, with "Limity"
+    const block = runBlock(kit(), orderOf(est, { batch: pics && p.mode === "batch", depthBatch: genDepth?.mode === "batch" }));
+    if (block) {
+      let msg = "";
+      try { msg = String(aigen()?.limits?.limitMessage?.(block) ?? ""); } catch { msg = ""; }
+      const c = await DialogV2.wait({
+        window: { title: t("Confirm.Title") },
+        content: `<p>${esc(t("LimitStop"))}</p>${msg ? `<p>${esc(msg)}</p>` : ""}`,
+        buttons: [{ action: "limits", label: t("OpenLimits"), icon: "fa-solid fa-sliders" }, { action: "close", label: t("Confirm.No"), default: true }],
+        rejectClose: false, modal: true
+      });
+      if (c === "limits") this.#openLimits(block.which);
+      return;
+    }
     if (genDepth) p.depthGen = { approved: genDepth.perMap, mode: genDepth.mode === "batch" ? "batch" : "now" };
     // adversary TH #4: a new anchor is the strip's and pose's reference in BOTH modes. Now: they run after it here;
     // Batch: they ride on the anchor's batch item and go out when it arrives (like the expressions), each in its own mode
@@ -972,7 +1001,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     ].join("");
     // a strip / pose alone may go Now although the mode is Batch (its model has no Batch API, e.g. 2.6 Sunburst)
     const extras = [est.strip, est.pose].filter(Boolean);
-    const headMode = pics ? p.mode : extras.every((e) => e.mode === "batch") ? "batch" : "now";
+    const headMode = runModeOf(est, p.mode === "batch");
     // items a pending batch / a run in flight is already bringing (a deliberate regeneration stays possible, but never unnoticed)
     const dup = pendingInJobs(jobs, this.#pending());
     const dupLine = dup.length ? `<p class="notification warning">${esc(t("Confirm.Pending", { keys: keyNames(dup) }))}</p>` : "";
@@ -1087,6 +1116,15 @@ export class ExpressionWorkshop extends ApplicationV2 {
       console.error(`${MODULE_ID} | strip crop`, e);
       ui.notifications.error(t("Notify.Error", { error: e.message }));
     } finally { this.busy = false; if (this.rendered) this.render(); }
+  }
+
+  static #onOpenLimits() { this.#openLimits(this.#lastLimit?.which); }
+
+  /** ai-gen's hub on Budżet with that limit focused (after a DialogV2 closes: next frame, so the focus stays there). */
+  #openLimits(which) {
+    const open = aigen()?.limits?.openLimitSettings;
+    if (typeof open !== "function") return;
+    setTimeout(() => open(which), 0);
   }
 
   static async #onGenerate() { await this.#run(this.#jobs()); }

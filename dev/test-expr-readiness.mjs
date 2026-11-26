@@ -103,6 +103,8 @@ const expr = (art, key, anchorAt) => putExpression(art, key, { img: `s/${key}.pn
 
 test("anchor cell: missing, running (batch / now), stale on another portrait, ready", () => {
   assert.equal(anchorCell(normalizeArt(null)).state, "missing");
+  // bugfix H-12: a cut-out failure says so (not "the last try failed")
+  assert.deepEqual(anchorCell(normalizeArt(null), { fail: { at: 1, code: "cut" } }), { state: "error", why: "cutFailed" });
   assert.deepEqual(anchorCell(normalizeArt(null), { pend: [{ kind: "anchor", key: "neutral", then: [] }] }), { state: "running", why: "batch" });
   assert.deepEqual(anchorCell(normalizeArt(null), { pend: [{ kind: "now", key: "neutral", then: [] }] }), { state: "running", why: "now" });
   const a = withAnchor(1000, "p/hero.webp");

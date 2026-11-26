@@ -2,7 +2,7 @@
 // mapping, the meter's order. Uses the real kit from the sibling moinens-ai-gen folder (pure builders, node).
 // Run from the module folder: node dev/test-expr-kit.mjs
 import assert from "node:assert/strict";
-import { kit, KIT_MIN, KIT_STATE, kitStateOf, statusPillFor, kitSource, orderOf } from "../scripts/expr/kit.mjs";
+import { kit, KIT_MIN, KIT_STATE, kitStateOf, statusPillFor, kitSource, orderOf, runBlock, runModeOf } from "../scripts/expr/kit.mjs";
 import * as aiKit from "../../moinens-ai-gen/scripts/ui-kit/index.mjs";
 
 let passed = 0;
@@ -78,6 +78,27 @@ test("ai-gen bugfix L-7: the meter checks the per-image and batch-size limits pe
   assert.equal(wal(batch, { monthly: 0.4 }).block?.which, "monthly");
   // an ai-gen without `requests` support still gets the dearest image (fallback field)
   assert.equal(batch.perImage, 0.12);
+});
+
+test("ai-gen bugfix H-03: runBlock checks the WHOLE run (depth partia included) before anything is sent", () => {
+  // $0.02 left today; expression partia $0.02 + depth partia $0.013 = $0.033: the run must be refused as a whole
+  const est = { total: 0.033, parts: [{ part: "expressions", n: 1, cost: 0.02 }, { part: "depth", n: 1, cost: 0.013 }] };
+  const live = aiKit.buildUiApi({ wallet: (order) => aiKit.walletState({ usage: { day: 2.08, month: 2.08 }, limits: { daily: 2.1, monthly: 50 }, order }) });
+  const b = runBlock(live, orderOf(est, { batch: true, depthBatch: true }));
+  assert.equal(b?.which, "daily");
+  assert.equal(runBlock(live, orderOf({ total: 0.01, parts: [{ part: "expressions", n: 1, cost: 0.01 }] }, { batch: true })), null);
+  // no kit / no live wallet (a player, an old ai-gen): no verdict, never a throw
+  assert.equal(runBlock(null, orderOf(est)), null);
+  assert.equal(runBlock({ wallet: () => { throw new Error("x"); } }, orderOf(est)), null);
+});
+
+test("ai-gen bugfix H-13: a run of only a 2.6 pose is labelled Teraz, not Partia", () => {
+  const pose26 = { parts: [{ part: "pose", n: 1, cost: 0.046 }], pose: { mode: "now", cost: 0.046 } };
+  assert.equal(runModeOf(pose26, true), "now");
+  assert.equal(runModeOf({ parts: [{ part: "pose", n: 1 }], pose: { mode: "batch" } }, false), "batch");
+  assert.equal(runModeOf({ parts: [{ part: "anchor", n: 1 }, { part: "pose", n: 1 }], pose: { mode: "now" } }, true), "batch", "pictures set the timing");
+  assert.equal(runModeOf({ parts: [{ part: "expressions", n: 2 }] }, false), "now");
+  assert.equal(runModeOf(null), "now");
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);
