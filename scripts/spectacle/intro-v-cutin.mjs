@@ -20,7 +20,7 @@
 // the clash shake (along the path); cam = the truck and the boosts' kicks. Static: the finished composition, no motion.
 import { flightBandGeom } from "./intro-layout.mjs";
 import { wordDrift } from "./intro-score.mjs";
-import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
+import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, smearEdge, smearPlay, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
   balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostRows, ghostCanvases, driftAt, INK, waapi } from "./intro-kit.mjs";
 
 const DASH = "cubic-bezier(.12,.9,.2,1)";    // in fast, skidding to a stop
@@ -58,7 +58,9 @@ export const cutIn = {
   // the clash comes up the path: speed lines, a cut through the frame, a chromatic split, all along the climb (v5, judge
   // v4 D14: the cut was a horizontal band across a 13 deg picture; dir = the path's rise)
   impact: Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0, dir: -13,
-    frames: [{ type: "lines", ticks: 2 }, { type: "rip", ticks: 3 }, { type: "chroma", ticks: 2 }, { type: "lines", ticks: 2 }] }),
+    // v8 (judge v7 C1: the rip held 3 frames): the cut is ONE drawing, the speed lines carry the rest; the chroma split is
+    // smash's now (the four hits share no frame type)
+    frames: [{ type: "lines", ticks: 2 }, { type: "rip", ticks: 1 }, { type: "lines", ticks: 3 }] }),
   // v5 (judge v4 shared item 4): the words are air: pale sky colours, zipping in and out, buzzing, tilted with the climb
   wordLook: Object.freeze({ id: "cut-in", colors: ["#f2fcff", "#aee8ff", "#58b9ea"], in: "zip", holdKind: "buzz", out: "zipout", rotation: (i) => (i % 2 ? -9 : -15), size: 1.05 }),
   /** The surfaces prepare bakes ahead and the mount shows: the window's panel. */
@@ -153,6 +155,14 @@ export const cutIn = {
     slide.style.transformOrigin = "100% 50%";                                   // it unfurls from him and sways about his end
     const notch = svgEl("svg", { class: "mth-in-notch" });
     slide.append(notch);
+    // v8 (owner: the edges were bare cuts sliding in): the path's ends are smeared air while it travels: its front end
+    // streaks ahead as it shoots in and pulls back into the edge as it lands, its back end is dragged out in his wake
+    const [x0, x1] = [band.poly[0][0], band.poly[1][0]];
+    const sm = reduced ? null : {
+      lead: smearEdge([x1, band.top(x1)], [x1, band.bottom(x1)], [ux, uy], { reach: 0.18 * W, n: 9, inset: 2 * gEdge, seed: 3, fill: pal.base, line: Math.max(3, gEdge * 0.45) }),
+      trail: smearEdge([x0, band.top(x0)], [x0, band.bottom(x0)], [-ux, -uy], { reach: 0.22 * W, n: 9, inset: 2 * gEdge, seed: 7, fill: pal.base, line: Math.max(3, gEdge * 0.45) })
+    };
+    if (sm) bandEl.append(sm.lead, sm.trail);
     // v7 (judge v6: the arcs swept across the name strip): the boom opens UNDER the streamer (behind him, over the path)
     stage.append(bandEl);
     if (boom) stage.append(boom);
@@ -171,7 +181,10 @@ export const cutIn = {
       // v7 (judge v6: a new boom word was born on the old one, and the words spent 0.5 s half off the left edge): the
       // second spot further in from the edge
       near2: { x: 0.24 * W, y: rib.y(0.24 * W) - 0.18 * H },
-      motion: (i, rest, at) => driftAt(rest, at, (u) => wordDrift("cut-in", u, { W, H, slope: band.slope })) } };
+      // v8 (judge v7 C3: words drifted half off the left edge): the drift down the path eases out before the word's left
+      // end reaches the window's edge (its room along the path from its spot's box)
+      motion: (i, rest, at, sp) => driftAt(rest, at, (u) => wordDrift("cut-in", u, { W, H, slope: band.slope,
+        room: sp ? Math.max(0, (sp.x - 0.015 * W) * Math.hypot(1, band.slope)) : Infinity })) } };
     const layoutText = () => {
       const t = layRibbon(els, W, H, rib, comp.text(g), span, bw);
       lay.titleBox = t.titleBox; lay.kickBox = t.kickBox;
@@ -197,6 +210,11 @@ export const cutIn = {
     };
     layoutText();
     onFonts(H, root, layoutText);
+    // v8 (owner: strips moving with bare ends): the streamer's tail end smears as it unfurls out of him and as it is
+    // dragged off in his wake (the swallow-tail end streaks, pulled back when it stops)
+    const rh = parseFloat(ribbon.style.height) || 0.1 * H;
+    const ssm = reduced ? null : smearEdge([0, 0], [0, rh], [-1, 0], { reach: 0.1 * W, n: 5, inset: 2, seed: 61, fill: pal.sec, dash: "#fffdf3", line: Math.max(3, gEdge * 0.45) });
+    if (ssm) slide.prepend(ssm);
 
     if (!reduced) {
       const land = ex.land, out = X + (E - X) * 0.55, wake = X + (E - X) * 0.3, whip = X + Math.min(70, (E - X) * 0.2);
@@ -213,6 +231,8 @@ export const cutIn = {
           { t: E, transform: along(1.25 * W) }
         ]);
       }
+      if (ssm) smearTrack(ssm, [{ t0: Math.max(1, C - 20), t1: C + 260, mode: "lead", peak: C + 60 }, { t0: wake + 30, t1: E - 1, mode: "trail" }], E, offsetMs);
+      if (sm) { smearPlay(sm.lead, 0, Math.min(E - 1, land + 90), offsetMs, "lead"); smearPlay(sm.trail, wake, E - 1, offsetMs, "trail"); }
       anim(words, [{ opacity: 1 }, { opacity: 0 }], X, Math.max(1, Math.min(140, E - X)), offsetMs, "linear");
       // the panel slides slowly down the path (the climb); the streaks stream down it the whole show (a seamless loop)
       anim(push, [{ transform: `${along(0)} scale(1.07)` }, { transform: `${along(-0.035 * W)} scale(1.07)` }], 0, E, offsetMs, "linear");
@@ -333,8 +353,12 @@ export const cutIn = {
       const s = Math.max(3, Math.min(W, H) * 0.008);
       anim(stage, [{ transform: "none" }, { transform: along(s * 1.4) }, { transform: along(-s) }, { transform: along(s * 0.5) }, { transform: "none" }], C, 230, offsetMs, "linear");
       // the camera climbs with him (a slow truck up the path and a push) and kicks on a boost
-      cam.style.transformOrigin = `${px(g.head.x)} ${px(g.head.y)}`;
-      const cv = (t) => { const v = Math.min(1, Math.max(0, (t - C) / Math.max(1, X - C))); return { d: -0.022 * W * v, s: 1 + 0.035 * v }; };
+      // v8 (judge v7 C5: the kick on a boost pushed a long name and its title off the left edge): the camera scales about
+      // the name's left end (x) at his head's height, so the name's start never moves out of the window
+      const ox = Math.max(0.02 * W, Math.min(g.head.x, (lay.kickBox ? Math.min(lay.titleBox.x, lay.kickBox.x) : lay.titleBox?.x) ?? g.head.x));
+      cam.style.transformOrigin = `${px(ox)} ${px(g.head.y)}`;
+      const truck = Math.min(0.022 * W, Math.max(0, (ox - 0.015 * W) / Math.max(0.5, ux)));                  // (never past the name's start)
+      const cv = (t) => { const v = Math.min(1, Math.max(0, (t - C) / Math.max(1, X - C))); return { d: -truck * v, s: 1 + 0.035 * v }; };
       const ct = (t, k = 1) => { const c = cv(t); return `${along(c.d)} scale(${(c.s * k).toFixed(4)})`; };
       track(cam, E, offsetMs, [
         { t: 0, transform: ct(0) },

@@ -176,6 +176,8 @@
 /* the panel picture (rays from the head, halftone, vignette) is a canvas baked by the look (look-intro.mjs panelBake) */
 .mth-in-bg canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .mth-in-edge { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+/* v8: the live edges (a smear of teeth on a moving edge: intro-kit smearEdge) */
+.mth-in-smear { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; opacity: 0; will-change: transform, opacity; }
 .mth-in-figin, .mth-in-drift { will-change: transform; }
 .mth-in-fig { position: absolute; }
 .mth-in-fig canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -227,6 +229,8 @@
 /* page: the ribbon wiped on by a mask (the slide clips its own length; the strip inside counter-moves) */
 .mth-in-slide.is-masked { clip-path: inset(-70% 0 -70% 0); }
 .mth-in-wipe { position: absolute; inset: 0; will-change: transform; }
+/* v8 page: the impact panel's two drawings in P2 (an ink panel / an accent panel with his flat silhouette) */
+.mth-in-hitpanel { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 /* smash: the letterbox shutter, ink with a paper keyline and an accent hairline on the slit side */
 .mth-in-bars { position: absolute; inset: 0; }
 .mth-in-bar { position: absolute; background: #0b0d16; will-change: transform, opacity; }
@@ -295,26 +299,28 @@
 .mth-in-ribbon.is-bar .mth-in-dup { display: none; }
 .mth-in-ribbon.is-bar .mth-in-title { color: var(--in-sec-lit, #ffe72a); text-shadow: max(2px, .045em) max(2px, .045em) 0 var(--in-accent); }
 .mth-in-ribbon.is-bar .mth-in-kicker { border-color: #fffdf3; }
-.mth-in-ecg { position: absolute; overflow: hidden; pointer-events: none; }
+.mth-in-ecg { position: absolute; overflow: visible; pointer-events: none; }
+/* v8: the trace's window (masked by its inline mask: the old end fades out, the new end stops at the head); the head rides the trace */
+.mth-in-ecgwin { position: absolute; overflow: hidden; }
+.mth-in-ecghead { position: absolute; width: 0; height: 0; will-change: transform; }
 .mth-in-ecgstrip { position: absolute; left: 0; top: 0; will-change: transform; }
 .mth-in-ecgsvg { position: absolute; left: 0; top: 0; overflow: visible; }
 .mth-in-ecgdot { position: absolute; border-radius: 50%; background: #fffdf3; opacity: .55; will-change: transform, opacity; box-shadow: 0 0 0 max(2px, .25vh) var(--in-accent); }
 .mth-in-ring { position: absolute; border-radius: 50%; border-style: solid; border-color: #fffdf3; box-shadow: 0 0 0 max(2px, .3vh) var(--in-accent), inset 0 0 0 max(2px, .3vh) var(--in-accent); opacity: 0; pointer-events: none; will-change: transform, opacity; }
-/* v5 (dev/intro-variants-v5.md) drop: the name on a black steel GIRDER (yellow extruded letters, lit edges), inked rocks */
+/* v5 (dev/intro-variants-v5.md) drop: the name on a black steel GIRDER (yellow extruded letters, lit edges) */
 .mth-in-ribbon.is-girder .mth-in-face { background: #23262f; border-block-color: #0b0d16; box-shadow: inset 0 max(2px, .35vh) 0 #4b5060, inset 0 calc(-1 * max(2px, .35vh)) 0 #4b5060; }
 .mth-in-ribbon.is-girder .mth-in-dup { background: #0b0d16; }
 .mth-in-ribbon.is-girder .mth-in-title { color: var(--in-sec-lit, #ffe72a); text-shadow: max(2px, .035em) max(2px, .035em) 0 var(--in-accent), max(3px, .065em) max(3px, .065em) 0 #0b0d16; }
 .mth-in-ribbon.is-girder .mth-in-kicker { border-color: #fffdf3; }
-.mth-in-rock { position: absolute; overflow: visible; will-change: transform; }
 /* v5 cut-in: the sonic boom's cone of air behind him on a boost */
 .mth-in-boom { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; opacity: 0; will-change: transform, opacity; }
 /* the intro window: the variant row's eye */
 .mth-intro-form .mth-in-vprev { flex: 0 0 auto; width: auto; padding: 0 .6em; }
-/* v6 (dev/intro-variants-v6.md) drop: the floor behind the girder (rocks that fall past it), comic dust balls thrown out where a rock lands */
+/* v6 drop: the floor layer behind the girder; comic dust balls (v8: thrown off his feet and where a word breaks out) */
 .mth-in-floor { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
-/* v7 drop: grit (pebbles ahead of the landing and trickling between the shocks) and the landing shadow */
-.mth-in-pebble { position: absolute; display: block; box-sizing: border-box; border: max(1.5px, .2vh) solid #0b0d16; will-change: transform; }
+/* v7 drop: the landing shadow; v8: the flat shock ring round his legs on every aftershock (no rocks, no grit) */
 .mth-in-landshadow { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, rgba(11,13,22,.85), rgba(11,13,22,.55) 60%, rgba(11,13,22,0)); opacity: 0; will-change: transform, opacity; }
+.mth-in-floorring { position: absolute; overflow: visible; opacity: 0; transform: scale(.25); will-change: transform, opacity; pointer-events: none; }
 .mth-in-dust { position: absolute; pointer-events: none; }
 .mth-in-dball { position: absolute; left: 50%; top: 50%; width: 28%; height: 28%; margin: -14% 0 0 -14%; border-radius: 50%; background: #fffdf3; border: max(2px, .24vh) solid #0b0d16; opacity: 0; will-change: transform, opacity; }
 .mth-in-dball:nth-child(2n) { width: 20%; height: 20%; margin: -10% 0 0 -10%; background: #e9e1cc; }

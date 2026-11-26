@@ -408,15 +408,94 @@ export function driftAt(rest, startAt, off) {
 }
 
 /* ---------------- pieces ---------------- */
-/** Paper strips with ink edges along the lines [[x0, y0], [x1, y1]]: panel edges and gutters (g = the paper's width). */
+/** Paper strips with ink edges along the lines [[x0, y0], [x1, y1]]: panel edges and gutters (g = the paper's width).
+ *  v8 (owner on v7 page: the row gutter «ugly runs out onto the right picture instead of joining it»): a line may carry a
+ *  third point, where its INK ends (a gutter that meets another one in a T: its paper runs into the other's paper, its ink
+ *  stops at the other's paper edge, so the joint is one clean T, nothing crossing). */
 export function edgeSvg(W, H, lines, g) {
   const svg = svgEl("svg", { class: "mth-in-edge", viewBox: `0 0 ${W} ${H}`, width: W, height: H });
-  for (const [w, c] of [[g + Math.max(5, g * 0.6), INK], [g, PAPER]]) {
-    for (const [a, b] of lines) svg.append(svgEl("path", { d: `M ${a[0].toFixed(1)} ${a[1].toFixed(1)} L ${b[0].toFixed(1)} ${b[1].toFixed(1)}`, fill: "none", stroke: c, "stroke-width": w, "stroke-linecap": "butt" }));
+  for (const [w, c, ink] of [[g + Math.max(5, g * 0.6), INK, true], [g, PAPER, false]]) {
+    for (const [a, b0, inkB] of lines) {
+      const b = ink && inkB ? inkB : b0;
+      svg.append(svgEl("path", { d: `M ${a[0].toFixed(1)} ${a[1].toFixed(1)} L ${b[0].toFixed(1)} ${b[1].toFixed(1)}`, fill: "none", stroke: c, "stroke-width": w, "stroke-linecap": "butt" }));
+    }
   }
   return svg;
 }
 export const edgeWidth = (W, H) => Math.max(7, Math.min(W, H) * 0.012);
+
+/* ---------------- v8: live edges ----------------
+   The owner on v7: «the edges of the backgrounds and the bars/strips. They are simply cut off, there is nothing there. So
+   when they slide in without any effect on the edge, it looks like a plain sheet of paper» and «It doesn't have to be
+   explosive. It's enough that something is happening.» A moving edge gets a SMEAR: the edge breaks into tapered teeth of
+   its own colour (inked) stretched along the motion, a few loose speed dashes off their tips; the teeth stretch while it
+   travels and pull back into the edge as it lands (a leading edge), or grow out of it as it is dragged away (a trailing
+   edge). One svg per edge (1 x 1 px box, overflow visible: its coordinates are the parent's px), one or two animations. */
+/** The teeth along the segment a -> b, stretched toward unit vector d (pure geometry: the polygons and dashes, parent px).
+ *  reach = the longest tooth; n teeth cover the whole edge (overlapping) so the cut is never seen; inset = how far each
+ *  tooth's base reaches back into the panel. */
+export function smearGeom(a, b, d, { reach, n = 7, inset = 6, seed = 1 } = {}) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ex = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+  let s = (seed * 9301 + 49297) % 233280;
+  const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const w = (len / n) * 1.3, teeth = [], dashes = [];
+  for (let i = 0; i < n; i++) {
+    const c = (i + 0.5) / n * len + (r() - 0.5) * w * 0.3, L = reach * (0.35 + 0.65 * ((i * 5 + 2) % n) / Math.max(1, n - 1)) * (0.85 + 0.3 * r());
+    const P = (u, v) => [a[0] + ex[0] * u + d[0] * v, a[1] + ex[1] * u + d[1] * v];
+    const half = w / 2, tip = half * 0.18;
+    teeth.push([P(c - half, -inset), P(c + half, -inset), P(c + half * 0.8, L * 0.55), P(c + tip, L), P(c - tip, L), P(c - half * 0.8, L * 0.55)]);
+    if (i % 2 === 0) { const g0 = L * (1.08 + 0.1 * r()), g1 = g0 + reach * (0.25 + 0.25 * r()); dashes.push([P(c + (r() - 0.5) * half, g0), P(c + (r() - 0.5) * half, g1)]); }
+  }
+  return { teeth, dashes, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], deg: (Math.atan2(d[1], d[0]) * 180) / Math.PI };
+}
+/** The smear's svg (hidden until played): fill = the panel's colour, ink outline, paper dashes (or `dash`). */
+export function smearEdge(a, b, d, { reach, n, inset, seed, fill, ink = INK, dash = PAPER, line = 4 } = {}) {
+  const geo = smearGeom(a, b, d, { reach, n, inset, seed });
+  const svg = svgEl("svg", { class: "mth-in-smear", viewBox: "0 0 1 1", width: "1", height: "1" });
+  const pts = (p) => p.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  for (const t of geo.teeth) svg.append(svgEl("polygon", { points: pts(t), fill, stroke: ink, "stroke-width": String(line), "stroke-linejoin": "round", "paint-order": "stroke" }));
+  for (const [p, q] of geo.dashes) svg.append(svgEl("line", { x1: p[0].toFixed(1), y1: p[1].toFixed(1), x2: q[0].toFixed(1), y2: q[1].toFixed(1), stroke: dash, "stroke-width": String(Math.max(2, line * 0.7)), "stroke-linecap": "round" }));
+  svg.style.transformOrigin = `${geo.mid[0].toFixed(1)}px ${geo.mid[1].toFixed(1)}px`;
+  svg.dataset.deg = geo.deg.toFixed(2);
+  return svg;
+}
+/** Play a smear over the move [t0, t1]: a leading edge ("lead") is stretched while it travels and pulls back into the
+ *  edge by t1 (a little after the move's own ease: it trails the landing); a trailing edge ("trail") grows out of it as
+ *  it is dragged away. The stretch is along the teeth only (rotate, scaleX, rotate back). */
+export function smearPlay(svg, t0, t1, offsetMs, mode = "lead", peak = null) {
+  if (!svg || !(t1 > t0)) return;
+  smearTrack(svg, [{ t0, t1, mode, peak }], t1 + 1, offsetMs);
+}
+/** The keys of one smear window (see smearPlay); `k` = the stretch transform. */
+function smearKeys(k, { t0, t1, mode = "lead", peak = null }) {
+  t0 = Math.max(1, t0);                                                          // (after the track's own first key at 0)
+  const ms = t1 - t0, pk = Number.isFinite(peak) ? Math.min(t1 - 40, Math.max(t0 + 2, peak)) : null;
+  const start = { t: t0, transform: k(0.02), opacity: 0, easing: "steps(1, end)" };
+  if (mode === "lead") return [start,
+    // (an accelerating move, `peak` = its fastest instant: the teeth grow into it, then pull back)
+    ...(pk != null ? [{ t: t0 + 1, transform: k(0.25), opacity: 1, easing: "cubic-bezier(.5,0,.9,.5)" }, { t: pk, transform: k(1), opacity: 1, easing: "cubic-bezier(.2,.8,.3,1)" }]
+      : [{ t: t0 + 1, transform: k(1), opacity: 1, easing: "linear" }, { t: t0 + ms * 0.55, transform: k(0.85), opacity: 1, easing: "cubic-bezier(.3,0,.3,1)" }]),
+    { t: t1, transform: k(0.02), opacity: 0 }];
+  if (mode === "flick") return [start,                  // dragged out of the edge and snapping back (a move away and stop)
+    { t: t0 + 1, transform: k(0.1), opacity: 1, easing: "cubic-bezier(.2,.8,.3,1)" }, { t: t0 + ms * 0.4, transform: k(1), opacity: 1, easing: "cubic-bezier(.4,0,.6,1)" },
+    { t: t1, transform: k(0.02), opacity: 0 }];
+  return [start, { t: t0 + 1, transform: k(0.05), opacity: 1, easing: "cubic-bezier(.5,0,.8,.5)" }, { t: t1, transform: k(1.1), opacity: 1 }];
+}
+/** Several smear windows on one edge as ONE track (windows in time order, not overlapping; the last one ends by endMs). */
+export function smearTrack(svg, windows, endMs, offsetMs) {
+  if (!svg) return;
+  const d = Number(svg.dataset.deg) || 0, k = (s) => `rotate(${d}deg) scaleX(${s}) rotate(${-d}deg)`;
+  const keys = [{ t: 0, transform: k(0.02), opacity: 0 }];
+  let last = -Infinity;
+  for (const w of windows) {
+    if (!(w.t1 > w.t0) || w.t0 < last + 2 || w.t1 > endMs) continue;
+    keys.push(...smearKeys(k, w)); last = w.t1;
+  }
+  if (keys.length < 2) return;
+  const tail = keys.at(-1);
+  keys.push({ t: endMs, transform: tail.transform, opacity: tail.opacity });
+  track(svg, endMs, offsetMs, keys);
+}
 
 /* ---------------- the title hit ---------------- */
 // Every variant has its own impact language (judge 2026-11-26: one shared burst package made the four feel the same from
@@ -592,7 +671,9 @@ export function layBalloon(b, W, H, head, room, side = "right", tailAt = null, s
   const body = balloonShape(style.shape ?? "round", w, h), tail = balloonTail(w, h, tx, ty, 0.6);
   const deep = style.shape === "plate" ? 2.6 : 1.4;                                  // the sign is a thick slab
   const streaks = style.streaks ? [0.25, 0.5, 0.75].map((k, i) => {
-    const y = h * k, x0 = side === "left" ? w + sw * 3 : -sw * 3, len = (0.16 + 0.07 * (i % 2)) * w * (side === "left" ? 1 : -1);
+    // v8 (judge v7 C6: the streaks ran into the head): they trail on the side AWAY from the head (the balloon is blown
+    // off him, its air streams behind it)
+    const y = h * k, x0 = side === "left" ? -sw * 3 : w + sw * 3, len = (0.16 + 0.07 * (i % 2)) * w * (side === "left" ? -1 : 1);
     return svgEl("path", { d: `M ${x0.toFixed(1)} ${y.toFixed(1)} h ${len.toFixed(1)}`, stroke: ink, "stroke-width": (sw * (1.6 - 0.3 * i)).toFixed(1), "stroke-linecap": "round", fill: "none" });
   }) : [];
   bsvg.replaceChildren(
@@ -737,7 +818,7 @@ export function menace(ctx, H, seed, ex, spots, parents, motion = null, look = n
     try {
       // the variant's own motion of its words (a function `at` on the word's own clock, with x / y = its resting spot)
       const rest = { x: sp.x + sp.w / 2, y: sp.y + sp.h / 2 };
-      const at = motion ? motion(i, rest, startPage + t) ?? rest : rest;
+      const at = motion ? motion(i, rest, startPage + t, sp) ?? rest : rest;                // v8: + the spot (its box: room to the edges)
       const h = L.play(v.w.text, { ...v.w.play, ...o, at, parent, startAt: startPage + t });
       if (h) handles.push(h);
     } catch (e) { console.warn(`${MODULE_ID} | intro menace`, e); }

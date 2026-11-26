@@ -20,7 +20,7 @@
 // figure = a slow drift.
 import { lengthShare } from "./vs-layout.mjs";
 import { MODULE_ID } from "../constants.mjs";
-import { el, svgEl, px, anim, track, once, EASE_OUT, EASE_IN, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
+import { el, svgEl, px, anim, track, once, EASE_OUT, EASE_IN, edgeWidth, smearEdge, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
   balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl, INK, PAPER, waapi } from "./intro-kit.mjs";
 
 const SMASH = "cubic-bezier(.08,.82,.17,1)";   // the zoom out: almost all of it in the first frames
@@ -65,6 +65,10 @@ function speedLines(W, H, cx, cy, r0, seed, sets = 3, n = 34) {
 const BEAT = [[-60, 0], [-24, -0.12], [0, 1], [28, -0.45], [60, 0], [220, 0], [300, 0.2], [400, 0]];
 /** The trace's path over the whole show: x = lead + t x v (px per ms), y = base - height x amp; beats = [[t, amp share]]. */
 export function tracePath(beats, endMs, v, lead, base, amp) {
+  return tracePoints(beats, endMs).map(([t, y], i) => `${i ? "L" : "M"} ${(lead + t * v).toFixed(1)} ${(base - y * amp).toFixed(1)}`).join(" ");
+}
+/** The trace's points [[ms, height share]] over the whole show (the path above and the write head's ride follow them). */
+export function tracePoints(beats, endMs) {
   const pts = [[0, 0]];
   for (const [t, a] of [...beats].sort((p, q) => p[0] - q[0])) {
     for (const [dt, y] of BEAT) {
@@ -74,10 +78,16 @@ export function tracePath(beats, endMs, v, lead, base, amp) {
     }
   }
   pts.push([Math.max(endMs, pts.at(-1)[0] + 1), 0]);
-  return pts.map(([t, y], i) => `${i ? "L" : "M"} ${(lead + t * v).toFixed(1)} ${(base - y * amp).toFixed(1)}`).join(" ");
+  return pts;
 }
+/** v8 (owner on v7: «The pulse marker (ECG line) somehow breaks off oddly on both sides»): the trace window's mask, box px:
+ *  the old end of the trace fades out over `fade` px (phosphor dying away, not a cut), the new end stops exactly at the
+ *  write head (x = w0) where the head rides it. */
+export const traceMask = (w0, fade) => `linear-gradient(to right, transparent 0px, #000 ${Math.round(fade)}px, #000 ${Math.round(w0)}px, transparent ${Math.round(w0) + 1}px)`;
 
-export const closeZoom = (g, H) => Math.min(2.8, Math.max(1.8, (0.5 * H) / Math.max(1, g.h * (g.kind === "frame" ? 0.3 : 0.15))));
+export const closeZoom = (g, H) => Math.min(2.8, Math.max(1.8, (0.5 * H) / Math.max(1, g.h * (g.kind === "frame" ? 0.3 : 0.15))),
+  // v8 (judge v7 S5: the no-pose slit was a soft crop): never blown up past ~1.6 screen px per picture px
+  g.sh > 0 && g.h > 0 ? Math.max(1.25, (1.6 * g.sh) / g.h) : Infinity);
 
 export const smash = {
   id: "smash",
@@ -86,7 +96,10 @@ export const smash = {
   // the release: a black-and-white panel round the face, then two shock rings (v5, judge v4 shared item 2: the lines and
   // the colour split were cut-in's; a heart's hit is a beat going out; a big subject box keeps the face itself clear: D7)
   impact: Object.freeze({ kind: "shock", tone: "volt", magnitude: 1.05,
-    frames: [{ type: "ink", ticks: 1 }, { type: "ring", ticks: 3 }, { type: "ring", ticks: 3 }] }),
+    // v8 (judge v7: the 1-frame white star of the ink frame; S2: the ring held 7 frames, then cut out in one): the
+    // heart's shock is a chromatic split (the volt through the picture), and its PULSE RING is smash's own DOM ring,
+    // eased out from the eyes over the beat (it never cuts out)
+    frames: [{ type: "chroma", ticks: 2 }, { type: "chroma", ticks: 2 }] }),
   // v5 (judge v4 shared item 4): the heart's words throb in hot yellow-orange, popping out on the beat, square to the frame
   wordLook: Object.freeze({ id: "smash", colors: ["#fff27a", "#ffc23a", "#ff8a1e"], in: "pop", holdKind: "throb", out: "dissolve", rotation: () => 0, size: 1.1 }),
   hitBox: { side: 0.3, mx: 0.2, my: 0.2 },
@@ -120,12 +133,15 @@ export const smash = {
       return n;
     });
     stage.append(...rings);
+    const hitRing = reduced ? null : el("div", "mth-in-ring");
+    if (hitRing) Object.assign(hitRing.style, { left: px(face.x - 0.25 * H), top: px(face.y - 0.25 * H), width: px(0.5 * H), height: px(0.5 * H), borderWidth: px(Math.max(6, 0.016 * H)) });
     const fig = figureCanvas(pic, g, pal.accent, dpr, new Set(), this.dupDir);
     const drift = el("div", "mth-in-drift"), figEl = el("div", `mth-in-fig is-${g.kind}`);
     Object.assign(figEl.style, { left: px(fig.x), top: px(fig.y), width: px(fig.w), height: px(fig.h) });
     fig.canvas.className = "mth-in-pic";
     const beat = el("div", "mth-in-drift");                                     // v6: the lurch on every lub (its own layer)
     figEl.append(fig.canvas); beat.append(figEl); drift.append(beat); stage.append(drift);
+    if (hitRing) stage.append(hitRing);                                         // over him: the shock comes off his eyes
     beat.style.transformOrigin = `${px(g.head.x)} ${px(H)}`;
     drift.style.transformOrigin = `${px(g.head.x)} ${px(H)}`;
     const words = layerEl();                                                    // the sound words: inside the composition
@@ -138,6 +154,13 @@ export const smash = {
     Object.assign(top.style, { left: "0px", top: "0px", width: px(W), height: px(half) });
     Object.assign(bot.style, { left: "0px", top: px(H - half), width: px(W), height: px(half) });
     for (const bar of [top, bot]) { const line = el("div", "mth-in-barline"); line.style.height = px(gEdge); bar.append(line); }
+    // v8 (owner: the bars' edges were bare cuts moving): the shutter's inner edges smear on every big move: the paper keyline
+    // itself stretches into teeth (inked, accent dashes) reaching into the slit: dragged out as the bars burst open, stretched
+    // ahead as they snap shut
+    const sm = reduced ? null : [
+      smearEdge([-20, half], [W + 20, half], [0, 1], { reach: 0.09 * H, n: 36, inset: gEdge, seed: 41, fill: "#fffdf3", dash: pal.accent, line: Math.max(2, gEdge * 0.3) }),
+      smearEdge([-20, 0], [W + 20, 0], [0, -1], { reach: 0.09 * H, n: 36, inset: gEdge, seed: 43, fill: "#fffdf3", dash: pal.accent, line: Math.max(2, gEdge * 0.3) })];
+    if (sm) { top.append(sm[0]); bot.append(sm[1]); }
     bars.append(top, bot);
     const barLayer = layerEl();                                                 // the growl rides the lower bar (window px inside it, bar closed)
     Object.assign(barLayer.style, { inset: "auto", left: "0px", top: px(-(H - half)), width: px(W), height: px(H) });
@@ -153,7 +176,8 @@ export const smash = {
     // the heart's trace in the upper bar, near its inner edge: a strip scrolling left under a fixed write head
     // v5 (judge v4: the trace was too subtle at table distance): the trace fills its bar (a higher swing, a thicker line)
     const amp = 0.058 * H, v = (0.3 * W) / 1000, traceY = half - 0.075 * H;     // bar px (the bar's own top is 0)
-    const ecg = el("div", "mth-in-ecg"), strip = el("div", "mth-in-ecgstrip"), headDot = el("div", "mth-in-ecgdot");
+    const ecg = el("div", "mth-in-ecg"), win = el("div", "mth-in-ecgwin"), strip = el("div", "mth-in-ecgstrip"), headDot = el("div", "mth-in-ecgdot");
+    const head = el("div", "mth-in-ecghead");                                     // v8: the write head rides the trace (its y), the dot flashes in it
     const gleam = el("div", "mth-in-gleam");
     Object.assign(gleam.style, { width: px(0.1 * W), height: px(H), transform: `translateX(${px(-0.4 * W)}) skewX(-20deg)` });
     if (!reduced) over.append(gleam);
@@ -187,6 +211,11 @@ export const smash = {
     {
       const w0 = ecgBox.x1 - ecgBox.x0, h0 = Math.min(amp * 2.5, LB - 0.004 * H);
       Object.assign(ecg.style, { left: px(ecgBox.x0), top: px(traceY - h0 / 2), width: px(w0), height: px(h0) });
+      // v8: the window (masked: the old end fades, the new end stops at the head) inside an unclipped box; the head (a whole
+      // dot, never cut) sits ON the trace's new end and rides it up and down with every beat
+      const fade = Math.min(0.4 * w0, 0.09 * W);
+      Object.assign(win.style, { left: "0px", top: "0px", width: px(w0 + 4), height: px(h0) });
+      win.style.maskImage = win.style.webkitMaskImage = traceMask(w0, fade);
       const beats = reduced ? [] : [...ex.heart.map((t, i) => [t, 0.55 + 0.35 * (i + 1) / Math.max(1, ex.heart.length)]), [C - 70, 1.25],
         ...ex.pulses.flatMap((t, i) => [[t, 1], [t + ex.dubs[i], 0.5]]), ...ex.inserts.map((s) => [s.t, 1]), [X + (E - X) * 0.42, 0.7]];
       const sw = Math.max(4, 0.0085 * H), len = w0 + E * v + 10;
@@ -196,9 +225,11 @@ export const smash = {
         svgEl("path", { d, fill: "none", stroke: "#fffdf3", "stroke-width": sw.toFixed(1), "stroke-linejoin": "round" }));
       strip.append(svg);
       const ds = Math.max(10, 0.022 * H);
-      Object.assign(headDot.style, { left: px(w0 - ds / 2), top: px(h0 / 2 + amp * 0.2 - ds / 2), width: px(ds), height: px(ds) });
-      ecg.append(strip, headDot);
+      Object.assign(head.style, { left: px(w0), top: px(h0 / 2 + amp * 0.2) });
+      Object.assign(headDot.style, { left: px(-ds / 2), top: px(-ds / 2), width: px(ds), height: px(ds) });
+      head.append(headDot); win.append(strip); ecg.append(win, head);
       top.append(ecg);
+      if (!reduced) track(head, E, offsetMs, tracePoints(beats, E).filter(([t]) => t <= E).map(([t, y]) => ({ t, transform: `translateY(${px(-y * amp)})`, easing: "linear" })));
     }
 
     if (!reduced) {
@@ -244,6 +275,10 @@ export const smash = {
           { t: gone, transform: y(0), opacity: 0, easing: "linear" },
           { t: E, transform: y(0), opacity: 0 });
         track(bar, E, offsetMs, keys.sort((p, q) => p.t - q.t));
+        if (sm) smearTrack(sm[bar === top ? 0 : 1], [
+          { t0: fly, t1: fly + 300, mode: "flick" },
+          ...ex.inserts.flatMap((s) => [{ t0: s.t - 90, t1: s.t + 40, mode: "lead" }, { t0: s.t + s.ms - 40, t1: s.t + s.ms + 200, mode: "flick" }]),
+          { t0: X, t1: Math.min(E - 1, shutAt + 40), mode: "lead" }].sort((p, q) => p.t0 - q.t0), E, offsetMs);
       }
       // the trace scrolls under its write head the whole show; the head flashes on every beat
       anim(strip, [{ transform: "translateX(0px)" }, { transform: `translateX(${px(-E * v)})` }], 0, E, offsetMs, "linear");
@@ -300,8 +335,10 @@ export const smash = {
       for (const s of ex.inserts) ck.push(
         { t: s.t - 90, transform: ct(wide(s.t - 90)), opacity: 1, easing: "steps(1, end)" },
         // v7 (judge v6: the insert read as a held crop): the camera SWEEPS across the eyes (wider pan, a steady push)
-        { t: s.t, transform: close(Z * 1.06, pan * 1.4), opacity: 1, easing: "linear" },
-        { t: s.t + s.ms - 40, transform: close(Z * 1.24, -pan * 1.4), opacity: 1, easing: SMASH },
+        // v8 (judge v7 S1: still read as a held crop): a sweep twice as wide and a deeper push, eased so it is moving the
+        // whole time (it never settles before the smash out)
+        { t: s.t, transform: close(Z * 1.02, pan * 2.6), opacity: 1, easing: "cubic-bezier(.35,.1,.65,.9)" },
+        { t: s.t + s.ms - 40, transform: close(Z * 1.32, -pan * 2.6), opacity: 1, easing: SMASH },
         { t: s.t + s.ms + 160, transform: ct(wide(s.t + s.ms + 160)), opacity: 1, easing: "linear" });
       ck.push({ t: X, transform: ct(wide(X)), opacity: 1, easing: "cubic-bezier(.3,0,.4,1)" },
         { t: shutAt, transform: ct(wide(X) * 0.93), opacity: 1, easing: "steps(1, end)" },
@@ -309,6 +346,9 @@ export const smash = {
         { t: E, transform: ct(wide(X) * 0.93), opacity: 0 });
       track(cam, E, offsetMs, ck.sort((p, q) => p.t - q.t));
       anim(push, [{ transform: "scale(1)" }, { transform: "scale(1.1)" }], 0, E, offsetMs, "linear");
+      // v8 (judge v7 S2: the LETR ring held 7 frames, then cut out in one): the hit's pulse ring is our own: it goes out
+      // from the eyes, thinning and fading as it grows (eased, never cut)
+      if (hitRing) once(hitRing, [{ transform: "scale(0.15)", opacity: 1 }, { transform: "scale(1)", opacity: 0.9, offset: 0.35 }, { transform: "scale(2.1)", opacity: 0 }], C - 20, 560, offsetMs, "cubic-bezier(.12,.7,.3,1)");
       // the rings: one per lub from the chest, taking turns
       ex.pulses.forEach((p, i) => {
         if (p < C + 290) return;
@@ -348,6 +388,8 @@ export const smash = {
       // v5 (judge v4 D9: buried under the hit's lines): the name crashes in once the impact has gone
       const crash = C + 290;                                                       // v6: after the impact's rings (judge v5: a frame over the name)
       anim(titleEl, [{ transform: "scale(3.2)", opacity: 0 }, { transform: "scale(0.93)", opacity: 1, offset: 0.55 }, { transform: "scale(1)", opacity: 1 }], crash, 300, offsetMs, "cubic-bezier(.2,.9,.25,1)");
+      // v8 (judge v7 S3: the end card was held still for 0.25 s): on the black the name keeps coming at you, a slow push
+      once(titleEl, [{ transform: "scale(1)" }, { transform: "scale(1.07)" }], X + 20, Math.max(1, E - X - 21), offsetMs, "cubic-bezier(.3,0,.7,1)");
       if (kick) anim(kick, [{ transform: "translateY(60%) scale(1.5)", opacity: 0 }, { transform: "translateY(-6%) scale(0.95)", opacity: 1, offset: 0.55 }, { transform: "translateY(0%) scale(1)", opacity: 1 }], crash + 200, 240, offsetMs);
       for (const p of ex.pulses) {
         const room = roomAfter(p);

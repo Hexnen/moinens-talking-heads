@@ -237,7 +237,7 @@ await test("scores: every variant has its own events through the hold, more of t
       for (const t of events(v, s)) assert.ok(t >= 0 && t <= tl.exitMs, `${v} ${ms}: an event inside the show (${t})`);
       // the pose's words: each starts after the hit and leaves by the exit; never more than three
       // v6: drop up to five words, smash up to four
-      assert.ok(s.menace.length <= (v === "drop" ? 5 : v === "smash" ? 4 : 3));
+      assert.ok(s.menace.length <= (v === "drop" || v === "page" ? (v === "drop" ? 5 : 3) : 4));                    // v8: cut-in a rumble before three booms
       // v6: drop's last word stands into the exit and falls with its field (it never fades in place: judge v5 D10)
       s.menace.forEach((t, i) => { const last = v === "drop" && i === s.menace.length - 1; assert.ok(t > tl.clashMs && s.menaceEnd[i] > t && s.menaceEnd[i] <= (last ? tl.endMs + 400 : tl.exitMs), `${v} ${ms} word ${i}`); });
       // v5: without the pose only the variant's own event words (a boost's boom, a big rock's debris, a late heartbeat)
@@ -262,11 +262,14 @@ await test("scores: the flight's passes never on a clock; the drop's aftershocks
   // small jolts shrink to ampMin, every third one is big
   const d = SC.dropScore(tlOf("drop", 8000), { letters: 7 });
   const dg = d.shocks.slice(1).map((t, i) => t - d.shocks[i]);
-  assert.ok(dg.every((g, i) => (i === 0 || g >= dg[i - 1]) && g <= SC.GRAVITY.shockMax), `gaps grow to a cap ${dg}`);
+  // v8: the floor-giving-way shock right before the exit may come sooner than the cap (judge v7 D1: no idle before the exit)
+  const dgr = d.shocks.at(-1) === tlOf("drop", 8000).exitMs - SC.GRAVITY.lastShock ? dg.slice(0, -1) : dg;
+  assert.ok(dgr.every((g, i) => (i === 0 || g >= dgr[i - 1]) && g <= SC.GRAVITY.shockMax), `gaps grow to a cap ${dg}`);
+  assert.ok(dg.at(-1) >= 0.55 * SC.GRAVITY.shockGap, `the last shock is not on the one before it ${dg}`);
   assert.ok(d.shocks.at(-1) >= tlOf("drop", 8000).exitMs - SC.GRAVITY.shockMax - SC.GRAVITY.shockEnd, `shocks to the end ${d.shocks}`);
   const small = d.amps.filter((a, i) => !d.big[i]);
   assert.ok(small.every((a, i) => (i === 0 || a <= small[i - 1]) && a >= SC.GRAVITY.ampMin), `jolts shrink to a floor ${d.amps}`);
-  assert.ok(d.big.some(Boolean) && d.big.every((b, i) => b === (i % 3 === 2)), `every third shock big ${d.big}`);
+  assert.ok(d.big.some(Boolean) && d.big.every((b, i) => b === (i % 3 === 2) || (i === dg.length && dgr.length < dg.length && b)), `every third shock big (v8: and the floor giving way) ${d.big}`);
   assert.ok(d.letterAt.every((t, i) => i === 0 || t > d.letterAt[i - 1]) && d.letterAt.at(-1) - d.letterAt[0] <= SC.GRAVITY.cascade, "the letters rain left to right within the cascade");
   for (const ms of [2500, 4500, 8000]) {
     const tl = tlOf("smash", ms), h = SC.smashScore(tl, {}).heart;
@@ -509,7 +512,9 @@ await test("v5 scores: a sound word at 3 s with the pose in every variant; the b
   }
   const kinds = (v, ms) => SC.scoreOf(v, tlOf(v, ms), { words: 6, pose: false, quote: true, letters: 8 }).menaceKinds;
   assert.ok(kinds("cut-in", 8000).length === 3 && kinds("cut-in", 8000).every((k) => k === "sonicboom"), "three boosts, three booms");
-  assert.ok(kinds("drop", 8000).length >= 1 && kinds("drop", 8000).every((k) => k === "debris"), "debris words on the big rocks");
+  // v8 (owner on v7: no rocks): drop's words are his landing going on, thud / stomp without the pose (rumble with it)
+  assert.ok(kinds("drop", 8000).length >= 2 && kinds("drop", 8000).every((k) => SC.DROP_KINDS.plain.includes(k)), `his own landing words ${kinds("drop", 8000)}`);
+  assert.ok(new Set(kinds("drop", 8000)).size === 2, "the two kinds take turns");
   assert.deepEqual(kinds("smash", 4500), ["heartbeat"], "a heartbeat word on a late lub");
   assert.deepEqual(kinds("page", 8000), ["whump"], "v6: without the pose the page's hit word");
   // drop: the girder lands with him, the first letter right after; the balloon drops right after the hit
@@ -568,6 +573,8 @@ await test("v5 impacts and looks: no impact frame type, panel style or word look
     // v7 (judge v6 shared 2: three of four hits were star bursts): no frame whose whole point is a burst star (smash's ink
     // insert panel and drop's hollow afterimage keep theirs; page's two stars are gone)
     for (const t of types) assert.ok(!["pop", "splat", "dots", "shatter"].includes(t), `${v}: no star-burst frame (${t})`);
+    // v8 (judge v7 shared: star bursts in two of the four hits: smash's ink frame, drop's cracks + fade): no star at all
+    for (const t of types) assert.ok(!["ink", "cracks", "fade", "slam"].includes(t), `${v}: v8 no star (${t})`);
   }
   const panels = V.INTRO_VARIANTS.map((v) => IL.introComposition(v, 1600, 900).panel);
   assert.equal(new Set(panels).size, 4, `four backdrops ${panels}`);
@@ -617,7 +624,18 @@ await test("v5 compositions: drop is mirrored (figure left, field and girder rig
   assert.ok(end <= g.x - 0.02 * 1600, `the long name ends before him (${Math.round(end)} vs ${Math.round(g.x)})`);
   const dr = mount(pay("drop"), 8000);
   assert.equal(dr.root.querySelectorAll(".mth-in-chunk").length, 0, "no square chunks");
-  assert.ok(dr.root.all().filter((e) => e.attrs?.class === "mth-in-rock").length >= 4, "rocks on the girder");
+  // v8 (owner on v7: «Remove the falling pebbles completely»): no rock, no pebble; every aftershock is his: the floor rings
+  // round his legs and the dust off his feet, all of it near him (the ring centred on his feet, the dust on his half)
+  const all = dr.root.all(), cls = (c) => all.filter((e) => String(e.attrs?.class ?? e.className ?? "").split(/\s+/).includes(c));
+  assert.equal(cls("mth-in-rock").length + cls("mth-in-pebble").length, 0, "no rocks, no pebbles");
+  assert.equal(cls("mth-in-floorring").length, 2, "two floor rings taking turns");
+  const dsc = SC.dropScore(dr.tl, { letters: 8 }), gd = K.figureGeom(PICS.cut(), 1600, 900, IL.introComposition("drop", 1600, 900));
+  const feet = cls("mth-in-dust").map((d) => parseFloat(d.style.left) + parseFloat(d.style.width) / 2);
+  assert.ok(feet.length >= dsc.shocks.length, `dust on every shock ${feet.length}`);
+  const pill = IL.introComposition("drop", 1600, 900).pillar;
+  for (const x of feet) assert.ok(x <= pill.right(0.6 * 900) + 2, `every dust puff at his feet or his panel's edge (${Math.round(x)} vs ${Math.round(pill.right(0.6 * 900))})`);
+  const fallAt = dr.anims.filter((a) => String(a.node.attrs?.class ?? a.node.className ?? "").includes("mth-in-floorring")).map((a) => Math.round(a.delay));
+  assert.ok(fallAt.length >= Math.min(3, dsc.shocks.length), `a ring on the shocks ${fallAt}`);
   assert.ok(dr.root.querySelector(".mth-in-ribbon").className.includes("is-girder"), "the girder");
 });
 
@@ -684,6 +702,24 @@ await test("v7 perf: the pinned show clock (startTime = the show's 0, delay = th
     assert.equal(anims.length, 0, "the show was gone: nothing made");
     assert.notEqual(K.anim(n, [{}, {}], 100, 100, 0), null, "the queue is closed after a drain");
   } finally { delete globalThis.document.timeline; K.showClock(null); }
+});
+
+await test("v8 page: a left-held page view never pushes a long name off the right edge", () => {
+  const W = 1600;
+  for (const ms of [4500, 8000]) for (const pic of ["frame", "cut"]) {
+    const r = mount(pay("page", { name: "THADDEUS GRAYSON-MORTIMER NIEZŁOMNY", title: "Strażnik Globu, Dowódca Zmiany Nocnej" }), ms, { pic, W });
+    const tb = r.tbox, right = parseFloat(tb.style.left) + parseFloat(tb.style.width);
+    assert.ok(right > 0.5 * W, `page ${ms} ${pic}: the name box is measured (${right})`);
+    const cam = r.anims.find((a) => a.node.className === "mth-in-cam");
+    let held = 0;
+    for (const k of cam.keyframes) {
+      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(k.transform ?? "");
+      if (!m || Math.abs(parseFloat(m[1])) > 0.5 || parseFloat(m[3]) <= 1.0001 || parseFloat(m[3]) >= 1.2) continue;   // the left-held pulled-back pushes (not the close-ups)
+      held++;
+      assert.ok(W / parseFloat(m[3]) >= right - 0.5, `page ${ms} ${pic}: name right ${right.toFixed(0)} in a view ${(W / parseFloat(m[3])).toFixed(0)} wide`);
+    }
+    assert.ok(held > 0, `page ${ms} ${pic}: has left-held views`);
+  }
 });
 
 console.log(process.exitCode ? "FAILED" : `OK ${passed} tests`);

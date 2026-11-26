@@ -13,8 +13,18 @@
 // (counter-moving); name = a pop; plate = a stamp; caption card = a stamp, its words = a fade each; inset = a stamp;
 // stage = the clash shake and the page turn; shade = the turn's darkening.
 import { pageViews, viewTransform, PUSH_MAX } from "./intro-layout.mjs";
-import { el, px, poly, anim, track, once, EASE_OUT, EASE_IN, edgeSvg, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  figureCanvas, surfaceCanvas, panelSpec, halftone, dotPitch, silhouette, drop, onFonts, layerEl, captionEls, layCaption } from "./intro-kit.mjs";
+import { el, px, poly, anim, track, once, EASE_OUT, EASE_IN, edgeSvg, edgeWidth, smearEdge, smearPlay, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
+  figureCanvas, surfaceCanvas, mouthOf, ghostCanvases, INK, panelSpec, halftone, dotPitch, silhouette, drop, onFonts, layerEl, captionEls, layCaption } from "./intro-kit.mjs";
+
+/** v8: the push k on a LEFT-held view of scale s that keeps x = nameR (the name's right end, plus a margin) on a W-wide
+ *  screen: k as asked, or less (never under a 1:1 view); no name (nameR <= 0) leaves k alone. */
+export function leftHeldPush(k, s, W, nameR) {
+  return nameR > 0 ? Math.min(k, Math.max(1, W / nameR) / s) : k;
+}
+/** v8: the close-ups' sharpness cap (screen px per picture px). */
+export const CLOSE_MAX = 1.7;
+/** v8: where P3's face sits down its panel (a share of the panel's height). */
+export const P3_AY = 0.64;
 
 /** The close-up panel (P1): its box on screen, where the eyes go in it and how big (the head's width fills most of the
  *  panel: the eyes, not the whole face; not blown up past ~3x the figure's own scale). */
@@ -23,7 +33,8 @@ export function closeUpGeom(W, H, comp, g) {
   const w = P.gx(0) + 2, h = P.gy ? Math.max(P.gy(0), P.meet.y) + 2 : H;
   const f = g.face ?? g.head, headSrc = { x: g.sx + ((f.x - g.x) / Math.max(1, g.w)) * g.sw, y: g.sy + ((f.y - g.y) / Math.max(1, g.h)) * g.sh };
   const headH = g.sh * (g.kind === "frame" ? 0.32 : 0.14);
-  const scale = Math.min((g.h / Math.max(1, g.sh)) * 3, (0.95 * w) / Math.max(1, headH * 0.85));
+  // v8 (judge v7 P7: the no-pose close-up was soft): never more than CLOSE_MAX screen px per picture px
+  const scale = Math.min((g.h / Math.max(1, g.sh)) * 3, (0.95 * w) / Math.max(1, headH * 0.85), CLOSE_MAX);
   return { x: 0, y: 0, w, h, scale, headSrc, at: { x: w * 0.5, y: h * (P.gy ? 0.5 : 0.36) } };
 }
 
@@ -65,11 +76,12 @@ function pageSurfaces(W, H, pal, comp, g, pic) {
     const top = Math.min(comp.page.meet.y, comp.page.gy(0)) - 2, w3 = comp.page.gx(top) + 2, h3 = H - top;
     // v5 (judge v4 D11: the quote was read with the speaker off frame, a chest crop): HIS FACE, the mouth that speaks the
     // caption, at two thirds of the close-up's scale, toward the panel's right (the caption takes its top left)
+    // v8 (judge v7 P3: the caption covered his head in the pulled-back view): the face sits lower in the panel (P3_AY)
     const s3 = cu.scale * 0.62;
     let body = null;
-    out.push({ key: `page3|${W}x${H}|${pal.dark}${pal.accent}${pal.base}|${srcKey}`, w: w3, h: h3, top, stripes: 3,
+    out.push({ key: `page3v8|${W}x${H}|${pal.dark}${pal.accent}${pal.base}|${srcKey}`, w: w3, h: h3, top, stripes: 3,
       painters: [
-        (x, w, h) => { x.fillStyle = pal.dark; x.fillRect(0, 0, w, h); body ??= crop(w, h, s3, cu.headSrc.x, cu.headSrc.y + g.sh * 0.03, w * 0.68, h * 0.5); x.drawImage(body, 0, 0); },
+        (x, w, h) => { x.fillStyle = pal.dark; x.fillRect(0, 0, w, h); body ??= crop(w, h, s3, cu.headSrc.x, cu.headSrc.y + g.sh * 0.03, w * 0.68, h * P3_AY); x.drawImage(body, 0, 0); },
         (x, w, h) => duotone(x, w, h, pal.accent, pal.dark),
         (x, w, h) => { x.globalAlpha = 0.5; halftone(x, w, h, pal.dark, pitch); x.globalAlpha = 1; drop(body); body = null; }
       ] });
@@ -84,9 +96,11 @@ function insetCanvas(fig, g, w, h, accent, dark, dpr) {
   const x = c.getContext("2d"), f = g.face ?? g.head;
   x.fillStyle = accent; x.fillRect(0, 0, c.width, c.height);
   const src = fig.canvas, sk = src.width / Math.max(1, fig.w);
-  const cs = g.h * 0.3;                                                   // the crop: about the head
-  const sx = (f.x - fig.x - cs * (w / h) / 2) * sk, sy = (f.y - fig.y - cs * 0.45) * sk;
-  try { x.filter = "grayscale(1) contrast(1.35)"; } catch { /* no canvas filters */ }
+  // v8 (judge v7 P5: the inset was a darker copy of the figure pasted on the figure): a DIFFERENT SHOT, the extreme
+  // close-up of his mouth and jaw (the one who speaks the caption; P1 has the eyes, P3 the face), wide like a film strip
+  const m = mouthOf(g), cs = g.h * (g.kind === "frame" ? 0.13 : 0.065);
+  const sx = (m.x - fig.x - cs * (w / h) / 2) * sk, sy = (m.y - fig.y - cs * 0.5) * sk;
+  try { x.filter = "grayscale(1) contrast(1.6) brightness(1.15)"; } catch { /* no canvas filters */ }
   x.globalCompositeOperation = "multiply";
   x.drawImage(src, sx, sy, cs * (w / h) * sk, cs * sk, 0, 0, c.width, c.height);
   x.filter = "none"; x.globalCompositeOperation = "source-over";
@@ -105,7 +119,10 @@ export const page = {
     // v7 (judge v6 shared 2 / 5: two star bursts in a row, yellow in every palette): no star at all: the page TURNS: one ink
     // swipe across the panel with speed strokes behind it (LETR `smear` without a picture: a tapered streak, no burst, not a
     // full-screen flash), from the left like a hand turning the page, coloured by impactColors (secondary + accent)
-    dir: 0, frames: [{ type: "smear", ticks: 4 }] }),
+    // v8 (judge v7 P2: "a small yellow-cyan chevron at his cape"; that chevron WAS this smear: LETR draws a tapered streak
+    // when the subject has no picture): the hit is the page's own impact panel (hitDraw: two ghost drawings of him in P2);
+    // LETR keeps only the beat (a `rest`: no drawing, no star, no flash), so the hit-stop timing stays one call
+    dir: 0, frames: [{ type: "rest", ticks: 4 }] }),
   // v5 (judge v4 shared item 4): the page's sound words are printed in its caption yellow, slammed onto the panel, boiling
   wordLook: Object.freeze({ id: "page", colors: ["#fff3b0", "#ffe072", "#f2c94c"], in: "slam", holdKind: "boil", out: "shrink", rotation: (i) => (i % 2 ? 4 : -4), size: 1.08 }),
   surfaces: pageSurfaces,
@@ -138,6 +155,22 @@ export const page = {
     figEl.append(fig.canvas); drift.append(figEl);
     drift.style.transformOrigin = `${px(g.x + g.w / 2)} ${px(H)}`;
     if (g.kind === "frame") clip2.append(drift); else j2.append(drift);       // a cut-out breaks out over the gutter
+    // v8 (judge v7 P2: the hit was a black bar over the eyes and a small chevron): the page's own IMPACT PANEL, two
+    // drawings in P2 at the hit: an ink panel with his silhouette in paper, then the accent panel with his silhouette in
+    // ink (flat copies of his baked figure), then the colour panel is back (the LETR smear streaks over it)
+    const hitDraw = (() => {
+      if (reduced) return null;
+      const sil = ghostCanvases(fig.canvas, INK, 2);
+      if (sil.length < 2) return null;
+      return [["#0b0d16", "invert(1)"], [pal.accent, ""]].map(([bgc, filter], i) => {
+        const d = el("div", "mth-in-hitpanel"), f = el("div", `mth-in-fig is-${g.kind}`), c = sil[i];
+        d.style.clipPath = poly(padded(P.p2)); d.style.background = bgc;
+        Object.assign(f.style, { left: px(fig.x), top: px(fig.y), width: px(fig.w), height: px(fig.h) });
+        c.className = "mth-in-pic"; c.style.filter = filter; f.append(c); d.append(f);
+        return d;
+      });
+    })();
+    if (hitDraw) j2.append(...hitDraw);
     const w2 = layerEl();
     j2.append(w2);
     p2.append(j2);
@@ -152,7 +185,11 @@ export const page = {
     pan.style.transformOrigin = `${px(cu.at.x)} ${px(cu.at.y)}`;
     pan.append(c1); clip1.append(pan); j1.append(clip1);
     const e1 = [[[P.gx(-pad), -pad], [P.gx(H + pad), H + pad]]];
-    if (P.gy) e1.push([[-pad, P.gy(-pad)], [P.meet.x + gEdge, P.gy(P.meet.x + gEdge)]]);
+    // v8 (owner on v7: «the dividing line between the top-left and bottom-left picture ugly runs out onto the right picture
+    // instead of joining it»): the row gutter ENDS in the column gutter (a T): its paper reaches the column's middle, its ink
+    // stops at the column's paper edge (P1's own paper pass covers its ink there); nothing of it crosses into P2
+    const tee = P.gy ? { x: P.meet.x, y: P.meet.y, inkX: P.meet.x - 0.55 * gEdge } : null;
+    if (tee) e1.push([[-pad, P.gy(-pad)], [tee.x, P.gy(tee.x)]]);
     j1.append(edgeSvg(W, H, e1, gEdge));
     p1.append(j1);
 
@@ -166,9 +203,12 @@ export const page = {
       Object.assign(c3.style, { left: "0px", top: px(s3.top), width: px(s3.w), height: px(s3.h) });
       c3.className = "mth-in-closeup";
       pan3 = el("div", "mth-in-pan");
-      pan3.style.transformOrigin = `${px(s3.w * 0.68)} ${px(s3.top + s3.h * 0.5)}`;
+      pan3.style.transformOrigin = `${px(s3.w * 0.68)} ${px(s3.top + s3.h * P3_AY)}`;
       pan3.append(c3); clip3.append(pan3); j3.append(clip3);
-      j3.append(edgeSvg(W, H, [[[-pad, P.gy(-pad)], [P.meet.x + gEdge, P.gy(P.meet.x + gEdge)]], [[P.gx(P.meet.y - gEdge), P.meet.y - gEdge], [P.gx(H + pad), H + pad]]], gEdge));
+      // v8: P3 lies over P1 and P2: its row's ink stops at the column's paper edge (else it would paint over the column's
+      // paper), its column piece starts below the row's paper (P1 draws the column through the joint)
+      const y3 = P.meet.y + 0.3 * gEdge;                                         // inside the row paper (its own paper pass covers the butt)
+      j3.append(edgeSvg(W, H, [[[-pad, P.gy(-pad)], [tee.x, P.gy(tee.x)], [tee.inkX, P.gy(tee.inkX)]], [[P.gx(y3), y3], [P.gx(H + pad), H + pad]]], gEdge));
       j3.append(c.caption);
       w3 = layerEl();
       j3.append(w3);
@@ -176,6 +216,17 @@ export const page = {
     }
     stage.append(p1, p2);
     if (p3) stage.append(p3);
+    // v8 (owner: the panels slid in as bare cut sheets): each panel's leading gutter is smeared in the slam (paper teeth,
+    // inked, ink speed dashes: the page's own pen), pulling back into the gutter as it lands; at the exit the page's free
+    // edge is dragged out as it turns away (v8 live: the reach is small: the camera is 1.3-2.3x close on the page)
+    const lw = Math.max(3, gEdge * 0.45), pen = { fill: "#fffdf3", dash: "#0b0d16", line: lw, inset: 0.5 * gEdge };
+    const sm = reduced ? null : {
+      p1: smearEdge([P.gx(-pad), -pad], tee ? [P.gx(tee.y), tee.y] : [P.gx(H + pad), H + pad], [1, 0], { ...pen, reach: 0.035 * W, n: 12, seed: 23 }),
+      p2: smearEdge([P.gx(-pad), -pad], [P.gx(H + pad), H + pad], [-1, 0], { ...pen, reach: 0.06 * W, n: 16, seed: 29 }),
+      p3: p3 ? smearEdge([-pad, P.gy(-pad)], [tee.x, P.gy(tee.x)], [0, -1], { ...pen, reach: 0.045 * H, n: 12, seed: 31 }) : null,
+      turn: smearEdge([W + pad, -pad], [W + pad, H + pad], [1, 0], { ...pen, reach: 0.1 * W, n: 9, seed: 37 })
+    };
+    if (sm) { j1.append(sm.p1); j2.append(sm.p2, sm.turn); if (sm.p3) j3.append(sm.p3); }
 
     // the ribbon: P2's banner, wiped on by a mask (the slide is clipped to its own length and moves; the face counter-moves)
     const span = ribbonSpan(W, rib);
@@ -208,7 +259,7 @@ export const page = {
     // v6 (judge v5 D5: the sound word sat on his mouth while his line was read): P3's face (the crop's middle) is kept off
     const p3Face = (() => {
       if (!s3) return null;
-      const hs = g.sh * (g.kind === "frame" ? 0.32 : 0.14) * cu.scale * 0.62, cx = s3.w * 0.68, cy = s3.top + s3.h * 0.5;
+      const hs = g.sh * (g.kind === "frame" ? 0.32 : 0.14) * cu.scale * 0.62, cx = s3.w * 0.68, cy = s3.top + s3.h * P3_AY;
       return { x: cx - hs * 0.75, y: cy - hs * 0.9, w: hs * 1.5, h: hs * 1.6 };
     })();
     const layoutText = () => {
@@ -237,6 +288,12 @@ export const page = {
     };
     layoutText();
     onFonts(H, root, layoutText);
+    // v8 (owner: a strip wiped on with a bare cut): the wipe's front is a smear of the banner (its colour, inked) riding the
+    // mask's edge while it sweeps, pulled back into the banner as it stops
+    const ride = reduced ? null : el("div", "mth-in-slide");
+    const rh = parseFloat(ribbon.style.height) || 0.1 * H;
+    const rsm = ride ? smearEdge([span, 0], [span, rh], [1, 0], { reach: 0.09 * W, n: 5, inset: 2, seed: 47, fill: pal.sec, dash: "#0b0d16", line: lw }) : null;
+    if (ride) { ride.append(rsm); ribbon.append(ride); }
     if (inset && box4) inset.append(insetCanvas(fig, g, box4.w, box4.h, pal.accent, pal.dark, dpr));
 
     if (!reduced) {
@@ -252,6 +309,11 @@ export const page = {
         { t: E, transform: `${axis}(0px)` }
       ]);
       slam(p1, "translateX", -0.5 * W, land1);
+      if (sm) {
+        smearPlay(sm.p1, Math.max(0, land1 - 200), land1 + 70, offsetMs);
+        smearPlay(sm.p2, Math.max(0, land2 - 200), land2 + 70, offsetMs);
+        if (sm.p3) smearPlay(sm.p3, Math.max(0, land3 - 200), land3 + 70, offsetMs);
+      }
       slam(p2, "translateX", 0.7 * W, land2);
       if (p3) slam(p3, "translateY", 0.7 * H, land3);
       // the hold never stops: the rays push, the eyes pan (Ken Burns), the figure pushes
@@ -261,9 +323,20 @@ export const page = {
       if (pan3) anim(pan3, [{ transform: `translate(${px(-0.02 * W)}, ${px(0.01 * H)}) scale(1.03)` }, { transform: `translate(${px(0.025 * W)}, ${px(-0.015 * H)}) scale(1.16)` }], land3, Math.max(1, E - land3), offsetMs, "linear");
       // the camera reads the page: a view per stop, a move between them, a slow push and drift through each stay; with an
       // inset it moves to it; the exit pulls out to the whole page while the page turns
-      const T = (v, k = 1, dx = 0) => { const q = viewTransform({ ...v, cx: v.cx + dx / v.s }, W, H, k); return `translate(${px(q.tx)}, ${px(q.ty)}) scale(${q.s.toFixed(4)})`; };
-      const plan = ex.stops.map((s) => ({ ...s, v: views[s.panel] ?? views.page }));
-      if (box4) plan.push({ at: ex.inset + 300, ms: 300, panel: "p4", v: { s: 1.1, cx: box4.x + box4.w / 2 + 0.06 * W, cy: Math.min(box4.y + box4.h / 2 - 0.08 * H, H / (2 * 1.1 * PUSH_MAX)) } });
+      // v8 (judge v7 P1/P3: at 8 s the caption was cut by the left edge in the inset's view and off the frame in the title's;
+      // in the pulled-back view it touched the edge): every view after P3 is held to the page's LEFT edge (the caption's
+      // column) under its push: cx follows the push so the left edge never moves
+      // v8 live (page-long-name-nopose-4.5 3.7: "NIEZŁOMN"): a left-held view's push also keeps the name's right end in
+      // (the name and its title run toward the page's right edge; a long one ends near it)
+      const nameR = Math.max(lay.titleBox ? lay.titleBox.x + lay.titleBox.w : 0, lay.kickBox ? lay.kickBox.x + lay.kickBox.w : 0) + 0.02 * W;
+      const T = (v, k0 = 1, dx = 0) => {
+        const k = v.left ? leftHeldPush(k0, v.s, W, nameR) : k0;
+        const cx = v.left ? W / (2 * Math.max(1, v.s * k)) : v.cx + dx / v.s;
+        const q = viewTransform({ ...v, cx }, W, H, k); return `translate(${px(q.tx)}, ${px(q.ty)}) scale(${q.s.toFixed(4)})`;
+      };
+      // v8 (judge v7 P1): the closing read is the whole page (left-held), not the title box's close-up that lost the caption
+      const plan = ex.stops.map((s) => ({ ...s, v: s.panel === "title" ? { ...views.page, left: true } : s.panel === "page" ? { ...views.page, left: true } : views[s.panel] ?? views.page }));
+      if (box4) plan.push({ at: ex.inset + 300, ms: 300, panel: "p4", v: { s: 1.1, left: true, cx: W / 2.2, cy: Math.min(box4.y + box4.h / 2 - 0.08 * H, H / (2 * 1.1 * PUSH_MAX)) } });
       plan.sort((a, b) => a.at - b.at);
       cam.style.transformOrigin = "0px 0px";
       const ck = [];
@@ -272,8 +345,10 @@ export const page = {
         const dir = i % 2 ? 1 : -1;
         // v5 (judge v4: the stops were held by a push too slow to see; P1 opened on a still): a push you see on every
         // stop (8 %, a drift of 2.5 % of the width), P1 opening from a wide push-in
-        const k0 = i === 0 ? 0.9 : 1, k1 = i === 0 ? 1.1 : 1.08;
-        ck.push({ t: s.at, transform: T(s.v, k0, 0), easing: i === 0 ? "cubic-bezier(.2,.6,.3,1)" : "linear" }, { t: Math.max(s.at + 1, end), transform: T(s.v, k1, dir * 0.025 * W), easing: "cubic-bezier(.45,0,.2,1)" });
+        // v8 (judge v7 P4: P2 and P3 still read as slow stops at 8 s): their push goes to PUSH_MAX and their drift doubles
+        const close = s.panel === "p2" || s.panel === "p3";
+        const k0 = i === 0 ? 0.9 : 1, k1 = i === 0 ? 1.1 : close ? PUSH_MAX : 1.08;
+        ck.push({ t: s.at, transform: T(s.v, k0, 0), easing: i === 0 ? "cubic-bezier(.2,.6,.3,1)" : "linear" }, { t: Math.max(s.at + 1, end), transform: T(s.v, k1, dir * (close ? 0.05 : 0.025) * W), easing: close ? "cubic-bezier(.3,0,.5,1)" : "cubic-bezier(.45,0,.2,1)" });
       });
       const back = X + exitLen * 0.4;
       ck.push({ t: back, transform: T(views.page) }, { t: E, transform: T(views.page) });
@@ -282,6 +357,10 @@ export const page = {
       const w0 = Math.max(1, C - 90), w1 = C + 150;
       track(slide, E, offsetMs, [{ t: 0, transform: `translateX(${px(-span)})` }, { t: w0, transform: `translateX(${px(-span)})`, easing: "cubic-bezier(.3,.7,.2,1)" }, { t: w1, transform: "translateX(0px)" }, { t: E, transform: "translateX(0px)" }]);
       track(wipe, E, offsetMs, [{ t: 0, transform: `translateX(${px(span)})` }, { t: w0, transform: `translateX(${px(span)})`, easing: "cubic-bezier(.3,.7,.2,1)" }, { t: w1, transform: "translateX(0px)" }, { t: E, transform: "translateX(0px)" }]);
+      if (ride) {
+        track(ride, E, offsetMs, [{ t: 0, transform: `translateX(${px(-span)})` }, { t: w0, transform: `translateX(${px(-span)})`, easing: "cubic-bezier(.3,.7,.2,1)" }, { t: w1, transform: "translateX(0px)" }, { t: E, transform: "translateX(0px)" }]);
+        smearPlay(rsm, w0, w1 + 60, offsetMs);
+      }
       anim(titleEl, [{ transform: "scale(1.16)" }, { transform: "scale(0.97)", offset: 0.5 }, { transform: "scale(1)" }], C + 20, 260, offsetMs);
       if (kick) anim(kick, [{ transform: "scale(1.7)", opacity: 0 }, { transform: "scale(0.94)", opacity: 1, offset: 0.55 }, { transform: "scale(1)", opacity: 1 }], C + 170, 220, offsetMs);
       // the caption: the card stamps into P3 as the camera comes down, its words lettered one after another
@@ -302,12 +381,18 @@ export const page = {
       // the hit: the page is struck in P2, the panels jolt away from it
       const s = Math.max(3, Math.min(W, H) * 0.007);
       const kickP = (n, dx, dy, at, ms = 300) => n && once(n, [{ transform: "none" }, { transform: `translate(${px(dx)}, ${px(dy)})`, offset: 0.3 }, { transform: "none" }], at, ms, offsetMs);
-      kickP(j1, -s * 2.2, -s * 1.4, C); kickP(j2, s * 2.4, -s * 1.2, C); kickP(j3, -s * 1.6, s * 2.2, C);
+      // v8 (judge v7 P2): the panels are knocked harder away from the blow
+      kickP(j1, -s * 3.6, -s * 2.2, C, 360); kickP(j2, s * 4, -s * 2, C, 360); kickP(j3, -s * 2.6, s * 3.6, C, 360);
+      if (hitDraw) hitDraw.forEach((d, i) => track(d, E, offsetMs, [{ t: 0, opacity: 0 }, { t: C - 10 + i * 75, opacity: 0, easing: "steps(1, end)" },
+        { t: C - 9 + i * 75, opacity: 1, easing: "steps(1, end)" }, { t: C + 65 + i * 75, opacity: 1, easing: "steps(1, end)" }, { t: C + 66 + i * 75, opacity: 0 }, { t: E, opacity: 0 }]));
       // v6 (judge v5 shared item 4: the page's figure never acted): he is struck into the panel (a squash from his feet and
       // a lean back), and turns a little toward the reader when the camera pulls out to the page
       figEl.style.transformOrigin = "50% 100%";
       // v7 (judge v6 shared 1: not visible at table distance): a deeper squash, a recoil, and he settles into a lean
-      once(figEl, [{ transform: "none" }, { transform: "scale(1.1, 0.88) rotate(-3.5deg)", offset: 0.22 }, { transform: "scale(0.95, 1.06) rotate(2deg)", offset: 0.55 }, { transform: "scale(1.01, 0.99) rotate(-0.6deg)", offset: 0.8 }, { transform: "none" }], C, 520, offsetMs, "cubic-bezier(.3,0,.4,1)");
+      // v8 (judge v7 P6: the figure barely acts): he is driven down into the panel, springs back UP out of it (a hop) and
+      // lands with a give
+      once(figEl, [{ transform: "none" }, { transform: "translateY(2%) scale(1.16, 0.8) rotate(-4.5deg)", offset: 0.16 }, { transform: "translateY(-6%) scale(0.93, 1.09) rotate(2.5deg)", offset: 0.42 },
+        { transform: "translateY(0%) scale(1.06, 0.94) rotate(-1deg)", offset: 0.68 }, { transform: "translateY(0%) scale(0.99, 1.01) rotate(0.3deg)", offset: 0.85 }, { transform: "none" }], C, 680, offsetMs, "cubic-bezier(.3,0,.4,1)");
       const pgStop = ex.stops.find((x) => x.panel === "page");
       if (pgStop && pgStop.at - pgStop.ms >= C + 440) once(figEl, [{ transform: "none" }, { transform: "rotate(3.2deg) scale(1.035) translateX(1.5%)", offset: 0.5 }, { transform: "none" }], pgStop.at - pgStop.ms, Math.max(400, Math.min(1400, X - pgStop.at)), offsetMs, "cubic-bezier(.45,0,.55,1)");
       // the stage: the clash shake; the page turn at the exit (round its left edge, swinging toward the viewer and away)
@@ -324,6 +409,7 @@ export const page = {
         { t: t0, transform: base(), easing: "cubic-bezier(.5,0,.75,.3)" },
         { t: E, transform: base(0, 0, -98) }
       ]);
+      if (sm) smearPlay(sm.turn, t0, E - 1, offsetMs, "trail");
       track(shade, E, offsetMs, [{ t: 0, opacity: 0 }, { t: t0, opacity: 0, easing: "cubic-bezier(.5,0,.75,.3)" }, { t: E, opacity: 0.7 }]);
     }
     return lay;
