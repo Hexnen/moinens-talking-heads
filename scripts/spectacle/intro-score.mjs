@@ -6,6 +6,7 @@
 // own events over the hold, its own way of bringing the text in and its own exit, and a longer intro gives it more of
 // its OWN events (never a longer still).
 //
+//   (v4, dev/intro-variants-v4.md: cut-in climbs a flight path with gusts and boosts; smash's heart slows after the hit.)
 //   cut-in  FLIGHT     one long lateral glide: no beats at all. The figure dashes in trailing afterimages that catch up
 //                      on the hit; the hold is a tracking shot (streaks stream past, light bands sweep through: `passes`);
 //                      sound words whoosh in from the side and drift with the flow; the exit is the figure dashing out of
@@ -55,15 +56,25 @@ export function typeOn(words, from, until, { max = 140, share = 0.3, min = 60 } 
 const empty = (tl) => ({ reduced: true, balloonAt: (tl?.clashMs ?? 0) + 300, wordMs: 0, menace: [], menaceEnd: [] });
 
 /* ---------------- cut-in: FLIGHT ---------------- */
-export const FLIGHT = Object.freeze({ passFirst: 900, passGaps: [1250, 1550], passEnd: 450, slide: 1750, wordGap: 1400, wordMax: 3, ghosts: 3 });
+// v4 (dev/intro-variants-v4.md, RISING SLIPSTREAM): the passes are the GUSTS of the climb (a light band runs down the flight
+// path, the figure surges, the streamer snaps); a longer intro adds BOOSTS (the figure surges hard, his afterimages flash
+// out behind him, the camera kicks): one from 5.5 s, two at 8 s.
+export const FLIGHT = Object.freeze({ passFirst: 900, passGaps: [1250, 1550], passEnd: 450, slide: 1750, wordGap: 1400, wordMax: 3, ghosts: 3, boostFrom: 5500, boostTwo: 7500, boostMs: 520, boostClear: 760 });
 export function cutInScore(tl, { words = 0, pose = false } = {}) {
-  if (!tl || tl.reduced) return { ...empty(tl), passes: [], land: 0 };
+  if (!tl || tl.reduced) return { ...empty(tl), passes: [], boosts: [], land: 0 };
   const C = tl.clashMs, X = tl.exitMs, k = lengthShare("intro", tl.endMs);
   const land = Math.max(1, Math.min(tl.enterMs, C - 120));
   const balloonAt = R(C + 360 + 180 * k);
-  const out = { land, balloonAt, wordMs: typeOn(words, balloonAt, X), passes: [], menace: [], menaceEnd: [] };
-  // light bands sweeping through the band: the tracking shot's rhythm (irregular, never a clock)
+  const out = { land, balloonAt, wordMs: typeOn(words, balloonAt, X), passes: [], boosts: [], menace: [], menaceEnd: [] };
+  // gusts through the flight path: the climb's rhythm (irregular, never a clock)
   for (let t = C + FLIGHT.passFirst, i = 0; t <= X - FLIGHT.passEnd; t += FLIGHT.passGaps[i++ % 2]) out.passes.push(R(t));
+  // boosts: between the gusts (never on one), clear of the exit
+  const nb = tl.endMs >= FLIGHT.boostTwo ? 2 : tl.endMs >= FLIGHT.boostFrom ? 1 : 0;
+  for (const f of nb === 2 ? [0.4, 0.74] : nb === 1 ? [0.56] : []) {
+    let t = C + (X - C) * f;
+    for (const p of out.passes) if (Math.abs(t - p) < FLIGHT.boostClear) t = p + FLIGHT.boostClear;
+    if (t <= X - FLIGHT.boostMs - 300 && (!out.boosts.length || t - out.boosts.at(-1) >= FLIGHT.boostMs + 400)) out.boosts.push(R(t));
+  }
   if (pose) {
     for (let t = C + 420; t <= X - 900 && out.menace.length < FLIGHT.wordMax; t += FLIGHT.wordGap) out.menace.push(R(t));
     out.menaceEnd = out.menace.map((t) => R(Math.min(t + FLIGHT.slide, X - 60)));
@@ -98,26 +109,50 @@ export function dropScore(tl, { words = 0, pose = false, letters = 1 } = {}) {
 }
 
 /* ---------------- smash: HEARTBEAT ---------------- */
-export const HEART = Object.freeze({ last: 140, first: 260, gap0: 170, grow: 1.24, pair: 170, beat: 1050, holdFrom: 800, holdEnd: 350, insert: 700, insertFrom: 1300, insertEnd: 900, wordMax: 3 });
+// v4 (dev/intro-variants-v4.md, CINEMA FRAME): after the hit the heart SLOWS DOWN (the release): lub-dub pulses from just
+// after the hit, every gap a fifth longer up to the resting beat (`pulses`, each with its `dubs` offset); the balloon pops
+// on the first lub and its words come in CHUNKS on the next lubs (`chunks`); the eye-catch inserts are shorter and start ON
+// a lub once the quote has been read (one from ~4.2 s, two at 8 s).
+export const HEART = Object.freeze({ last: 140, first: 260, gap0: 170, grow: 1.24, holdFrom: 300, slowFirst: 300, slow: 1.2, beat: 1050, holdEnd: 350,
+  dub: 170, dubShare: 0.35, insert: [420, 280], insertFrom: 1100, insertAfter: 400, insertEnd: 600, insertPad: 160, oneAt: 2400, twoAt: 4600, chunks: 3, wordMax: 3 });
 export function smashScore(tl, { words = 0, pose = false } = {}) {
-  if (!tl || tl.reduced) return { ...empty(tl), heart: [], pulses: [], inserts: [] };
+  if (!tl || tl.reduced) return { ...empty(tl), heart: [], pulses: [], dubs: [], inserts: [], chunks: [] };
   const C = tl.clashMs, X = tl.exitMs, k = lengthShare("intro", tl.endMs);
   // the heartbeat before the hit: from the hit backwards, every gap a quarter longer (so it ACCELERATES into the hit)
   const heart = [];
   for (let t = C - HEART.last, g = HEART.gap0; t >= HEART.first; t -= g, g *= HEART.grow) heart.unshift(R(t));
-  // the eye-catch again in the hold, when it has room: none at 3 s, one at 4.5 s, two at 8 s
-  const hold = X - C, n = hold >= 4800 ? 2 : hold >= 2400 ? 1 : 0;
-  const a = C + HEART.insertFrom, b = X - HEART.insertEnd - HEART.insert;
-  const inserts = b < a ? [] : Array.from({ length: n }, (_, i) => ({ t: R(n === 1 ? (a + b) / 2 + (b - a) * 0.15 : a + ((b - a) * i) / (n - 1)), ms: HEART.insert }));
-  const inIns = (t, pad = 160) => inserts.some((s) => t > s.t - pad && t < s.t + s.ms + pad);
-  // the slow heart through the hold: lub-dub pairs, never during an insert
-  const pulses = [];
-  for (let t = C + HEART.holdFrom; t <= X - HEART.holdEnd; t += HEART.beat) if (!inIns(t) && !inIns(t + HEART.pair)) pulses.push(R(t));
-  const balloonAt = R(C + 330 + 150 * k);
-  const out = { heart, pulses, inserts, balloonAt, wordMs: R(typeOn(words, balloonAt, X) * 0.55), menace: [], menaceEnd: [] };
+  // after the hit it slows down: lubs from C + holdFrom, the gaps growing to the resting beat
+  const lubs = [];
+  for (let t = C + HEART.holdFrom, g = HEART.slowFirst; t <= X - HEART.holdEnd; t += g, g = Math.min(HEART.beat, g * HEART.slow)) lubs.push(R(t));
+  // the quote: the balloon pops on the first lub, the words in up to three chunks on the lubs after it
+  const balloonAt = lubs[0] ?? R(C + 330 + 150 * k);
+  const nCh = Math.min(HEART.chunks, words);
+  const chunks = [];
+  for (let i = 0, from = 0; i < nCh; i++) {
+    const to = Math.round((words * (i + 1)) / nCh);
+    chunks.push({ at: R(Math.min(lubs[i] ?? balloonAt + 260 * i, Math.max(balloonAt, X - 300))), from, to });
+    from = to;
+  }
+  const read = chunks.length ? chunks.at(-1).at : balloonAt;
+  // the eye-catch again once the quote is read, starting ON a lub when one falls in its room
+  const hold = X - C, n = hold >= HEART.twoAt ? 2 : hold >= HEART.oneAt ? 1 : 0, ms = R(HEART.insert[0] + HEART.insert[1] * k);
+  const a = Math.max(C + HEART.insertFrom, read + HEART.insertAfter), b = X - HEART.insertEnd - ms;
+  const inserts = [];
+  if (n && b >= a) for (const f of n === 1 ? [0.5] : [0.12, 0.88]) {
+    const want = a + (b - a) * f, lub = lubs.filter((t) => t >= a && t <= b).sort((p, q) => Math.abs(p - want) - Math.abs(q - want))[0];
+    const t = R(lub ?? want);
+    if (!inserts.length || t >= inserts.at(-1).t + inserts.at(-1).ms + 500) inserts.push({ t, ms });
+  }
+  const inIns = (t, pad = HEART.insertPad) => inserts.some((s) => t > s.t - pad && t < s.t + s.ms + pad);
+  const pulses = [], dubs = [];
+  lubs.forEach((t, i) => {
+    const gap = (lubs[i + 1] ?? X) - t, dub = R(Math.min(HEART.dub, gap * HEART.dubShare));
+    if (!inIns(t) && !inIns(t + dub)) { pulses.push(t); dubs.push(dub); }
+  });
+  const out = { heart, pulses, dubs, inserts, chunks, balloonAt, wordMs: 0, menace: [], menaceEnd: [] };
   if (pose) {
-    // the words land ON a lub: the first right after the hit, then every other pulse
-    const cand = [C + 420, ...pulses.filter((p, i) => i % 2 === 1)].filter((t) => t <= X - 700 && !inIns(t, 300));
+    // the words land ON a lub: every other pulse from the second
+    const cand = pulses.filter((p, i) => i % 2 === 1).filter((t) => t <= X - 700 && !inIns(t, 300));
     out.menace = cand.slice(0, HEART.wordMax).map(R);
     out.menaceEnd = out.menace.map((t, i) => {
       const nextIns = inserts.find((s) => s.t > t);
@@ -172,13 +207,16 @@ export function scoreOf(id, tl, opts = {}) {
 }
 
 /** The motion of a sound word on its own clock (u = ms since its startAt), as an offset from its resting spot (px):
- *  cut-in: in from the right fast, then drifting left with the flow; drop: falls from above and lands at `fall` ms;
+ *  cut-in: in from up the flight path fast, then swept down it (v4); drop: falls from above and lands at `fall` ms;
  *  others: still (the variant moves the layer). -> { dx, dy } */
-export function wordDrift(id, u, { W = 1600, H = 900, fall = GRAVITY.wordFall } = {}) {
+export function wordDrift(id, u, { W = 1600, H = 900, fall = GRAVITY.wordFall, slope = 0 } = {}) {
   const t = Math.max(0, u);
   if (id === "cut-in") {
-    const a = Math.min(1, t / 380), e = 1 - (1 - a) ** 3;
-    return { dx: 0.42 * W * (1 - e) - 0.035 * W * (t / 1000), dy: 0 };
+    // v4: a fly-by along the flight path (slope = its climb, px of y per px of x): in from up the path fast, slow at rest,
+    // then swept away down it, faster and faster
+    const a = Math.min(1, t / 380), e = 1 - (1 - a) ** 3, s = t / 1000;
+    const d = 0.42 * W * (1 - e) - 0.03 * W * s - 0.03 * W * s * s, c = 1 / Math.hypot(1, slope);
+    return { dx: d * c, dy: -d * slope * c };
   }
   if (id === "drop") {
     const a = Math.min(1, t / fall);

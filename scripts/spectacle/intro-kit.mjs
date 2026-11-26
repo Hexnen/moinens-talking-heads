@@ -280,6 +280,7 @@ export function figureCanvas(pic, g, accent, dpr, used = null, dupDir = -1) {
       const gr = g.fade === "bottom" ? ox.createLinearGradient(0, Y, 0, Y + ph) : ox.createLinearGradient(X, 0, X + pw, 0);
       if (g.fade === "sides") { gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(0.2, "#000"); gr.addColorStop(0.8, "#000"); gr.addColorStop(1, "rgba(0,0,0,0)"); }
       else if (g.fade === "bottom") { gr.addColorStop(0, "#000"); gr.addColorStop(0.7, "#000"); gr.addColorStop(1, "rgba(0,0,0,0)"); }
+      else if (g.fade === "left") { gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(0.36, "#000"); gr.addColorStop(1, "#000"); }   // v4 cut-in: the portrait on the right
       else { gr.addColorStop(0, "#000"); gr.addColorStop(0.62, "#000"); gr.addColorStop(1, "rgba(0,0,0,0)"); }
       ox.fillStyle = gr; ox.fillRect(0, 0, cw, ch);
       ox.globalCompositeOperation = "source-over";
@@ -409,6 +410,7 @@ export function layRibbon(els, W, H, rib, stretch, span, bw) {
   const rh = th + fit.size * 0.42 + bw * 2;
   let left = span / 2 + (stretch.from - rib.cx) / rib.cos;                  // local x of the text start
   if (stretch.align === "center") left += (avail - tw) / 2;
+  else if (stretch.align === "right") left += avail - tw;                     // v4 cut-in: the name ends at the figure
   Object.assign(ribbon.style, { left: px(rib.cx - span / 2), top: px(rib.cy - rh / 2), width: px(span), height: px(rh), transform: `rotate(${rib.deg.toFixed(3)}deg)` });
   ribbon.style.setProperty("--in-bw", px(bw));
   Object.assign(dupEl.style, { top: px(rh * 0.2), height: px(rh) });
@@ -458,8 +460,9 @@ export function balloonEls(words) {
   pop.append(bsvg, quoteEl); balloon.append(pop);
   return { balloon, pop, bsvg, quoteEl };
 }
-/** Fit and place the balloon in `room` { left, right, top, bottom(x) } on `side` of the head, its tail at `tailAt`
- *  (default the head). -> the placed box { x, y, w, h, tail } */
+/** Fit and place the balloon in `room` { left, right, top, bottom(x), h?, slide? } on `side` of the head, its tail at
+ *  `tailAt` (default the head); h = the height it is fitted to (default bottom at its far side - top), slide = a slanted
+ *  floor: slid away from the head until it stands above it (placeBalloonSide). -> the placed box { x, y, w, h, tail } */
 export function layBalloon(b, W, H, head, room, side = "right", tailAt = null) {
   const { balloon, pop, bsvg, quoteEl } = b;
   const qBase = Math.max(INTRO.quote.px, INTRO.quote.size * H), qFloor = Math.max(INTRO.quote.px, INTRO.quote.floor * H);
@@ -470,7 +473,7 @@ export function layBalloon(b, W, H, head, room, side = "right", tailAt = null) {
     quoteEl.style.maxWidth = px(maxText); quoteEl.style.width = "max-content";
     return { w: quoteEl.offsetWidth + 2 * padK.x * s, h: quoteEl.offsetHeight + 2 * padK.y * s };
   };
-  const q = fitQuote(measure, { w: room.right - room.left, h: room.bottom(side === "left" ? room.left : room.right) - room.top }, qBase, qFloor);
+  const q = fitQuote(measure, { w: room.right - room.left, h: room.h ?? room.bottom(side === "left" ? room.left : room.right) - room.top }, qBase, qFloor);
   measure(q.size);
   const tw2 = quoteEl.offsetWidth, th2 = quoteEl.offsetHeight;
   const w = tw2 + 2 * padK.x * q.size, h = th2 + 2 * padK.y * q.size;

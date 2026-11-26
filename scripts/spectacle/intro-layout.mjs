@@ -35,6 +35,31 @@ export function bandGeom(W, H, pad = 0) {
   return { slope: s, h, top, bottom, poly: [[x0, top(x0)], [x1, top(x1)], [x1, bottom(x1)], [x0, bottom(x0)]] };
 }
 
+/** v4 cut-in (FLIGHT, dev/intro-variants-v4.md): the FLIGHT PATH, a wide band climbing steeply to the right (the
+ *  character rides its upper right end, his streamer trails down its length). mid = its middle line's y share at x = 0,
+ *  h = its height (share of H), deg = its climb, rise = the most it climbs over the window (share of H, wide screens). */
+export const FLY_BAND = Object.freeze({ mid: 0.78, h: 0.62, deg: 13, rise: 0.5 });
+/** The flight path: y of its middle / upper / lower edge at x, its slope and angle (deg, negative = rising to the right),
+ *  the polygon (overhanging the window by `pad` px on both sides). */
+export function flightBandGeom(W, H, pad = 0) {
+  const s = slopeOf(FLY_BAND.deg, FLY_BAND.rise, W, H), h = FLY_BAND.h * H;
+  const mid = (x) => FLY_BAND.mid * H - x * s;
+  const top = (x) => mid(x) - h / 2, bottom = (x) => mid(x) + h / 2;
+  const x0 = -pad, x1 = W + pad;
+  return { slope: s, deg: -(Math.atan(s) * 180) / Math.PI, h, mid, top, bottom, poly: [[x0, top(x0)], [x1, top(x1)], [x1, bottom(x1)], [x0, bottom(x0)]] };
+}
+/** The cut-in's streamer (the NAME on yellow): from the window's left edge up the flight path to `xr` (behind the
+ *  figure), parallel to the path, `off` x H under its middle line; its far end (the swallow-tail) inside the window.
+ *  -> a ribbon spec for ribbonAt (len = its length). */
+export const STREAMER = Object.freeze({ xl: 0.02, xr: 0.66, off: 0.09 });
+export function streamerSpec(W, H) {
+  const band = flightBandGeom(W, H), xl = STREAMER.xl * W, xr = STREAMER.xr * W, cx = (xl + xr) / 2;
+  return { x: cx / W, y: (band.mid(cx) + STREAMER.off * H) / H, deg: FLY_BAND.deg, rise: FLY_BAND.rise, dir: 1, len: (xr - xl) / W };
+}
+/** v4 smash (HEARTBEAT): after the hit the shutter stays as a LETTERBOX (each bar this share of H): the cinema frame the
+ *  heart beats in; the NAME is lettered in the lower bar, the heart's trace runs in the upper one. */
+export const LETTERBOX = 0.15;
+
 /** The ribbon's centre line: y at x, the angle (deg, negative = rising to the right) and the centre point. */
 export function ribbonGeom(W, H) {
   const s = slopeOf(INTRO.ribbon.deg, INTRO.ribbon.rise, W, H);
@@ -279,13 +304,13 @@ export function pageGeom(W, H, quote = true, pad = 0) {
  * A variant's composition in window px (W x H): the figure's frame (shares), the full-frame portrait's rect and fade, the
  * ribbon, the name's stretch along it and its alignment, the balloon's side and room, the rumble words' zone.
  *   fig      { cx, top, h, maxW, floor(cx) -> y the figure must reach (its lower edge is cut there) }
- *   frame    { x, y, w, h, fade: "right" | "bottom" | "sides" | "none", head: [u, v] }
+ *   frame    { x, y, w, h, fade: "right" | "left" | "bottom" | "sides" | "none", head: [u, v] }
  *   focus    (head) -> { x, y }  the rays' centre
  *   ribbon   { x, y, deg, rise, dir }
- *   text(g)  -> { from, to, align: "left" | "center" }  screen x of the name's stretch
+ *   text(g)  -> { from, to, align: "left" | "center" | "right", scale? }  screen x of the name's stretch
  *   balloon(g, head) -> { side: "right" | "left", left, right, top }
  *   menace(g) -> { left, right }  where rumble words may stand
- * The original (cut-in) keeps its numbers exactly (INTRO, bandGeom).
+ * v4: the cut-in no longer uses INTRO's band and ribbon (FLY_BAND, STREAMER); bandGeom / ribbonGeom stay for the tests.
  */
 export function introComposition(id, W, H, { quote = true } = {}) {
   if (id === "drop") {
@@ -307,20 +332,24 @@ export function introComposition(id, W, H, { quote = true } = {}) {
     };
   }
   if (id === "smash") {
+    // v4 CINEMA FRAME: after the hit the shutter stays as a letterbox (LETTERBOX x H each bar); the figure stands centred
+    // between the bars, the NAME is lettered IN the lower bar (flat, centred), the heart's trace runs in the upper bar, the
+    // balloon hangs on the upper bar beside the head (its tail down to the mouth)
+    const LB = LETTERBOX * H;
     return {
-      id, fig: { cx: 0.5, top: 0.05, h: 1.0, maxW: 0.56, floor: () => 1.01 * H },
-      frame: { x: 0.25 * W, y: 0, w: 0.5 * W, h: H, fade: "sides", head: [0.5, 0.32] },
-      focus: (h) => ({ x: h.x, y: Math.max(0.1 * H, h.y) }),
-      ribbon: { x: 0.5, y: 0.8, deg: 3.5, rise: 0.12, dir: 1 },
-      text: () => ({ from: 0.1 * W, to: 0.9 * W, align: "center" }),
+      id, letterbox: LB, fig: { cx: 0.5, top: LETTERBOX + 0.015, h: 0.98, maxW: 0.56, floor: () => 1.01 * H },
+      frame: { x: 0.22 * W, y: LB, w: 0.56 * W, h: H - 2 * LB, fade: "sides", head: [0.5, 0.3] },
+      focus: (h) => ({ x: h.x, y: Math.max(LB + 0.08 * H, h.y) }),
+      ribbon: { x: 0.5, y: 1 - LETTERBOX / 2, deg: 0, rise: 0, dir: 1, len: 1 },
+      text: () => ({ from: 0.08 * W, to: 0.92 * W, align: "center", scale: 0.9 }),
       // the figure is big here: the face's half-width (~6 % of the figure's height) plus a gap clears the head
       balloon: (g, head) => {
-        const clear = 0.05 * W + 0.06 * (g?.h ?? H);
+        const clear = 0.05 * W + 0.06 * (g?.h ?? H), bottom = () => 0.42 * H;
         const roomR = 0.965 * W - (head.x + clear), roomL = head.x - clear - 0.035 * W;
-        return roomR >= roomL ? { side: "right", left: Math.max(head.x + clear, 0.4 * W), right: 0.965 * W, top: 0.04 * H }
-          : { side: "left", left: 0.035 * W, right: Math.min(head.x - clear, 0.6 * W), top: 0.04 * H };
+        return roomR >= roomL ? { side: "right", left: Math.max(head.x + clear, 0.4 * W), right: 0.965 * W, top: 0.02 * H, bottom }
+          : { side: "left", left: 0.035 * W, right: Math.min(head.x - clear, 0.6 * W), top: 0.02 * H, bottom };
       },
-      menace: () => ({ left: 0.03 * W, right: 0.97 * W, top: 0.05 * H, bottom: 0.74 * H }),
+      menace: () => ({ left: 0.03 * W, right: 0.97 * W, top: LB + 0.03 * H, bottom: H - LB - 0.03 * H }),
       hit: (g) => ({ x: (g.face ?? g.head).x, y: (g.face ?? g.head).y })   // the hit lands on the eyes the slit showed
     };
   }
@@ -343,19 +372,28 @@ export function introComposition(id, W, H, { quote = true } = {}) {
       hit: (g) => viewPoint(pageViews(W, H, P, g).p2, { x: Math.max(P.gx(0.45 * H) + 0.12 * W, (g.face ?? g.head).x - 0.12 * W), y: 0.5 * H }, W, H)
     };
   }
-  // the original cut-in
-  const band = bandGeom(W, H);
+  // v4 cut-in RISING SLIPSTREAM (dev/intro-variants-v4.md): a flight path climbing steeply to the right; the character
+  // rides its upper right end (breaking out of its upper edge, banking), his NAME on a yellow streamer trailing down the
+  // path behind him (right-aligned: the name ends at him), the balloon OUTSIDE the path over the map, top left
+  const band = flightBandGeom(W, H), rspec = streamerSpec(W, H), rib = ribbonAt(W, H, rspec);
   return {
-    id: "cut-in", fig: { cx: INTRO.fig.cx, top: INTRO.fig.top, h: INTRO.fig.h, maxW: INTRO.fig.maxW, floor: (cx) => band.bottom(cx) + 0.03 * H },
-    frame: (() => { const w = INTRO.frame.w * W, y = band.top(w) - 4; return { x: 0, y, w, h: band.bottom(0) + 4 - y, fade: "right", head: [0.46, 0.3] }; })(),
+    id: "cut-in", band, fig: { cx: 0.7, top: 0.04, h: 1.0, maxW: 0.42, floor: (cx) => band.bottom(cx) + 0.03 * H },
+    // a portrait: the path's right part (overhanging the window and the path: it surges along the path)
+    frame: (() => { const x = 0.46 * W, y = band.top(W) - 0.04 * H; return { x, y, w: 1.04 * W - x, h: band.bottom(x) + 0.04 * H - y, fade: "left", head: [0.53, 0.3] }; })(),
     focus: (h) => ({ x: h.x, y: Math.max(band.top(h.x) + 0.1 * H, h.y) }),
-    ribbon: { x: INTRO.ribbon.x, y: INTRO.ribbon.y, deg: INTRO.ribbon.deg, rise: INTRO.ribbon.rise, dir: 1 },
-    text: (g) => ({ from: Math.max(INTRO.text.from * W, Math.min(g.x + g.w * 0.82, 0.55 * W)), to: INTRO.text.to * W, align: "left" }),
-    // the balloon inside the band (judge: the portrait's balloon straddled the band's upper edge, half over the map)
-    balloon: (g, head) => { const left = Math.max(head.x + 0.04 * W, 0.4 * W); return { side: "right", left, right: 0.965 * W, top: band.top(left) + 0.03 * H }; },
-    band,
-    menace: (g) => ({ left: g.x + g.w * 0.3, right: 0.97 * W, top: band.top(0.6 * W) + 0.03 * H, bottom: band.bottom(0.9 * W) - 0.02 * H }),
-    hit: (g, box) => ({ x: box.x + Math.min(box.w * 0.2, 0.04 * W), y: box.y + box.h / 2 })   // v3: where the ribbon slams against him (the name's start), not over the name (judge D12)
+    ribbon: rspec,
+    // the name ends where the figure's box starts (a pose's cape or arm reaches out over its left part: never over the name)
+    text: (g) => ({ from: 0.08 * W, to: Math.min(0.6 * W, Math.max(0.34 * W, g.x + 0.01 * W)), align: "right" }),
+    // over the map above the path, left of the head; the path's upper edge is its slanted floor
+    balloon: (g, head) => {
+      const right = Math.max(0.3 * W, Math.min(head.x - 0.05 * W, 0.62 * W)), top = 0.035 * H, bottom = (x) => band.top(x) - 0.03 * H;
+      return { side: "left", left: 0.035 * W, right, top, bottom, slide: true, h: Math.max(0.1 * H, bottom(Math.max(0.035 * W, right - 0.3 * W)) - top) };
+    },
+    // up the path above the streamer, left of the figure, free to break out over the path's upper edge (a sound effect
+    // crosses panel borders; the mount keeps the streamer and the balloon off)
+    menace: (g) => ({ left: 0.04 * W, right: Math.max(0.3 * W, g.x + 0.1 * g.w), top: 0.1 * H, bottom: rib.y(0.04 * W) }),
+    // where the name ends at him: the streamer's snap
+    hit: (g, box) => { const x = box.x + box.w - Math.min(box.w * 0.18, 0.05 * W); return { x, y: rib.y(x) }; }
   };
 }
 
@@ -364,6 +402,8 @@ export function placeBalloonSide(w, h, head, room, side = "right") {
   if (side !== "left") return placeBalloon(w, h, head, room);
   let x = head.x - Math.min(room.right - room.left, Math.max(w * 0.1, 40)) - w;
   x = Math.max(room.left, Math.min(x, room.right - w));
+  // a slanted floor (v4 cut-in: the flight path's upper edge, lower to the left): slide left until the box stands above it
+  if (room.slide) for (let i = 0; i < 60 && x > room.left && Math.min(room.bottom(x), room.bottom(x + w)) - h < room.top; i++) x = Math.max(room.left, x - Math.max(4, w * 0.04));
   const floorY = Math.min(room.bottom(x), room.bottom(x + w));
   const y = clamp(head.y - h * 0.55, room.top, Math.max(room.top, floorY - h));
   return { x, y, w, h, tail: { x: head.x, y: head.y } };

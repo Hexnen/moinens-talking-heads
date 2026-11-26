@@ -364,9 +364,19 @@ await test("layout: the compositions keep their panels on screen and the origina
       else assert.equal(G.p3, null);
     }
   }
-  const c = IL.introComposition("cut-in", 1600, 900), band = IL.bandGeom(1600, 900);
+  // v4 (dev/intro-variants-v4.md): the cut-in no longer keeps the original's band and ribbon (INTRO): it rides its own
+  // flight path (FLY_BAND), the name on a streamer parallel to it (STREAMER); bandGeom / ribbonGeom stay for test-spectacle
+  const c = IL.introComposition("cut-in", 1600, 900), band = IL.flightBandGeom(1600, 900);
   assert.equal(c.fig.floor(400), band.bottom(400) + 0.03 * 900);
-  assert.deepEqual(IL.ribbonAt(1600, 900, c.ribbon).deg, IL.ribbonGeom(1600, 900).deg);
+  assert.ok(Math.abs(IL.ribbonAt(1600, 900, c.ribbon).deg - band.deg) < 1e-9, "the streamer runs along the path");
+  for (const [W, H] of [[1366, 768], [1920, 1080], [2560, 1080], [1280, 1024], [3840, 2160]]) {
+    const fb = IL.flightBandGeom(W, H), r = IL.ribbonAt(W, H, IL.streamerSpec(W, H));
+    assert.ok(fb.top(0.75 * W) > 0 && fb.top(0) < 0.6 * H && fb.bottom(W) < H, `the path climbs across the window ${W}x${H}`);
+    for (const x of [0.05 * W, 0.3 * W, 0.6 * W]) assert.ok(r.y(x) > fb.mid(x) && r.y(x) < fb.bottom(x) - 0.05 * H && r.y(x) < 0.95 * H, `the streamer in the path's lower half ${W}x${H} at ${x}`);
+  }
+  // smash: a flat ribbon in the lower bar of the letterbox
+  const sm = IL.introComposition("smash", 1600, 900), sr = IL.ribbonAt(1600, 900, sm.ribbon);
+  assert.equal(sr.slope, 0); assert.ok(sr.cy > 900 - sm.letterbox && sr.cy < 900, "the name rides in the lower bar");
   assert.ok(Math.abs(IL.ribbonAt(1600, 900, IL.introComposition("drop", 1600, 900).ribbon).deg) < 5, "the drop's ledge lies nearly flat: the name read left to right (judge D9)");
   // the page's camera: every view keeps the page over the whole window
   for (const [W, H] of [[1366, 768], [1920, 1080], [2560, 1080], [1280, 1024]]) for (const q of [true, false]) {
@@ -380,6 +390,51 @@ await test("layout: the compositions keep their panels on screen and the origina
     }
     assert.ok(vs.p1.s > vs.p2.s && vs.p2.s >= 1, `${W}x${H}: P1 is the close-up`);
   }
+});
+
+await test("v4 scores: the flight's boosts come with length, clear of the gusts; the heart slows after the hit, the quote in chunks, the insert from 4.5 s", () => {
+  const boosts = (ms) => SC.cutInScore(tlOf("cut-in", ms), {}).boosts;
+  assert.equal(boosts(4500).length, 0); assert.equal(boosts(6000).length, 1); assert.equal(boosts(8000).length, 2);
+  for (const ms of [6000, 8000]) {
+    const c = SC.cutInScore(tlOf("cut-in", ms), {}), tl = tlOf("cut-in", ms);
+    for (const t of c.boosts) { assert.ok(c.passes.every((p) => Math.abs(p - t) >= SC.FLIGHT.boostClear), `${ms}: a boost clear of the gusts`); assert.ok(t > tl.clashMs && t + SC.FLIGHT.boostMs < tl.exitMs); }
+  }
+  for (const ms of [2500, 3000, 4500, 6000, 8000]) {
+    const tl = tlOf("smash", ms), s = SC.smashScore(tl, { words: 6 });
+    // the lubs before the first insert slow down (each gap at least the one before)
+    const pre = s.pulses.filter((p) => !s.inserts.length || p < s.inserts[0].t), gaps = pre.slice(1).map((p, i) => p - pre[i]);
+    assert.ok(gaps.every((g, i) => i === 0 || g >= gaps[i - 1]), `${ms}: the heart slows ${gaps}`);
+    assert.equal(s.dubs.length, s.pulses.length);
+    s.pulses.forEach((p, i) => assert.ok(s.dubs[i] > 0 && p + s.dubs[i] < (s.pulses[i + 1] ?? tl.exitMs), `${ms}: the dub before the next lub`));
+    assert.ok(s.chunks.length >= 1 && s.chunks.length <= 3 && s.chunks[0].at === s.balloonAt && s.chunks.at(-1).to === 6, `${ms}: the quote in chunks ${JSON.stringify(s.chunks)}`);
+    assert.ok(s.chunks.every((c, i) => i === 0 || (c.at > s.chunks[i - 1].at && c.from === s.chunks[i - 1].to)), `${ms}: chunks in order`);
+    for (const x of s.inserts) assert.ok(x.t > s.chunks.at(-1).at && x.t + x.ms < tl.exitMs - 300, `${ms}: an insert after the quote is read`);
+  }
+  assert.equal(SC.smashScore(tlOf("smash", 4500), { words: 4 }).inserts.length, 1, "the eye-catch from 4.5 s (v3: from ~6 s)");
+});
+
+await test("v4 mounts: cut-in's streamer is right-aligned at the figure, swallow-tailed, unfurling; smash's name rides the lower bar under a running trace", () => {
+  const ci = mount(pay("cut-in"), 4500);
+  const rib = ci.root.querySelector(".mth-in-ribbon");
+  assert.ok(rib.className.includes("is-streamer") && ci.root.all().some((e) => e.attrs?.class === "mth-in-notch"), "the streamer and its tail");
+  assert.match(ci.root.querySelector(".mth-in-face").style.clipPath, /^polygon\(/);
+  const slide = ci.anims.find((a) => a.node.className === "mth-in-slide");
+  assert.match(slide.keyframes[0].transform, /scaleX\(0\.00/, "rolled up before the hit");
+  const tb = ci.root.querySelector(".mth-in-tbox"), avail = parseFloat(rib.style.width);
+  assert.ok(parseFloat(tb.style.left) + parseFloat(tb.style.width) > 0.4 * avail, "the name sits toward the streamer's figure end");
+  const sm = mount(pay("smash"), 4500);
+  const bot = sm.root.querySelector(".is-bot");
+  assert.ok(bot.querySelector(".mth-in-ribbon")?.className.includes("is-bar"), "the name lives in the lower bar");
+  assert.ok(sm.root.querySelector(".is-top").querySelector(".mth-in-ecg"), "the trace lives in the upper bar");
+  assert.ok(sm.anims.some((a) => a.node.className === "mth-in-ecgstrip" && a.duration === sm.tl.endMs), "the trace runs the whole show");
+  assert.ok(sm.anims.filter((a) => a.node.className === "mth-in-ring").length >= 2, "the rings pulse on the lubs");
+  const bar = sm.anims.find((a) => a.node.className.includes("is-bot"));
+  assert.ok(bar.keyframes.some((k) => /translateY\(/.test(k.transform) && Math.abs(parseFloat(k.transform.match(/-?[\d.]+/)[0]) - (450 + 2 - 0.15 * 900)) < 0.6), "the bars rest as the letterbox");
+  // the static version: the finished frame (the bars stand open as the letterbox, never closed over the picture)
+  const st = mount(pay("smash"), 4500, { reduced: true });
+  assert.match(st.root.querySelector(".is-bot").style.transform ?? "", /translateY\(317px\)/, "static: the letterbox stands");
+  const SM = SC.smashScore(sm.tl, { words: 4 });
+  for (const c of SM.chunks) assert.ok(sm.anims.some((a) => a.node.className === "mth-in-word" && Math.abs(a.delay - Math.max(c.at, SM.balloonAt + 60)) < 1), `a chunk at ${c.at}`);
 });
 
 await test("drop: the name lands letter by letter (one animation per letter, in order), words never broken", () => {

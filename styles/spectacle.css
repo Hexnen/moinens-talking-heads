@@ -285,5 +285,20 @@
 .mth-in-inset canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .mth-in-shade { position: absolute; inset: 0; background: #06070c; opacity: 0; pointer-events: none; will-change: opacity; }
 .mth-in-v-page .mth-in-stage { backface-visibility: hidden; }
+/* v4 (dev/intro-variants-v4.md) cut-in RISING SLIPSTREAM: the box turned to the flight path (streaks, the gusts' light band);
+   the streamer's swallow-tail ink */
+.mth-in-flow { position: absolute; transform-origin: 50% 50%; pointer-events: none; }
+.mth-in-notch { position: absolute; overflow: visible; pointer-events: none; }
+/* v4 smash CINEMA FRAME: the name lettered in the lower bar (no yellow strip: yellow letters on the black, the plate
+   keylined in paper), the heart's trace in the upper bar, the rings pulsing from the chest */
+.mth-in-ribbon.is-bar .mth-in-face { background: transparent; border-block-color: transparent; }
+.mth-in-ribbon.is-bar .mth-in-dup { display: none; }
+.mth-in-ribbon.is-bar .mth-in-title { color: #ffe72a; text-shadow: max(2px, .045em) max(2px, .045em) 0 var(--in-accent); }
+.mth-in-ribbon.is-bar .mth-in-kicker { border-color: #fffdf3; }
+.mth-in-ecg { position: absolute; overflow: hidden; pointer-events: none; }
+.mth-in-ecgstrip { position: absolute; left: 0; top: 0; will-change: transform; }
+.mth-in-ecgsvg { position: absolute; left: 0; top: 0; overflow: visible; }
+.mth-in-ecgdot { position: absolute; border-radius: 50%; background: #fffdf3; opacity: .55; will-change: transform, opacity; box-shadow: 0 0 0 max(2px, .25vh) var(--in-accent); }
+.mth-in-ring { position: absolute; border-radius: 50%; border-style: solid; border-color: #fffdf3; box-shadow: 0 0 0 max(2px, .3vh) var(--in-accent), inset 0 0 0 max(2px, .3vh) var(--in-accent); opacity: 0; pointer-events: none; will-change: transform, opacity; }
 /* the intro window: the variant row's eye */
 .mth-intro-form .mth-in-vprev { flex: 0 0 auto; width: auto; padding: 0 .6em; }
