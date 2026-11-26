@@ -99,7 +99,8 @@ export const page = {
   // v5 (judge v4 shared item 2: page's hit was cut-in's rip and drop's cracks): a PRINT's hit: an ink splash on the page,
   // the halftone and its star, a burst star (no frame type any other variant uses)
   impact: Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0,
-    frames: [{ type: "splat", ticks: 2 }, { type: "dots", ticks: 3 }, { type: "pop", ticks: 2 }] }),
+    // v6 (judge v5 shared item 2: its ink blobs were cut-in's rip's): the print's halftone, then its burst star
+    frames: [{ type: "dots", ticks: 3 }, { type: "pop", ticks: 3 }] }),
   // v5 (judge v4 shared item 4): the page's sound words are printed in its caption yellow, slammed onto the panel, boiling
   wordLook: Object.freeze({ id: "page", colors: ["#fff3b0", "#ffe072", "#f2c94c"], in: "slam", holdKind: "boil", out: "shrink", rotation: (i) => (i % 2 ? 4 : -4), size: 1.08 }),
   surfaces: pageSurfaces,
@@ -192,18 +193,29 @@ export const page = {
     const z2 = { left: Math.max(m2.left, s2v.left + 0.02 * W), right: Math.min(m2.right, s2v.right - 0.02 * W), top: Math.max(m2.top, s2v.top + 0.03 * H), bottom: Math.min(m2.bottom, s2v.bottom - 0.03 * H) };
     const bw = ribbonBw(H);
     // v5: a word with no room in P2 (a short intro) stands in P3 beside the caption (score `wordPanels`)
+    // v6 (no word at 3 s without the pose): P3 shows the figure's dimmed close-up, not the figure the cover rule measures (it
+    // refused every place there), and the screen margins of a word on the open page (7 % of the width) left no room left of
+    // the face in P3's column, which the camera shows enlarged: the word stays off the caption and off P3's face (keepOff)
     const m3 = comp.menace3?.(g), inP3 = ex.wordPanels?.[0] === "p3" && m3 && w3;
-    const lay = { words: inP3 ? { zones: [m3, null], parents: [w3, w4], near: { x: (m3.left + m3.right) / 2, y: m3.bottom - 0.12 * H }, near2: null }
+    const lay = { words: inP3 ? { zones: [m3, null], parents: [w3, w4], near: { x: (m3.left + m3.right) / 2, y: m3.bottom - 0.12 * H }, near2: null, cover: () => 0, mx: 0.03 * W, my: 0.03 * H }
       : { zones: [z2, null], parents: [w2, w4], near: { x: (z2.left + z2.right) / 2 - 0.05 * W, y: 0.4 * H }, near2: null } };
     let box4 = null;
+    // v6 (judge v5 D5: the sound word sat on his mouth while his line was read): P3's face (the crop's middle) is kept off
+    const p3Face = (() => {
+      if (!s3) return null;
+      const hs = g.sh * (g.kind === "frame" ? 0.32 : 0.14) * cu.scale * 0.62, cx = s3.w * 0.68, cy = s3.top + s3.h * 0.5;
+      return { x: cx - hs * 0.75, y: cy - hs * 0.9, w: hs * 1.5, h: hs * 1.6 };
+    })();
     const layoutText = () => {
       const t = layRibbon(els, W, H, rib, comp.text(g), span, bw);
       lay.titleBox = t.titleBox; lay.kickBox = t.kickBox;
+      lay.keepOff = p3Face ? [p3Face] : [];
       let capBottom = 0;
       if (c) {
         // the caption: at the top of P3, left of the column gutter
         const top = Math.max(P.gy(0), P.meet.y) + 0.045 * H, left = 0.035 * W, bottom = 0.6 * H;
-        lay.balloon = layCaption(c, W, H, { left, right: P.gx(bottom) - 0.04 * W, top, bottom });
+        // v6 (judge v5 D12: 17 px letters in the whole-page view): the caption's lettering a third bigger
+        lay.balloon = layCaption(c, W, H, { left, right: P.gx(bottom) - 0.04 * W, top, bottom }, 1.3);
         capBottom = lay.balloon.y + lay.balloon.h;
       }
       if (!inset) return;
@@ -218,7 +230,6 @@ export const page = {
       const m = 0.06 * box4.h;
       lay.words.zones[1] = { left: box4.x + m, right: box4.x + box4.w - m, top: box4.y + m, bottom: box4.y + box4.h - m };
       lay.words.near2 = { x: box4.x + box4.w / 2, y: box4.y + box4.h / 2 };
-      lay.keepOff = [];
     };
     layoutText();
     onFonts(H, root, layoutText);
@@ -280,6 +291,12 @@ export const page = {
       const s = Math.max(3, Math.min(W, H) * 0.007);
       const kickP = (n, dx, dy, at, ms = 300) => n && once(n, [{ transform: "none" }, { transform: `translate(${px(dx)}, ${px(dy)})`, offset: 0.3 }, { transform: "none" }], at, ms, offsetMs);
       kickP(j1, -s * 2.2, -s * 1.4, C); kickP(j2, s * 2.4, -s * 1.2, C); kickP(j3, -s * 1.6, s * 2.2, C);
+      // v6 (judge v5 shared item 4: the page's figure never acted): he is struck into the panel (a squash from his feet and
+      // a lean back), and turns a little toward the reader when the camera pulls out to the page
+      figEl.style.transformOrigin = "50% 100%";
+      once(figEl, [{ transform: "none" }, { transform: "scale(1.07, 0.93) rotate(-2deg)", offset: 0.25 }, { transform: "scale(0.97, 1.03) rotate(1deg)", offset: 0.6 }, { transform: "none" }], C, 420, offsetMs, "cubic-bezier(.3,0,.4,1)");
+      const pgStop = ex.stops.find((x) => x.panel === "page");
+      if (pgStop && pgStop.at - pgStop.ms >= C + 440) once(figEl, [{ transform: "none" }, { transform: "rotate(1.6deg) scale(1.02)", offset: 0.5 }, { transform: "none" }], pgStop.at - pgStop.ms, Math.max(400, Math.min(1400, X - pgStop.at)), offsetMs, "cubic-bezier(.45,0,.55,1)");
       // the stage: the clash shake; the page turn at the exit (round its left edge, swinging toward the viewer and away)
       const base = (x = 0, y = 0, r = 0) => `perspective(${px(2.2 * W)}) translate(${px(x)}, ${px(y)}) rotateY(${r}deg)`;
       stage.style.transformOrigin = `0px ${px(H / 2)}`;

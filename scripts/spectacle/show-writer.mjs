@@ -12,7 +12,7 @@ import { MODULE_ID } from "../constants.mjs";
 import { stageWriter } from "../writer.mjs";
 import { startShow, stopShow, clampLead, clampLength, normalizeShow } from "./show-state.mjs";
 import { vsPayload } from "./cast-pure.mjs";
-import { introPayload, introVariantOf } from "./intro-data.mjs";
+import { introPayload, introVariantOf, withColors } from "./intro-data.mjs";
 import { resolveVariant, pushRecent, cleanVariant } from "./intro-variants.mjs";
 import { recordsOf, recordOf, introOf, ownIntroOf, docsOf } from "./adapter.mjs";
 import { tableNow, readShow, breakActive, SHOW_SETTING } from "./player.mjs";
@@ -62,7 +62,9 @@ async function opIntro(op) {
   // the variant is chosen HERE, once, and travels in the payload: every seat plays the same one
   const recent = get("introRecent", []);
   const { variant } = resolveVariant({ requested: op.variant, own: introVariantOf(record, intro, own), recent: Array.isArray(recent) ? recent : [] });
-  const payload = introPayload(record, intro, own, variant);
+  // v6: api.intro.play's colour overrides (each "" = the character's own)
+  const tint = { color: op.color, color2: op.color2 };
+  const payload = introPayload(record, withColors(intro, tint), withColors(own, tint), variant);
   const show = await write({ kind: "intro", combatId: null, sceneId: token?.parent?.id ?? null, payload });
   try { await game.settings.set(MODULE_ID, "introRecent", pushRecent(recent, variant)); } catch (e) { console.warn(`${MODULE_ID} | intro rotation`, e); }
   return { ok: true, id: show.id, at: show.at, variant };
@@ -93,7 +95,8 @@ async function handleShowQuery(op, { user } = {}) {
   if (!user?.isGM) throw new Error("notPermitted");
   if (stageWriter()?.id !== game.user.id) throw new Error("notWriter");
   // a remote GM never triggers the automatic path: that one is the writer's own reaction to the round change
-  const clean = { type: op?.type, combatId: typeof op?.combatId === "string" ? op.combatId : null, uuid: typeof op?.uuid === "string" ? op.uuid : null, force: op?.force === true, variant: cleanVariant(op?.variant) };
+  const clean = { type: op?.type, combatId: typeof op?.combatId === "string" ? op.combatId : null, uuid: typeof op?.uuid === "string" ? op.uuid : null, force: op?.force === true, variant: cleanVariant(op?.variant),
+    color: typeof op?.color === "string" ? op.color : "", color2: typeof op?.color2 === "string" ? op.color2 : "" };
   return applyHere(clean);
 }
 

@@ -21,7 +21,7 @@
 import { lengthShare } from "./vs-layout.mjs";
 import { MODULE_ID } from "../constants.mjs";
 import { el, svgEl, px, anim, track, once, EASE_OUT, EASE_IN, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl } from "./intro-kit.mjs";
+  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl, INK, PAPER } from "./intro-kit.mjs";
 
 const SMASH = "cubic-bezier(.08,.82,.17,1)";   // the zoom out: almost all of it in the first frames
 const SLIT = 0.2;
@@ -124,7 +124,9 @@ export const smash = {
     const drift = el("div", "mth-in-drift"), figEl = el("div", `mth-in-fig is-${g.kind}`);
     Object.assign(figEl.style, { left: px(fig.x), top: px(fig.y), width: px(fig.w), height: px(fig.h) });
     fig.canvas.className = "mth-in-pic";
-    figEl.append(fig.canvas); drift.append(figEl); stage.append(drift);
+    const beat = el("div", "mth-in-drift");                                     // v6: the lurch on every lub (its own layer)
+    figEl.append(fig.canvas); beat.append(figEl); drift.append(beat); stage.append(drift);
+    beat.style.transformOrigin = `${px(g.head.x)} ${px(H)}`;
     drift.style.transformOrigin = `${px(g.head.x)} ${px(H)}`;
     const words = layerEl();                                                    // the sound words: inside the composition
     stage.append(words);
@@ -173,7 +175,8 @@ export const smash = {
         const r = comp.balloon(g, face);
         side = r.side;
         // on the upper bar: placed as high as it goes (its tail reaches down to the mouth)
-        lay.balloon = layBalloon(b, W, H, { x: face.x, y: r.top }, r, r.side, mouthOf(g));
+        // v6 (judge v5 shared item 1): the film's own speech form, a black balloon keylined in the name's colour
+        lay.balloon = layBalloon(b, W, H, { x: face.x, y: r.top }, r, r.side, mouthOf(g), { fill: INK, ink: pal.secLit, text: PAPER });
       }
       // the trace on the other side of the head from the balloon
       const clear = 0.07 * W + 0.04 * g.h;
@@ -248,11 +251,15 @@ export const smash = {
       // between the beats the figure breathes (judge v4 D3: a frozen screen between the late, slow beats)
       const breath = 1300, nb = Math.floor((X - C - 300) / breath);
       figEl.style.transformOrigin = "50% 100%";
-      if (nb >= 1) figEl.animate([{ transform: "scale(1, 1)" }, { transform: "scale(1.012, 1.018)" }], { duration: breath, delay: C + 300 - offsetMs, iterations: nb, direction: "alternate", easing: "cubic-bezier(.45,0,.55,1)" });
+      // v6 (judge v5 shared item 4: the breathing was not visible): a deeper breath, and he lurches on every lub
+      for (const p of ex.pulses) { const room = roomAfter(p); if (p > C + 300 && room >= 200) once(beat, [{ transform: "scale(1, 1)" }, { transform: "scale(1.035, 1.05)", offset: 0.3 }, { transform: "scale(1, 1)" }], p, Math.min(320, room - 40), offsetMs, "cubic-bezier(.2,.7,.3,1)"); }
+      if (nb >= 1) figEl.animate([{ transform: "scale(1, 1)" }, { transform: "scale(1.022, 1.034)" }], { duration: breath, delay: C + 300 - offsetMs, iterations: nb, direction: "alternate", easing: "cubic-bezier(.45,0,.55,1)" });
       flashes.forEach((t, i) => { const gap = (flashes[i + 1] ?? E) - t; if (gap > 40) once(headDot, [{ transform: "scale(2.2)", opacity: 1 }, { transform: "scale(1)", opacity: 0.55 }], t, Math.min(260, gap - 20), offsetMs, "cubic-bezier(.2,.7,.3,1)"); });
       // the gleam: a glint sweeps across the slit before the last heartbeats
       once(gleam, [{ transform: `translateX(${px(-0.15 * W)}) skewX(-20deg)`, opacity: 0.9 }, { transform: `translateX(${px(1.1 * W)}) skewX(-20deg)`, opacity: 0.9 }], Math.max(open, fly - 420), 260, offsetMs, "cubic-bezier(.5,0,.5,1)");
       // the growl in the lower bar (LETR, on the shared clock; it leaves with the bar)
+      // v6 (judge v5 D11: the growl was cut by its own bars as they opened): its layer is gone before the bars fly
+      anim(barLayer, [{ opacity: 1 }, { opacity: 0 }], fly - 110, 90, offsetMs, "linear");
       const bwd = barWord(ctx.letters, seed, H, tl);
       if (bwd && ctx.letters?.play && offsetMs < bwd.t + bwd.opts.hold) {
         try { const h = ctx.letters.play(bwd.w.text, { ...bwd.w.play, ...bwd.opts, at: { x: W * 0.5, y: H / 2 + slit / 2 + 0.12 * H }, parent: barLayer, startAt: ctx.startPage + bwd.t }); if (h) (lay.handles ??= []).push(h); }
@@ -313,7 +320,9 @@ export const smash = {
         keys.push({ t: X, opacity: 1, easing: "linear" }, { t: Math.min(E, X + 120), opacity: 0 }, { t: E, opacity: 0 });
         return keys;
       };
-      if (b) track(b.balloon, E, offsetMs, hideKeys(false));
+      // v6 (judge v5 D6: a long quote was gone 1.7 s after it was complete): the balloon stays over the end card (it is on
+      // the frame, over the bars) until the card fades
+      if (b) track(b.balloon, E, offsetMs, [{ t: 0, opacity: 1 }, { t: fadeAt, opacity: 1, easing: "linear" }, { t: gone, opacity: 0 }, { t: E, opacity: 0 }]);
       track(words, E, offsetMs, hideKeys(true));
       // the focus lines: shown from the smash, one set per pulse (a new set on every lub), flaring on the lub
       if (lines.length) {
@@ -334,7 +343,7 @@ export const smash = {
       if (lines.length) { speeds.style.transformOrigin = `${px(face.x)} ${px(face.y)}`; anim(speeds, [{ transform: "rotate(0deg)" }, { transform: `rotate(${(4 + 0.8 * (E - C) / 1000).toFixed(2)}deg)` }], C, Math.max(1, E - C), offsetMs, "linear"); }
       // the name crashes into the bar from huge; a bump on every lub; the plate stamps up over the bar's edge
       // v5 (judge v4 D9: buried under the hit's lines): the name crashes in once the impact has gone
-      const crash = C + 230;
+      const crash = C + 290;                                                       // v6: after the impact's rings (judge v5: a frame over the name)
       anim(titleEl, [{ transform: "scale(3.2)", opacity: 0 }, { transform: "scale(0.93)", opacity: 1, offset: 0.55 }, { transform: "scale(1)", opacity: 1 }], crash, 300, offsetMs, "cubic-bezier(.2,.9,.25,1)");
       if (kick) anim(kick, [{ transform: "translateY(60%) scale(1.5)", opacity: 0 }, { transform: "translateY(-6%) scale(0.95)", opacity: 1, offset: 0.55 }, { transform: "translateY(0%) scale(1)", opacity: 1 }], crash + 200, 240, offsetMs);
       for (const p of ex.pulses) {

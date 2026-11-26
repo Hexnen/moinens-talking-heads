@@ -188,18 +188,18 @@
   border-block: var(--in-bw) solid #0b0d16;
 }
 .mth-in-face {
-  position: absolute; inset: 0; background: #ffe72a;
+  position: absolute; inset: 0; background: var(--in-sec, #ffe72a);
   border-block: var(--in-bw) solid #0b0d16;
 }
 .mth-in-tbox { position: absolute; }
 .mth-in-title {
   position: absolute; left: 0; top: 0; line-height: .98; text-transform: uppercase; letter-spacing: .015em;
-  font-family: Titles, Comic, "Arial Narrow", sans-serif; color: #0b0d16; overflow-wrap: anywhere;
+  font-family: Titles, Comic, "Arial Narrow", sans-serif; color: var(--in-sec-ink, #0b0d16); overflow-wrap: anywhere;
   transform-origin: 30% 55%; will-change: transform;
 }
 .mth-in-kicker {
   position: absolute; white-space: nowrap; padding: .16em .5em .06em; line-height: 1; text-transform: uppercase;
-  font-family: Titles, Comic, sans-serif; letter-spacing: .06em; color: #ffe72a; background: #0b0d16;
+  font-family: Titles, Comic, sans-serif; letter-spacing: .06em; color: var(--in-sec-lit, #ffe72a); background: #0b0d16;
   border: max(2px, .1em) solid #0b0d16; box-shadow: max(3px, .14em) max(3px, .14em) 0 var(--in-accent);
   transform-origin: 20% 100%; will-change: transform;
 }
@@ -257,14 +257,14 @@
 /* page: the narration caption (a box, no tail), its text wiped on by a cover sliding off to the right */
 .mth-in-caption { position: absolute; pointer-events: none; }
 .mth-in-card {
-  position: absolute; inset: 0; overflow: hidden; background: #fff3b0; border: var(--in-cbw) solid #0b0d16;
+  position: absolute; inset: 0; overflow: hidden; background: var(--in-card, #fff3b0); border: var(--in-cbw) solid #0b0d16;
   box-shadow: max(4px, .5vh) max(4px, .5vh) 0 var(--in-accent); transform: rotate(-1.5deg); will-change: transform, opacity;
 }
 .mth-in-cquote {
   position: absolute; text-align: left; line-height: 1.14; text-transform: uppercase;
-  font-family: Comic, Titles, sans-serif; font-weight: bold; color: #0b0d16; overflow-wrap: anywhere;
+  font-family: Comic, Titles, sans-serif; font-weight: bold; color: var(--in-card-ink, #0b0d16); overflow-wrap: anywhere;
 }
-.mth-in-ccover { position: absolute; inset: 0; background: #fff3b0; transform: scaleX(0); transform-origin: 100% 50%; will-change: transform; }
+.mth-in-ccover { position: absolute; inset: 0; background: var(--in-card, #fff3b0); transform: scaleX(0); transform-origin: 100% 50%; will-change: transform; }
 /* v3 (dev/intro-variants-v3.md): every variant its own motion; solid shapes only (no gradient layers: a cold gradient stalled) */
 /* cut-in FLIGHT: speed streaks streaming past (a loop), the light bands of the passes, the afterimages */
 .mth-in-hsbox { position: absolute; inset: 0; pointer-events: none; opacity: .8; }
@@ -293,7 +293,7 @@
    keylined in paper), the heart's trace in the upper bar, the rings pulsing from the chest */
 .mth-in-ribbon.is-bar .mth-in-face { background: transparent; border-block-color: transparent; }
 .mth-in-ribbon.is-bar .mth-in-dup { display: none; }
-.mth-in-ribbon.is-bar .mth-in-title { color: #ffe72a; text-shadow: max(2px, .045em) max(2px, .045em) 0 var(--in-accent); }
+.mth-in-ribbon.is-bar .mth-in-title { color: var(--in-sec-lit, #ffe72a); text-shadow: max(2px, .045em) max(2px, .045em) 0 var(--in-accent); }
 .mth-in-ribbon.is-bar .mth-in-kicker { border-color: #fffdf3; }
 .mth-in-ecg { position: absolute; overflow: hidden; pointer-events: none; }
 .mth-in-ecgstrip { position: absolute; left: 0; top: 0; will-change: transform; }
@@ -303,10 +303,34 @@
 /* v5 (dev/intro-variants-v5.md) drop: the name on a black steel GIRDER (yellow extruded letters, lit edges), inked rocks */
 .mth-in-ribbon.is-girder .mth-in-face { background: #23262f; border-block-color: #0b0d16; box-shadow: inset 0 max(2px, .35vh) 0 #4b5060, inset 0 calc(-1 * max(2px, .35vh)) 0 #4b5060; }
 .mth-in-ribbon.is-girder .mth-in-dup { background: #0b0d16; }
-.mth-in-ribbon.is-girder .mth-in-title { color: #ffe72a; text-shadow: max(2px, .035em) max(2px, .035em) 0 var(--in-accent), max(3px, .065em) max(3px, .065em) 0 #0b0d16; }
+.mth-in-ribbon.is-girder .mth-in-title { color: var(--in-sec-lit, #ffe72a); text-shadow: max(2px, .035em) max(2px, .035em) 0 var(--in-accent), max(3px, .065em) max(3px, .065em) 0 #0b0d16; }
 .mth-in-ribbon.is-girder .mth-in-kicker { border-color: #fffdf3; }
 .mth-in-rock { position: absolute; overflow: visible; will-change: transform; }
 /* v5 cut-in: the sonic boom's cone of air behind him on a boost */
 .mth-in-boom { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; opacity: 0; will-change: transform, opacity; }
 /* the intro window: the variant row's eye */
 .mth-intro-form .mth-in-vprev { flex: 0 0 auto; width: auto; padding: 0 .6em; }
+/* v6 (dev/intro-variants-v6.md) drop: the floor behind the girder (rocks that fall past it), comic dust balls thrown out where a rock lands */
+.mth-in-floor { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+.mth-in-dust { position: absolute; pointer-events: none; }
+.mth-in-dball { position: absolute; left: 50%; top: 50%; width: 28%; height: 28%; margin: -14% 0 0 -14%; border-radius: 50%; background: #fffdf3; border: max(2px, .24vh) solid #0b0d16; opacity: 0; will-change: transform, opacity; }
+.mth-in-dball:nth-child(2n) { width: 20%; height: 20%; margin: -10% 0 0 -10%; background: #e9e1cc; }
+.mth-in-dball:nth-child(3n) { width: 34%; height: 34%; margin: -17% 0 0 -17%; }
+/* v6 the intro window: two colours (hex + picker) and the sampler (the pose, "pick into", suggested swatches) */
+.mth-intro-form .mth-ic-color input[type="color"] { flex: 0 0 34px; width: 34px; height: 26px; padding: 1px; border-radius: 4px; }
+.mth-intro-form .mth-ic-color.is-target label { font-weight: 700; }
+.mth-intro-form .mth-ic-color.is-target input[type="color"] { outline: 2px solid var(--color-warm-2, #ff6400); outline-offset: 1px; }
+.mth-intro-form .mth-ic-sampler { margin: 4px 0 8px; padding: 6px 8px 8px; border: 1px solid var(--color-border-light-2, #7a7971); border-radius: 6px; display: flex; flex-direction: column; gap: 6px; }
+.mth-intro-form .mth-ic-sampler legend { padding: 0 4px; font-weight: 700; }
+.mth-intro-form .mth-ic-into, .mth-intro-form .mth-ic-swatches { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mth-intro-form .mth-ic-into > span, .mth-intro-form .mth-ic-swatches > span { flex: 0 0 auto; font-size: var(--font-size-12, 12px); opacity: .85; }
+.mth-intro-form .mth-ic-into button { flex: 0 0 auto; width: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 .7em; line-height: 24px; height: 26px; }
+.mth-intro-form .mth-ic-into button.active { box-shadow: 0 0 0 2px var(--color-warm-2, #ff6400) inset; font-weight: 700; }
+.mth-intro-form .mth-ic-chip { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .55); box-shadow: 0 0 0 1px rgba(255, 255, 255, .35); }
+.mth-intro-form .mth-ic-stage { position: relative; display: flex; justify-content: center; align-items: center; min-height: 60px; border-radius: 4px; background: #2b2e36; }
+.mth-intro-form .mth-ic-pic { display: block; max-width: 100%; cursor: crosshair; }
+.mth-intro-form .mth-ic-pic.is-foreign { cursor: default; }
+.mth-intro-form .mth-ic-loupe { position: absolute; pointer-events: none; padding: 2px 6px; border-radius: 4px; border: 2px solid #fffdf3; box-shadow: 0 0 0 1px #0b0d16, 0 2px 6px rgba(0, 0, 0, .5); font: 700 11px/1.2 var(--font-mono, monospace); }
+.mth-intro-form .mth-ic-empty { margin: 8px; text-align: center; color: #e8e6df; }
+.mth-intro-form .mth-ic-swatch { flex: 0 0 26px; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 5px; border: 1px solid rgba(0, 0, 0, .6); box-shadow: 0 0 0 1px rgba(255, 255, 255, .3) inset; }
+.mth-intro-form .mth-ic-swatch:hover, .mth-intro-form .mth-ic-swatch:focus-visible { outline: 2px solid var(--color-warm-2, #ff6400); outline-offset: 1px; }

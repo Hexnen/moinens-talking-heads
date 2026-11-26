@@ -10,7 +10,8 @@ import { stageWriter } from "../writer.mjs";
 import { LENGTH, LEAD, expectVs, expectWhy, startShow, showIsMine, tailOf, isLive } from "./show-state.mjs";
 import { vsPayload, payloadImages } from "./cast-pure.mjs";
 import { registerShowWriter, showOp, vsFlag } from "./show-writer.mjs";
-import { recordsOf, recordOf, seenHere, sidesApi } from "./adapter.mjs";
+import { recordsOf, recordOf, seenHere, sidesApi, introOf, ownIntroOf } from "./adapter.mjs";
+import { cleanIntro, withColors } from "./intro-data.mjs";
 import * as P from "./player.mjs";
 import { placeholderVs, placeholderIntro } from "./look-placeholder.mjs";
 import { comicVs } from "./look-vs.mjs";
@@ -118,18 +119,24 @@ export function spectacleApi() {
     },
     intro: {
       /** GM: a character's intro for everyone (Token / TokenDocument / Actor / UUID). variant: one of api.intro.variants
-       *  (default: the character's own choice, else a rotation that avoids the last ones played in this world). */
-      play: async (target, { variant = "" } = {}) => {
+       *  (default: the character's own choice, else a rotation that avoids the last ones played in this world). v6: color /
+       *  color2 ("#rrggbb") override the character's primary / secondary colour for this intro ("" = its own). */
+      play: async (target, { variant = "", color = "", color2 = "" } = {}) => {
         let doc = typeof target === "string" ? await fromUuid(target) : target;
         doc = doc?.document ?? doc;
         if (!doc?.uuid) throw new Error("notActor");
-        return showOp({ type: "intro", uuid: doc.uuid, variant: cleanVariant(variant) });
+        const c = cleanIntro({ color, color2 });
+        return showOp({ type: "intro", uuid: doc.uuid, variant: cleanVariant(variant), color: c.color, color2: c.color2 });
       },
       /** The intro variants' ids. */
       variants: [...INTRO_VARIANTS],
       stop: () => showOp({ type: "stop" }),
       /** This screen only, nothing written. */
-      preview: async (target, { variant = "" } = {}) => previewIntro(typeof target === "string" ? await fromUuid(target) : target, null, null, cleanVariant(variant)),
+      preview: async (target, { variant = "", color = "", color2 = "" } = {}) => {
+        const doc = typeof target === "string" ? await fromUuid(target) : target;
+        const tint = cleanIntro({ color, color2 });
+        return previewIntro(doc, tint.color || tint.color2 ? withColors(introOf(doc), tint) : null, tint.color || tint.color2 ? withColors(ownIntroOf(doc), tint) : null, cleanVariant(variant));
+      },
       /** The "Character intro" window (GM, or the owner). */
       edit: (target) => openIntroConfig(target)
     },

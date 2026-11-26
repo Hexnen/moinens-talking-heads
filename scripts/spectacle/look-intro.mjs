@@ -23,7 +23,7 @@
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square (.mth-intro-probe) cuts in at the
 // show's start, top-left (dev/spectacle-sync.mjs reads x 10, y 10).
 import { normalizeTimeline } from "./timeline.mjs";
-import { introPalette, introText, introComposition, ribbonAt, variantBeats } from "./intro-layout.mjs";
+import { introPalette, introText, introComposition, ribbonAt, variantBeats, wordColors } from "./intro-layout.mjs";
 import { scoreOf } from "./intro-score.mjs";
 import { playable } from "./intro-variants.mjs";
 import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
@@ -39,17 +39,22 @@ export const VARIANT_LOOKS = Object.freeze({ "cut-in": cutIn, drop: dropIn, smas
 const variantOf = (p) => VARIANT_LOOKS[playable(p?.variant)] ?? cutIn;
 const wordsOf = (p) => (p?.quote ? p.quote.split(/\s+/).filter(Boolean) : []);
 /** The variant's own score (intro-score.mjs): its events over the whole show, from the timeline and the texts. */
+/** v6: the variant's word look in this show's colours (intro-layout wordColors: its own default when the colour that
+ *  feeds it was not picked); the id carries the colours (the spot search's box memo). */
+const lookFor = (V, pal) => { if (!V.wordLook) return null; const colors = wordColors(V.id, pal); return { ...V.wordLook, colors, id: `${V.wordLook.id}:${colors.join("")}` }; };
 const scoreFor = (V, tl, p, pose) => scoreOf(V.id, tl, { words: wordsOf(p).length, pose, quote: wordsOf(p).length > 0, letters: introText(p).main.replace(/\s+/g, "").length });
 
 /* ---------------- the look ---------------- */
 function mountIntro(ctx, W, H, dpr, seed) {
   const { root, payload: p, timeline: tl } = ctx;
   const V = variantOf(p);
-  const pal = introPalette(p.color);
+  const pal = introPalette(p.color, p.color2);
   const { main, kicker } = introText(p);                                     // the name big, the title on the plate
   root.classList.add("mth-in", `mth-in-v-${V.id}`);
   root.dataset.variant = V.id;
-  for (const [k, v] of Object.entries({ base: pal.base, ray: pal.ray, dot: pal.dot, dark: pal.dark, accent: pal.accent })) root.style.setProperty(`--in-${k}`, v);
+  // v6: the secondary's roles too (styles/spectacle.css: the strip, the letters on black, the card, the text on them)
+  for (const [k, v] of Object.entries({ base: pal.base, ray: pal.ray, dot: pal.dot, dark: pal.dark, accent: pal.accent, sec: pal.sec, "sec-ink": pal.secInk,
+    "sec-lit": pal.secLit, card: pal.card, "card-ink": pal.cardInk })) root.style.setProperty(`--in-${k}`, v);
   if (probeOn()) root.append(el("div", "mth-intro-probe"));
   // layers: dim (the scene behind), cam > stage (the composition), over (a variant's own layer over it), fx (the impact
   // frame), letters (LETR words)
@@ -62,7 +67,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
   const ex = scoreFor(V, tl, p, !!posePic);
   const comp = introComposition(V.id, W, H, { quote: quoteWords.length > 0 });
   const g = figureGeom(pic, W, H, comp);
-  const S = { W, H, dpr, pal, comp, g, pic, posed: !!posePic, main, kicker, quoteWords, ex, rib: ribbonAt(W, H, comp.ribbon), seed, look: V.wordLook ?? null, layers: { root, dim, cam, stage, over, fx, letters } };
+  const S = { W, H, dpr, pal, comp, g, pic, posed: !!posePic, main, kicker, quoteWords, ex, rib: ribbonAt(W, H, comp.ribbon), seed, look: lookFor(V, pal), layers: { root, dim, cam, stage, over, fx, letters } };
   const lay = V.mount(ctx, S) ?? {};
   const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE) : null;
   return [...(hit ? [hit] : []), ...rumble(ctx, S, lay, seed), ...(lay.handles ?? [])];
@@ -84,9 +89,9 @@ function rumble(ctx, S, lay, seed) {
   if (!n) return [];
   const grow = (r, kx, ky) => r && { x: r.x - kx, y: r.y - ky, w: r.w + 2 * kx, h: r.h + 2 * ky };
   const keepOff = [faceZone(g, H), grow(lay.titleBox, W * 0.02, H * 0.03), grow(lay.kickBox, W * 0.01, H * 0.02), grow(lay.balloon, W * 0.01, H * 0.015), ...(lay.keepOff ?? [])];
-  const cover = (r) => figureCover(pic, g, r, Math.max(4, g.h * 0.022));
+  const cover = wl.cover ?? ((r) => figureCover(pic, g, r, Math.max(4, g.h * 0.022)));   // a variant whose word zone shows another view of the figure gives its own
   const near = wl.near ?? { x: g.x + g.w / 2, y: g.y + g.h * 0.55 };
-  const mx = Math.max(6, W * 0.07), my = Math.max(6, H * 0.05);
+  const mx = wl.mx ?? Math.max(6, W * 0.07), my = wl.my ?? Math.max(6, H * 0.05);       // a zone drawn under a camera gives its own margins
   const [z0, z1] = wl.zones;
   // one spot for the words of one parity: tried at the biggest of them, then smaller (the bigger ones dropped)
   const spotFor = (zone, idx, extra, nr) => {
@@ -110,6 +115,20 @@ function rumble(ctx, S, lay, seed) {
     spots.push(got ? got[0].r : null); parents.push(got ? got[1] : pA);
     if (got) busy.set(got[0], ex.menaceEnd[i] ?? ex.menace[i] + 1000);
   }
+  // v6 (judge v5 D9: the cut-in's third boost brought no word): a word left without a spot (bigger than the spot of its
+  // parity, or that spot still taken) gets a spot of its own at its own size, clear of every word standing with it
+  for (let i = 0; i < n; i++) {
+    if (spots[i]) continue;
+    const t = ex.menace[i], e = ex.menaceEnd[i] ?? t + 1000;
+    const alive = spots.filter((r, j) => r && j !== i && ex.menace[j] < e && (ex.menaceEnd[j] ?? ex.menace[j] + 1000) > t);
+    // v6 (page, P3 beside the caption: no word at 3 or 4.5 s): a word too big for every free place there is lettered
+    // smaller, down to two thirds of its size, before it is dropped
+    fit: for (const k of [1, 0.82, 0.66]) for (const [zone, parent, nr] of [[z0, pA, near], [z1 ?? z0, pB, z1 ? (wl.near2 ?? near) : near]]) {
+      if (!zone) continue;
+      const r = wordSpots({ W, H, zone, wordW: boxes[i].w * k, wordH: boxes[i].h * k, keepOff: [...keepOff, ...alive], cover, near: nr, mx, my })[0];
+      if (r) { spots[i] = k < 1 ? { ...r, k } : r; parents[i] = parent; break fit; }
+    }
+  }
   lay.spots = spots;
   return menace(ctx, H, seed, ex, spots, parents, wl.motion ?? null, look);
 }
@@ -129,7 +148,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const posePic = await load(payload.pose);
   const pic = posePic ?? (await load(payload.img));
   const comp = introComposition(V.id, W, H, { quote: wordsOf(payload).length > 0 });
-  const g = figureGeom(pic, W, H, comp), pal = introPalette(payload.color);
+  const g = figureGeom(pic, W, H, comp), pal = introPalette(payload.color, payload.color2);
   if (posePic) alphaOf(posePic);                                                // the rumble words' free-space mask
   for (const s of V.surfaces(W, H, pal, comp, g, pic)) {
     for (let done = false; !done;) { await idle(); if (late()) return; done = surfaceStep(s.key, s.w, s.h, s.painters, s.stripes); claimSurface(s.key, showId); }
@@ -143,7 +162,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const tl = normalizeTimeline(variantBeats(V.id, tableMs, reduced), tableMs, reduced);
   // the sound words (the pose's, and v5 the variant's own without a pose: a boost's boom, a debris rock, a heartbeat):
   // planned once here (the engine's settle memo serves the mount's play), one per idle slot
-  const ex = scoreFor(V, tl, payload, !!posePic), look = V.wordLook ?? null;
+  const ex = scoreFor(V, tl, payload, !!posePic), look = lookFor(V, pal);
   if (ex.menace.length && !reduced && L?.word && L?.measure && showId != null) {
     let words = [];
     try { words = rumbleWords(L, String(showId), ex.menace.length, ex.menaceKinds); } catch { /* the mount plans them */ }

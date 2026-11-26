@@ -236,8 +236,10 @@ await test("scores: every variant has its own events through the hold, more of t
       const tl = tlOf(v, ms), s = sc(ms);
       for (const t of events(v, s)) assert.ok(t >= 0 && t <= tl.exitMs, `${v} ${ms}: an event inside the show (${t})`);
       // the pose's words: each starts after the hit and leaves by the exit; never more than three
-      assert.ok(s.menace.length <= 3);
-      s.menace.forEach((t, i) => { assert.ok(t > tl.clashMs && s.menaceEnd[i] > t && s.menaceEnd[i] <= tl.exitMs, `${v} ${ms} word ${i}`); });
+      // v6: drop up to five words, smash up to four
+      assert.ok(s.menace.length <= (v === "drop" ? 5 : v === "smash" ? 4 : 3));
+      // v6: drop's last word stands into the exit and falls with its field (it never fades in place: judge v5 D10)
+      s.menace.forEach((t, i) => { const last = v === "drop" && i === s.menace.length - 1; assert.ok(t > tl.clashMs && s.menaceEnd[i] > t && s.menaceEnd[i] <= (last ? tl.endMs + 400 : tl.exitMs), `${v} ${ms} word ${i}`); });
       // v5: without the pose only the variant's own event words (a boost's boom, a big rock's debris, a late heartbeat)
       if (!pose) assert.ok(s.menaceKinds.every((k) => k !== "rumble"), `${v} ${ms}: no rumble without the pose ${s.menaceKinds}`);
       assert.equal(s.menaceKinds.length, s.menace.length);
@@ -281,7 +283,8 @@ await test("scores: the page reads P1, P2, P3 (a short intro: the whole page at 
     const tl = tlOf("page", ms), s = SC.pageScore(tl, { words: 6, pose, quote: true });
     const order = s.stops.map((x) => x.panel);
     // v5: when the camera cannot go down to P3 and still leave the caption its read time, it pulls out to the whole page
-    assert.deepEqual(order.slice(0, 3), ["p1", "p2", s.glance ? "page" : "p3"], `${ms}: ${order}`);
+    // v6: the glance goes down to P3 (his face and the caption), the page after it when there is time
+    assert.deepEqual(order.slice(0, 3), ["p1", "p2", "p3"], `${ms}: ${order}`);
     assert.equal(s.glance, ms <= 3000, `${ms}: a glance only in a short intro`);
     assert.ok(s.stops.every((x, i) => i === 0 || x.at - x.ms >= s.stops[i - 1].at), `${ms}: one move at a time`);
     const p3 = s.stops[2];
@@ -313,7 +316,7 @@ await test("mount: every variant x picture kind x length: plays its variant, mor
     // smash: the growl in the lower bar before the hit (any picture), gone with the bar
     for (const p of def.plays.filter((q) => String(q.o.seed).startsWith("bar:"))) assert.ok(v === "smash" && p.o.startAt - 1000 + p.o.hold < def.tl.clashMs, `${v}: the bar word before the hit`);
     if (pic === "sil") assert.equal(rumble.length, 0, `${v}: no picture, no pose`);
-    for (const p of rumble) assert.ok(p.o.startAt - 1000 + p.o.hold <= def.tl.exitMs, `${v}: a rumble word leaves by the exit`);
+    for (const p of rumble) if (v !== "drop" || p !== rumble.at(-1)) assert.ok(p.o.startAt - 1000 + p.o.hold <= def.tl.exitMs, `${v}: a rumble word leaves by the exit`);
     // two words at one spot never stand at once (no word on a word); every spot clear of the window's edges (the push)
     for (const [i, p] of rumble.entries()) for (const q of rumble.slice(i + 1)) {
       if (Math.hypot(p.o.at.x - q.o.at.x, p.o.at.y - q.o.at.y) < 1) assert.ok(p.o.startAt + p.o.hold + 260 <= q.o.startAt + 1, `${v}/${pic}: two rumble words at one spot at once ${JSON.stringify(rumble.map((r) => [r.o.at, r.o.startAt, r.o.hold, r.o.seed]))}`);
@@ -416,7 +419,9 @@ await test("v4 scores: the flight's boosts come with length, clear of the gusts;
   for (const ms of [2500, 3000, 4500, 6000, 8000]) {
     const tl = tlOf("smash", ms), s = SC.smashScore(tl, { words: 6 });
     // the lubs before the first insert slow down (each gap at least the one before)
-    const pre = s.pulses.filter((p) => !s.inserts.length || p < s.inserts[0].t), gaps = pre.slice(1).map((p, i) => p - pre[i]);
+    // (v6: up to the rally, the last SC.HEART.rally ms of a long hold, where it races into the end card)
+    const rallyAt = tl.exitMs - (tl.exitMs - tl.clashMs >= 2 * SC.HEART.rally ? SC.HEART.rally : -1e9);
+    const pre = s.pulses.filter((p) => (!s.inserts.length || p < s.inserts[0].t) && p <= rallyAt), gaps = pre.slice(1).map((p, i) => p - pre[i]);
     assert.ok(gaps.every((g, i) => i === 0 || g >= gaps[i - 1]), `${ms}: the heart slows ${gaps}`);
     assert.equal(s.dubs.length, s.pulses.length);
     s.pulses.forEach((p, i) => assert.ok(s.dubs[i] > 0 && p + s.dubs[i] < (s.pulses[i + 1] ?? tl.exitMs), `${ms}: the dub before the next lub`));
@@ -506,7 +511,7 @@ await test("v5 scores: a sound word at 3 s with the pose in every variant; the b
   assert.ok(kinds("cut-in", 8000).length === 3 && kinds("cut-in", 8000).every((k) => k === "sonicboom"), "three boosts, three booms");
   assert.ok(kinds("drop", 8000).length >= 1 && kinds("drop", 8000).every((k) => k === "debris"), "debris words on the big rocks");
   assert.deepEqual(kinds("smash", 4500), ["heartbeat"], "a heartbeat word on a late lub");
-  assert.deepEqual(kinds("page", 8000), [], "the page's words are the pose's only");
+  assert.deepEqual(kinds("page", 8000), ["whump"], "v6: without the pose the page's hit word");
   // drop: the girder lands with him, the first letter right after; the balloon drops right after the hit
   const tl = tlOf("drop", 4500), d = SC.dropScore(tl, { words: 6, letters: 8 });
   assert.equal(d.ledgeAt + SC.GRAVITY.girder, Math.round(tl.clashMs));
@@ -538,7 +543,7 @@ await test("v5 impacts and looks: no impact frame type, panel style or word look
   for (const v of V.INTRO_VARIANTS) {
     const r = mount(pay(v), 8000), w = r.plays.filter((p) => !String(p.o.seed).startsWith("bar:"));
     assert.ok(w.length >= 1, `${v}: words at 8 s`);
-    for (const p of w) { const L = IN.VARIANT_LOOKS[v].wordLook; assert.equal(p.o.in, L.in); assert.equal(p.o.holdKind, L.holdKind); assert.equal(p.o.out, L.out); assert.deepEqual(p.o.colors, L.colors); }
+    for (const p of w) { const L = IN.VARIANT_LOOKS[v].wordLook; assert.equal(p.o.in, L.in); assert.equal(p.o.holdKind, L.holdKind); assert.equal(p.o.out, L.out); assert.deepEqual(p.o.colors, IL.wordColors(v, IL.introPalette(pay(v).color, pay(v).color2))); }
   }
 });
 

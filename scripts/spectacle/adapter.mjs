@@ -94,7 +94,9 @@ export function recordOf(target, sides = null) {
     protoSrc: proto?.texture?.src ?? "",
     actorImg: actor?.img ?? "",
     color: introOf(target).color,
-    ownColor: ownIntroOf(target).color
+    ownColor: ownIntroOf(target).color,
+    color2: introOf(target).color2,
+    ownColor2: ownIntroOf(target).color2
   };
   if (side !== undefined) r.side = side;
   if (!Number.isFinite(r.members)) delete r.members;

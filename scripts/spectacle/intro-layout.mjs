@@ -141,22 +141,117 @@ function unred(hex, max = 0.62) {
 /** The VS heroes' blue panel: the default and the panel of a yellow character (a yellow panel turns olive). */
 export const HERO_PANEL = Object.freeze({ base: "#1c4c9c", ray: "#2f6fd0", dot: "#6f9cf0", dark: "#0b1a3a" });
 
+/* v6 (dev/intro-variants-v6.md): TWO colours. The PRIMARY (`color`, the one key a single saved colour always had) is the
+   panel's: its base, rays, dots, the dark field and the accent (the duplicate block under the name, the figure's
+   duplicate, the plate's shadow). The SECONDARY (`color2`) is the signature colour that v5 drew in Invincible yellow: the
+   name's strip or the name's letters, the title plate's letters, the caption card, a variant's own marks (cut-in's boom,
+   smash's heart trace) and each variant's sound-word colours (wordColors: each variant derives them its own way).
+   "" = the default look of that role, so a show with no colours draws what v5 drew. Text stays readable whatever is
+   picked: ink or paper by contrast on a secondary fill, the secondary lifted until it reads on black where it is
+   lettering, the card always light, and a secondary that would melt into the accent moves the accent. Lettering never
+   turns pink (the owner: OKLCH hue 290..360 / 0..15, chroma >= 0.04, lightness >= 0.3): only the colours derived for
+   lettering are moved out of the band; a fill keeps the colour picked. */
+export const SECONDARY = "#ffe72a", CARD = "#fff3b0", INK_HEX = "#0b0d16", PAPER_HEX = "#fffdf3", GIRDER = "#23262f";
+const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+/** WCAG relative luminance of #rrggbb. */
+export const luminance = (hex) => { const [r, g, b] = hexRgb(hex).map(lin); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+/** WCAG contrast ratio of two colours (1 .. 21). */
+export const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+/** Ink or paper, whichever reads better on `bg`. */
+export const inkOn = (bg) => (contrast(bg, INK_HEX) >= contrast(bg, PAPER_HEX) ? INK_HEX : PAPER_HEX);
+/** OKLCH of #rrggbb: { L, C, h } (h in degrees). */
+export function oklchOf(hex) {
+  const [r, g, b] = hexRgb(hex).map(lin);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return { L, C: Math.hypot(A, B), h: ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360 };
+}
+/** Pink or magenta lettering (the owner's band). */
+export const isPink = (hex) => { const o = oklchOf(hex); return o.C >= 0.04 && o.L >= 0.3 && (o.h >= 290 || o.h <= 15); };
+const hsl = (h, s, l) => rgbHex(hslRgb(((h % 360) + 360) % 360, clamp(s, 0, 1), clamp(l, 0, 1)));
+/** A lettering colour moved out of the pink band: its hue turned the shortest way out (toward violet-blue or toward
+ *  orange), its saturation and lightness kept. */
+export function unpink(hex) {
+  if (!isPink(hex)) return hex;
+  const [h, s, l] = rgbHsl(hexRgb(hex));
+  for (let d = 3; d <= 180; d += 3) for (const sg of [1, -1]) { const c = hsl(h + sg * d, s, l); if (!isPink(c)) return c; }
+  return hsl(h, 0, l);
+}
+/** The colour lightened (same hue) until it reaches contrast `min` against `bg` (lettering on black). */
+export function liftTo(hex, bg, min) {
+  const [h, s, l0] = rgbHsl(hexRgb(hex));
+  for (let l = l0; l <= 1.0001; l += 0.02) { const c = hsl(h, s, l); if (contrast(c, bg) >= min) return c; }
+  return PAPER_HEX;
+}
+/** A colour as lettering on the girder's steel: lifted to 4.5:1 and out of the pink band (turning the hue out of pink can
+ *  darken it, e.g. a magenta into a deep violet: lifted again until both hold). */
+export function litOnSteel(hex) {
+  // a red: taken to full saturation and a little toward orange before it is lifted (a full red-orange reads red; a red
+  // lifted at its own saturation turns salmon pink)
+  const [h0, s0] = rgbHsl(hexRgb(hex)), red = s0 >= 0.2 && (h0 >= 335 || h0 < 26);
+  let c = unblush(unpink(liftTo(red ? hsl(12, 1, 0.45) : hex, GIRDER, 4.5)));
+  for (let i = 0; i < 6 && (contrast(c, GIRDER) < 4.5 || isPink(c)); i++) c = unblush(unpink(liftTo(c, GIRDER, 4.5)));
+  return contrast(c, GIRDER) >= 4.5 && !isPink(c) ? c : PAPER_HEX;
+}
+/** v6 (live: a red secondary lettered the name and the words in salmon pink): a LIGHT red reads pink although its OKLCH
+ *  hue (about 25) is outside the pink band, so lettering that is red-hued, not fully saturated and lighter than `maxL`
+ *  turns to orange (HSL hue 30, its saturation and lightness kept). A full-saturation red-orange up to lightness 0.62 stays. */
+export function unblush(hex, maxL = 0.45) {
+  const [h, s, l] = rgbHsl(hexRgb(hex));
+  return s >= 0.2 && (h >= 335 || h < 26) && (l > 0.62 || (l > maxL && s < 0.9)) ? hsl(30, s, l) : hex;
+}
+/** Two colours that would melt into each other where they touch (the strip and its duplicate block). */
+export const tooClose = (a, b) => { const d = Math.abs(rgbHsl(hexRgb(a))[0] - rgbHsl(hexRgb(b))[0]) % 360; return contrast(a, b) < 1.6 && Math.min(d, 360 - d) < 45; };
+
 /**
- * Panel colours from the character's colour (#rrggbb or ""): { base, ray, dot, dark, accent }. accent = the colour of
- * the ribbon's duplicate block, the figure's duplicate and the balloon's keyline accent (safeAccent: never a
- * saturated red); base / ray / dot = the panel in the colour's hue, dark enough under white and yellow; red hues are
- * pulled toward crimson (red share < 0.62 on every panel colour).
+ * Colours from the character's two colours (#rrggbb or ""). From the PRIMARY, as v5: { base, ray, dot, dark, accent }
+ * (accent = safeAccent, never a saturated red; base / ray / dot = the panel in its hue, dark enough under white and
+ * yellow; red hues pulled toward crimson, red share < 0.62; a yellow primary keeps the hero blue panel). From the
+ * SECONDARY: sec (the signature fill, red-guarded like the panel: it is a wide strip), secInk (the text on it: ink or
+ * paper), secLit (the secondary as LETTERING on black: lifted to 4.5:1 on the girder's steel, never pink), card (the
+ * caption card: the secondary's light tint), cardInk (its text). c1 / c2: whether each colour was picked.
  */
-export function introPalette(color) {
-  const accent = safeAccent(color);
-  if (!accent) return { ...HERO_PANEL, accent: "#3465a3" };
-  const [h, s0, l0] = rgbHsl(hexRgb(accent));
-  const grey = s0 < 0.12;
-  if (!grey && h >= 38 && h <= 78) return { ...HERO_PANEL, accent };              // yellow: the hero blue panel, the accent stays
-  const s = grey ? 0.06 : clamp(s0, 0.45, 0.82);
-  const at = (l, k = 1) => unred(rgbHex(hslRgb(h, s * k, l)));
-  void l0;
-  return { base: at(0.27), ray: at(0.37), dot: at(0.56, 0.9), dark: at(0.12), accent };
+export function introPalette(color, color2 = "") {
+  const sec0 = typeof color2 === "string" && /^#[0-9a-f]{6}$/i.test(color2) ? color2.toLowerCase() : "";
+  const accent0 = safeAccent(color);
+  let out;
+  if (!accent0) out = { ...HERO_PANEL, accent: "#3465a3" };
+  else {
+    const [h, s0] = rgbHsl(hexRgb(accent0));
+    const grey = s0 < 0.12;
+    if (!grey && h >= 38 && h <= 78) out = { ...HERO_PANEL, accent: accent0 };       // yellow: the hero blue panel, the accent stays
+    else {
+      const s = grey ? 0.06 : clamp(s0, 0.45, 0.82);
+      const at = (l, k = 1) => unred(rgbHex(hslRgb(h, s * k, l)));
+      out = { base: at(0.27), ray: at(0.37), dot: at(0.56, 0.9), dark: at(0.12), accent: accent0 };
+    }
+  }
+  if (!sec0) return { ...out, sec: SECONDARY, secInk: INK_HEX, secLit: SECONDARY, card: CARD, cardInk: INK_HEX, c1: !!accent0, c2: false };
+  const sec = unred(sec0);
+  const [sh, ss, sl] = rgbHsl(hexRgb(sec));
+  // a secondary that would melt into the accent (the strip's duplicate block, the plate's shadow): the accent steps away
+  if (tooClose(sec, out.accent)) { const [ah, as] = rgbHsl(hexRgb(out.accent)); out.accent = hsl(ah, as, sl > 0.5 ? 0.3 : 0.74); }
+  const card = hsl(sh, Math.min(ss, 0.9), Math.max(0.86, sl));
+  return { ...out, sec, secInk: inkOn(sec), secLit: litOnSteel(sec), card, cardInk: inkOn(card), c1: !!accent0, c2: true };
+}
+
+/** Each variant's sound-word colours (LETR `colors`, light to deep): the variant's own default when its source colour was
+ *  not picked; derived in the variant's manner when it was, light enough to read on the dark panel (LETR inks their
+ *  outline) and never pink. cut-in (air): pale tints of the PRIMARY; drop (stone; v6 burnt orange, the judge: the cream
+ *  read as paper), smash (heat) and page (print) from the SECONDARY. */
+export const WORD_COLORS = Object.freeze({ "cut-in": Object.freeze(["#f2fcff", "#aee8ff", "#58b9ea"]), drop: Object.freeze(["#ffc58a", "#f07a35", "#a8401a"]),
+  smash: Object.freeze(["#fff27a", "#ffc23a", "#ff8a1e"]), page: Object.freeze(["#fff3b0", "#ffe072", "#f2c94c"]) });
+export function wordColors(id, pal) {
+  const def = WORD_COLORS[id] ?? WORD_COLORS["cut-in"];
+  const src = id === "cut-in" ? (pal?.c1 ? pal.accent : "") : pal?.c2 ? pal.sec : "";
+  if (!src) return [...def];
+  const [h, s] = rgbHsl(hexRgb(src));
+  const ramp = id === "cut-in" ? [[0.5, 0.95], [0.75, 0.83], [0.85, 0.64]]
+    : id === "drop" ? [[0.7, 0.8], [0.8, 0.6], [0.75, 0.4]]                                // stone: a little greyer, deeper
+    : id === "smash" ? [[1, 0.8], [1, 0.64], [1, 0.52]]                                    // heat: full colour
+    : [[0.9, 0.9], [0.9, 0.77], [0.85, 0.63]];                                             // print: pale inks
+  const hot = id === "smash" && s >= 0.12 ? [0, -10, -20] : [0, 0, 0];                     // smash: hotter toward the deep end
+  return ramp.map(([k, l], i) => unblush(unpink(hsl(h + hot[i], s * k, l))));
 }
 
 /* ---------------- text fitting ---------------- */
@@ -200,6 +295,33 @@ export function placeBalloon(w, h, head, room) {
 export function balloonBody(w, h) {
   const r = Math.min(h / 2, w / 2, Math.max(18, h * 0.42));
   return `M ${r} 0 H ${w - r} A ${r} ${r} 0 0 1 ${w} ${r} V ${h - r} A ${r} ${r} 0 0 1 ${w - r} ${h} H ${r} A ${r} ${r} 0 0 1 0 ${h - r} V ${r} A ${r} ${r} 0 0 1 ${r} 0 Z`;
+}
+
+/** A closed polygon with its corners rounded by r (each corner cut r along both edges, a quadratic through the corner). */
+export function roundPoly(pts, r) {
+  const n = pts.length, f = (v) => v.toFixed(1);
+  const cut = (a, b, d) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, k = Math.min(d, L / 2) / L; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; };
+  let d = "";
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], prev = pts[(i + n - 1) % n], next = pts[(i + 1) % n];
+    const a = cut(p, prev, r), b = cut(p, next, r);
+    d += `${i ? "L" : "M"} ${f(a[0])} ${f(a[1])} Q ${f(p[0])} ${f(p[1])} ${f(b[0])} ${f(b[1])} `;
+  }
+  return `${d}Z`;
+}
+/** v6 (judge v5 shared item 1: one white rounded balloon in three variants): each variant's speech form.
+ *  round = the classic balloon (balloonBody); slant = cut-in's, a slanted wedge of air leaning into the climb; plate =
+ *  drop's, a heavy hanging sign with chamfered corners. -> SVG path in the box (w, h). */
+export function balloonShape(shape, w, h) {
+  if (shape === "slant") {
+    const k = Math.min(h * 0.26, w * 0.1);
+    return roundPoly([[k, 0], [w, 0], [w - k, h], [0, h]], Math.min(h * 0.2, 14));
+  }
+  if (shape === "plate") {
+    const c = Math.min(h * 0.22, w * 0.08, 22);
+    return `M ${c} 0 H ${w - c} L ${w} ${c} V ${h - c} L ${w - c} ${h} H ${c} L 0 ${h - c} V ${c} Z`;
+  }
+  return balloonBody(w, h);
 }
 
 /** SVG path of the tail: a curved wedge from the body's edge toward (tx, ty) (box coordinates), stopping at `reach`
@@ -434,15 +556,15 @@ export function faceFromPixels(d, nw, nh, box = null) {
   for (let y = t; y <= y1; y++) for (let x = l; x <= r; x++) { const i = (y * nw + x) * 4; if (isSkin(d[i], d[i + 1], d[i + 2], d[i + 3])) skin[y * nw + x] = 1; }
   const min = Math.max(4, Math.round((r - l + 1) * bh * 0.0025));
   let best = null;
-  const stack = [];
+  const stack = [], patch = [];
   for (let y = t; y <= y1; y++) for (let x = l; x <= r; x++) {
     const k = y * nw + x;
     if (!skin[k] || seen[k]) continue;
     let n = 0, sx = 0, sy = 0, top = y, bot = y;
-    seen[k] = 1; stack.push(k);
+    seen[k] = 1; stack.push(k); patch.length = 0;
     while (stack.length) {
       const q = stack.pop(), qx = q % nw, qy = (q - qx) / nw;
-      n++; sx += qx; sy += qy; top = Math.min(top, qy); bot = Math.max(bot, qy);
+      n++; sx += qx; sy += qy; top = Math.min(top, qy); bot = Math.max(bot, qy); patch.push(q);
       for (const [ax, ay] of [[qx + 1, qy], [qx - 1, qy], [qx, qy + 1], [qx, qy - 1]]) {
         if (ax < l || ax > r || ay < t || ay > y1) continue;
         const a = ay * nw + ax;
@@ -451,7 +573,18 @@ export function faceFromPixels(d, nw, nh, box = null) {
     }
     if (n < min) continue;
     const cy = sy / n, score = n * (1.15 - (cy - t) / bh);
-    if (!best || score > best.score) best = { score, x: sx / n, y: cy - (bot - top) * 0.12 };
+    if (best && score <= best.score) continue;
+    let fx = sx / n, fy = cy - (bot - top) * 0.12;
+    // v6 (judge v5 D1: a golden-skinned figure read as one skin patch from the head to the waist, its middle the chest; the
+    // page then read the quote over his legs): a patch taller than a head is a whole skin-coloured body: the face is in
+    // its top, so its middle is taken from the patch's top rows only (about a head's height), a little under the crown
+    if (bot - top > bh * 0.26) {
+      const band = top + Math.max(2, Math.round(bh * 0.11));
+      let m = 0, mx = 0, my = 0;
+      for (const q of patch) { const qx = q % nw, qy = (q - qx) / nw; if (qy <= band) { m++; mx += qx; my += qy; } }
+      if (m) { fx = mx / m; fy = Math.min(my / m, top + bh * 0.065); }
+    }
+    best = { score, x: fx, y: fy };
   }
   return best ? { u: (best.x + 0.5) / nw, v: (best.y + 0.5) / nh } : null;
 }

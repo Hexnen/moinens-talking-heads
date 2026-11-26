@@ -267,7 +267,7 @@ const nonNeg = (v) => { const n = Math.round(Number(v)); return Number.isFinite(
  *   vs:    { layout, names, sides: { heroes: [card], foes: [card] }, more: { heroes, foes } },  card = { name, img, strip, count, color, tier, eyes? }
  *          eyes: the manual eye frame [x, y, w, h] (shares of img), only when set
  *          names: false = the eye-strip layout (no names), anything else (also missing: a payload from before) = figures
- *   intro: { name, img, pose, title, quote, color, variant }   (pose: the art's intro pose, "" = none; variant: intro-variants.mjs)
+ *   intro: { name, img, pose, title, quote, color, color2, variant }   (pose: the art's intro pose, "" = none; variant: intro-variants.mjs)
  * Returns null for an unknown kind.
  */
 export function sanitizePayload(kind, raw) {
@@ -293,6 +293,7 @@ export function sanitizePayload(kind, raw) {
       title: cleanText(p.title, PAYLOAD_LIMITS.title),
       quote: cleanText(p.quote, PAYLOAD_LIMITS.quote),
       color: color(p.color),
+      color2: color(p.color2),                  // v6: the secondary colour ("" = the variant's default)
       // the intro variant every seat plays (intro-variants.mjs); any id-like string, an unknown one plays the default
       variant: typeof p.variant === "string" && /^[a-z0-9-]{1,24}$/.test(p.variant.trim()) ? p.variant.trim() : ""
     };

@@ -14,7 +14,7 @@ import { MODULE_ID } from "../constants.mjs";
 import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake-budget.mjs";
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { impactAhead, adoptLayer } from "./impact-ahead.mjs";
-import { INTRO, fitTitle, fitKicker, fitQuote, placeBalloonSide, balloonBody, balloonTail, faceFromPixels } from "./intro-layout.mjs";
+import { INTRO, fitTitle, fitKicker, fitQuote, placeBalloonSide, balloonShape, balloonTail, faceFromPixels } from "./intro-layout.mjs";
 
 export const INK = "#0b0d16", PAPER = "#fffdf3";
 export const EASE_OUT = "cubic-bezier(.16,1,.3,1)";
@@ -75,11 +75,12 @@ export function faceOf(pic, cut) {
 }
 /** The face point in CSS px for a figure geometry (its head estimate when no face is found or it falls outside the
  *  drawn part). */
-function faceAt(pic, kind, sx, sy, sw, sh, x, y, w, h, head) {
+function faceAt(pic, kind, sx, sy, sw, sh, x, y, w, h, head, below = Infinity, guess = head) {
   const f = kind === "sil" ? null : faceOf(pic, kind === "cut");
-  if (!f) return { ...head };
+  if (!f) return { ...guess };
   const u = (f.u * pic.w - sx) / sw, v = (f.v * pic.h - sy) / sh;
-  return u < 0.02 || u > 0.98 || v < 0.01 || v > 0.9 ? { ...head } : { x: x + w * u, y: y + h * v };
+  // v6 (judge v5 D1): a "face" far under the head estimate is a skin-coloured body (a golden costume's chest): not a face
+  return u < 0.02 || u > 0.98 || v < 0.01 || v > 0.9 || y + h * v > head.y + below * h ? { ...guess } : { x: x + w * u, y: y + h * v };
 }
 
 /**
@@ -99,7 +100,7 @@ export function figureGeom(pic, W, H, comp) {
     const head = { x: F.x + w * F.head[0], y: F.y + h * F.head[1] };
     return { kind, fade: F.fade, sx, sy, sw, sh, x: F.x, y: F.y, w, h, head, face: faceAt(pic, kind, sx, sy, sw, sh, F.x, F.y, w, h, head) };
   }
-  let sx = 0, sy = 0, sw = 600, sh = 860, headU = 0.5, headV = 0.27;
+  let sx = 0, sy = 0, sw = 600, sh = 860, headU = 0.5, headV = 0.27, below = 0.2, down = 0;
   if (kind === "cut") {
     const p = profile(pic);
     const padX = (p.right - p.left) * 0.02, padY = (p.bottom - p.top) * 0.015;
@@ -110,6 +111,9 @@ export function figureGeom(pic, W, H, comp) {
     const headY = p.top + (whole ? bh * 0.075 : Math.min(bh * 0.13, bw * 0.24));
     headU = ((Number.isFinite(p.headX) ? p.headX : p.left + bw / 2) - sx) / sw;
     headV = (headY - sy) / sh;
+    // a standing figure: its face lies within a head's height of the crown estimate; with no face found the eyes are a
+    // little under the crown (the close-ups aim there, not at the top of the hair)
+    if (whole) { below = 0.075; down = 0.035; }
   }
   const f = comp.fig;
   let h = f.h * H, w = (h * sw) / sh;
@@ -120,7 +124,7 @@ export function figureGeom(pic, W, H, comp) {
   if (y + h < floor) y = floor - h;
   const x = cx - w / 2;
   const head = { x: x + w * headU, y: y + h * headV };
-  return { kind, fade: "none", sx, sy, sw, sh, x, y, w, h, head, face: faceAt(pic, kind, sx, sy, sw, sh, x, y, w, h, head) };
+  return { kind, fade: "none", sx, sy, sw, sh, x, y, w, h, head, face: faceAt(pic, kind, sx, sy, sw, sh, x, y, w, h, head, below, { x: head.x, y: head.y + down * h }) };
 }
 
 /** A styled stand-in for a missing picture: a bust silhouette with an accent rim light and a "?". */
@@ -506,7 +510,11 @@ export function balloonEls(words) {
 /** Fit and place the balloon in `room` { left, right, top, bottom(x), h?, slide? } on `side` of the head, its tail at
  *  `tailAt` (default the head); h = the height it is fitted to (default bottom at its far side - top), slide = a slanted
  *  floor: slid away from the head until it stands above it (placeBalloonSide). -> the placed box { x, y, w, h, tail } */
-export function layBalloon(b, W, H, head, room, side = "right", tailAt = null) {
+/*  style (v6, judge v5 shared item 1): { shape: "round" | "slant" | "plate" (intro-layout balloonShape), fill, ink (its
+ *  keyline and drop block), text (the quote's colour), streaks: true = three air streaks trailing behind it (cut-in) }. */
+export function layBalloon(b, W, H, head, room, side = "right", tailAt = null, style = {}) {
+  const fill = style.fill ?? PAPER, ink = style.ink ?? INK;
+  if (style.text) b.quoteEl.style.color = style.text;
   const { balloon, pop, bsvg, quoteEl } = b;
   const qBase = Math.max(INTRO.quote.px, INTRO.quote.size * H), qFloor = Math.max(INTRO.quote.px, INTRO.quote.floor * H);
   const padK = { x: 0.95, y: 0.62 };
@@ -529,14 +537,20 @@ export function layBalloon(b, W, H, head, room, side = "right", tailAt = null) {
   const sw = Math.max(3, H * 0.0042);
   bsvg.setAttribute("viewBox", `0 0 ${w.toFixed(1)} ${h.toFixed(1)}`);
   bsvg.setAttribute("width", w.toFixed(1)); bsvg.setAttribute("height", h.toFixed(1));
-  const body = balloonBody(w, h), tail = balloonTail(w, h, tx, ty, 0.6);
+  const body = balloonShape(style.shape ?? "round", w, h), tail = balloonTail(w, h, tx, ty, 0.6);
+  const deep = style.shape === "plate" ? 2.6 : 1.4;                                  // the sign is a thick slab
+  const streaks = style.streaks ? [0.25, 0.5, 0.75].map((k, i) => {
+    const y = h * k, x0 = side === "left" ? w + sw * 3 : -sw * 3, len = (0.16 + 0.07 * (i % 2)) * w * (side === "left" ? 1 : -1);
+    return svgEl("path", { d: `M ${x0.toFixed(1)} ${y.toFixed(1)} h ${len.toFixed(1)}`, stroke: ink, "stroke-width": (sw * (1.6 - 0.3 * i)).toFixed(1), "stroke-linecap": "round", fill: "none" });
+  }) : [];
   bsvg.replaceChildren(
-    svgEl("path", { d: tail, fill: INK, stroke: INK, "stroke-width": sw * 2, "stroke-linejoin": "round", transform: `translate(${(sw * 1.4).toFixed(1)} ${(sw * 1.4).toFixed(1)})` }),
-    svgEl("path", { d: body, fill: INK, stroke: INK, "stroke-width": sw * 2, transform: `translate(${(sw * 1.4).toFixed(1)} ${(sw * 1.4).toFixed(1)})` }),
-    svgEl("path", { d: tail, fill: "none", stroke: INK, "stroke-width": sw * 2, "stroke-linejoin": "round" }),
-    svgEl("path", { d: body, fill: "none", stroke: INK, "stroke-width": sw * 2 }),
-    svgEl("path", { d: tail, fill: PAPER }),
-    svgEl("path", { d: body, fill: PAPER })
+    ...streaks,
+    svgEl("path", { d: tail, fill: ink, stroke: ink, "stroke-width": sw * 2, "stroke-linejoin": "round", transform: `translate(${(sw * deep).toFixed(1)} ${(sw * deep).toFixed(1)})` }),
+    svgEl("path", { d: body, fill: ink, stroke: ink, "stroke-width": sw * 2, "stroke-linejoin": "round", transform: `translate(${(sw * deep).toFixed(1)} ${(sw * deep).toFixed(1)})` }),
+    svgEl("path", { d: tail, fill: "none", stroke: ink, "stroke-width": sw * 2, "stroke-linejoin": "round" }),
+    svgEl("path", { d: body, fill: "none", stroke: ink, "stroke-width": sw * 2, "stroke-linejoin": "round" }),
+    svgEl("path", { d: tail, fill }),
+    svgEl("path", { d: body, fill })
   );
   const ox = tx > w / 2 ? Math.max(w * 0.7, Math.min(w, tx)) : Math.min(w * 0.3, Math.max(0, tx));
   pop.style.transformOrigin = `${px(ox)} ${px(h * 0.62)}`;
@@ -666,6 +680,7 @@ export function menace(ctx, H, seed, ex, spots, parents, motion = null, look = n
     const t = ex.menace[i], end = ex.menaceEnd[i] ?? t + 1000, sp = spots[k], parent = parents[k] ?? parents[0];
     if (!sp) return;
     const o = menaceOpts(H, v.key, i, t, end, look);
+    if (sp.k) o.size *= sp.k;                                                    // a spot found only for a smaller word (look-intro rumble)
     if (offsetMs > t + o.hold) return;                                          // a late joiner past its life
     try {
       // the variant's own motion of its words (a function `at` on the word's own clock, with x / y = its resting spot)
@@ -730,8 +745,8 @@ export function captionEls(words) {
   return { caption, card, quoteEl, cover };
 }
 /** Fit the caption in room { left, right, top, bottom } (window px), at its top-left. -> { x, y, w, h } */
-export function layCaption(c, W, H, room) {
-  const qBase = Math.max(INTRO.quote.px, INTRO.quote.size * H), qFloor = Math.max(INTRO.quote.px, INTRO.quote.floor * H);
+export function layCaption(c, W, H, room, scale = 1) {
+  const qBase = Math.max(INTRO.quote.px, INTRO.quote.size * H * scale), qFloor = Math.max(INTRO.quote.px, INTRO.quote.floor * H);
   const pad = { x: 0.75, y: 0.55 };
   const measure = (s) => {
     c.quoteEl.style.fontSize = px(s);
