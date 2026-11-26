@@ -23,11 +23,11 @@
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square (.mth-intro-probe) cuts in at the
 // show's start, top-left (dev/spectacle-sync.mjs reads x 10, y 10).
 import { normalizeTimeline } from "./timeline.mjs";
-import { introPalette, introText, introComposition, ribbonAt, variantBeats, wordColors } from "./intro-layout.mjs";
+import { introPalette, introText, introComposition, ribbonAt, variantBeats, wordColors, impactColors } from "./intro-layout.mjs";
 import { scoreOf } from "./intro-score.mjs";
 import { playable } from "./intro-variants.mjs";
 import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
-  ahead, menace, menaceOpts, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
+  ahead, menace, menaceOpts, figureTones, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
 import { dropIn } from "./intro-v-drop.mjs";
@@ -47,6 +47,7 @@ const scoreFor = (V, tl, p, pose) => scoreOf(V.id, tl, { words: wordsOf(p).lengt
 /* ---------------- the look ---------------- */
 function mountIntro(ctx, W, H, dpr, seed) {
   const { root, payload: p, timeline: tl } = ctx;
+  showClock(ctx.startPage);                                                  // v7 perf: every animation on the show's clock
   const V = variantOf(p);
   const pal = introPalette(p.color, p.color2);
   const { main, kicker } = introText(p);                                     // the name big, the title on the plate
@@ -69,7 +70,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
   const g = figureGeom(pic, W, H, comp);
   const S = { W, H, dpr, pal, comp, g, pic, posed: !!posePic, main, kicker, quoteWords, ex, rib: ribbonAt(W, H, comp.ribbon), seed, look: lookFor(V, pal), layers: { root, dim, cam, stage, over, fx, letters } };
   const lay = V.mount(ctx, S) ?? {};
-  const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE) : null;
+  const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic))) : null;
   return [...(hit ? [hit] : []), ...rumble(ctx, S, lay, seed), ...(lay.handles ?? [])];
 }
 /** The impact's anchor: a small box at the variant's point (comp.hit), held inside the window's middle. */
@@ -111,8 +112,15 @@ function rumble(ctx, S, lay, seed) {
   const fits = (sp, i) => sp && (sp.fit.has(i) || (boxes[i].w <= sp.r.w + 0.5 && boxes[i].h <= sp.r.h + 0.5));
   for (let i = 0; i < n; i++) {
     const pref = i % 2 ? [[B, pB], [A, pA]] : [[A, pA], [B, pB]];                 // its own spot first, else the other one
-    const got = pref.find(([sp]) => fits(sp, i) && ex.menace[i] >= (busy.get(sp) ?? -Infinity));
-    spots.push(got ? got[0].r : null); parents.push(got ? got[1] : pA);
+    const free = (sp) => sp && ex.menace[i] >= (busy.get(sp) ?? -Infinity);
+    const got = pref.find(([sp]) => fits(sp, i) && free(sp));
+    // v7 (judge v6: live, cut-in's third boom word was wider than its spot and got none): a free spot takes a word too big
+    // for it lettered smaller, down to two thirds of its size
+    const kOf = (sp) => Math.min(1, sp.r.w / Math.max(1, boxes[i].w), sp.r.h / Math.max(1, boxes[i].h));
+    const shrunk = got ? null : pref.find(([sp]) => free(sp) && kOf(sp) >= 0.66);
+    const pick = got ?? shrunk;
+    spots.push(got ? got[0].r : shrunk ? { ...shrunk[0].r, k: kOf(shrunk[0]) } : null); parents.push(pick ? pick[1] : pA);
+    if (shrunk) busy.set(shrunk[0], ex.menaceEnd[i] ?? ex.menace[i] + 1000);
     if (got) busy.set(got[0], ex.menaceEnd[i] ?? ex.menace[i] + 1000);
   }
   // v6 (judge v5 D9: the cut-in's third boost brought no word): a word left without a spot (bigger than the spot of its
@@ -127,6 +135,18 @@ function rumble(ctx, S, lay, seed) {
       if (!zone) continue;
       const r = wordSpots({ W, H, zone, wordW: boxes[i].w * k, wordH: boxes[i].h * k, keepOff: [...keepOff, ...alive], cover, near: nr, mx, my })[0];
       if (r) { spots[i] = k < 1 ? { ...r, k } : r; parents[i] = parent; break fit; }
+    }
+  }
+  // v7: still none (live: cut-in's third boom word measured 484 x 260 px at 900 px tall, twice its spot): the spot of its
+  // parity (or the other) that is free by then takes it at its own spot's size, down to half its size
+  for (let i = 0; i < n; i++) {
+    if (spots[i]) continue;
+    const t = ex.menace[i];
+    for (const [sp, parent] of i % 2 ? [[B, pB], [A, pA]] : [[A, pA], [B, pB]]) {
+      if (!sp) continue;
+      const busyTill = Math.max(-Infinity, ...spots.map((r, j) => (r && j !== i && (r === sp.r || (r.x === sp.r.x && r.y === sp.r.y)) ? (ex.menaceEnd[j] ?? ex.menace[j] + 1000) : -Infinity)));
+      const k = Math.min(1, sp.r.w / Math.max(1, boxes[i].w), sp.r.h / Math.max(1, boxes[i].h));
+      if (t >= busyTill && k >= 0.5) { spots[i] = { ...sp.r, k }; parents[i] = parent; break; }
     }
   }
   lay.spots = spots;
@@ -150,6 +170,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const comp = introComposition(V.id, W, H, { quote: wordsOf(payload).length > 0 });
   const g = figureGeom(pic, W, H, comp), pal = introPalette(payload.color, payload.color2);
   if (posePic) alphaOf(posePic);                                                // the rumble words' free-space mask
+  if (pic) figureTones(pic);                                                    // v7: the impact's colours dodge the figure's
   for (const s of V.surfaces(W, H, pal, comp, g, pic)) {
     for (let done = false; !done;) { await idle(); if (late()) return; done = surfaceStep(s.key, s.w, s.h, s.painters, s.stripes); claimSurface(s.key, showId); }
   }
@@ -189,7 +210,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   callBeforeStart(startPage, () => {
     const { main, kicker } = introText(payload);
     const box = hitBox(V, comp, g, titleBoxAhead(W, H, ribbonAt(W, H, comp.ribbon), comp.text(g), main, kicker, { letters: V.letters }), W, H);
-    ahead.call(showId, I, { ...hitSpec(String(showId), V.impact ?? HIT_HOUSE), subject: box }, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
+    ahead.call(showId, I, { ...hitSpec(String(showId), V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic))), subject: box }, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
   });
 }
 
@@ -200,12 +221,20 @@ export const comicIntro = {
   /** The show ended or was dropped before its mount: the impact called ahead for it goes (player.mjs finish). */
   release: (showId) => { ahead.drop(showId); releaseSurfaces(showId); },
   timeline: (payload, { tableMs, reduced }) => variantBeats(variantOf(payload).id, tableMs, reduced),
+  /** v7 perf: player.mjs mounts this look this long before its start (the root invisible), so its build is done in the lead. */
+  premountMs: 320,
   mount(ctx) {
     const { root } = ctx;
     const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
     const seed = String(root.dataset.show ?? "intro");
-    const handles = mountIntro(ctx, W, H, dpr, seed);
+    // v7 perf: a premount (player.mjs, the root invisible until the start) queues the animations and creates them a few
+    // per frame in the lead (intro-kit drainAnimations): v6's 13-16 ms mount task (85 % Element.animate) at the start
+    showClock(ctx.startPage);                                                // before the queue opens (it queues only on a pinned clock)
+    if (ctx.premount) deferAnimations();
+    let handles;
+    try { handles = mountIntro(ctx, W, H, dpr, seed); }
+    finally { if (ctx.premount) drainAnimations({ deadline: ctx.startPage - 12, alive: () => root.isConnected }); }
     return { destroy() {
       for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } }
       // the show is over: its window-sized panel and other own canvases release their pixels now (wave 1 perf P5); the

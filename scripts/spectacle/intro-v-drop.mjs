@@ -19,7 +19,7 @@
 import { lengthShare } from "./vs-layout.mjs";
 import { wordDrift, GRAVITY } from "./intro-score.mjs";
 import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon, INK,
-  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, halftone, dotPitch, mouthOf, layerEl, driftAt } from "./intro-kit.mjs";
+  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, halftone, dotPitch, mouthOf, layerEl, driftAt, waapi } from "./intro-kit.mjs";
 
 const FALL = "cubic-bezier(.55,0,.9,.45)";   // accelerating: a fall, not a slide
 const BOUNCE = "cubic-bezier(.2,.8,.3,1)";
@@ -62,7 +62,7 @@ function streaks(w, H, n, colors, widths, r) {
 const toLocalX = (rib, span, sx) => span / 2 + (sx - rib.cx) / rib.cos;
 const loopDown = (node, H, E, offsetMs, ms) => {
   const it = Math.max(1, Math.round(E / ms));
-  node.animate([{ transform: `translateY(${px(-H)})` }, { transform: "translateY(0px)" }], { duration: E / it, delay: -offsetMs, iterations: it, easing: "linear" });
+  waapi(node, [{ transform: `translateY(${px(-H)})` }, { transform: "translateY(0px)" }], { duration: E / it, delay: 0, iterations: it, easing: "linear" }, offsetMs);
 };
 
 export const dropIn = {
@@ -148,6 +148,38 @@ export const dropIn = {
       }
     });
 
+    // v7 (judge v6 drop: 0.6-0.9 s of empty field before he arrives; "word, wait, word" lulls between the shocks): GRIT.
+    // Before him a few pebbles shake loose and fall through the frame, and his SHADOW grows on the pillar where he will land;
+    // in the hold small pebbles trickle down the field between the shocks (no jolt: the settling never quite stops) and come
+    // to rest on the floor behind the girder
+    const grit = [];
+    const pebble = (size, color) => {
+      const d = el("i", "mth-in-pebble");
+      const q = () => `${(38 + 24 * r()).toFixed(0)}%`;
+      Object.assign(d.style, { width: px(size), height: px(size * (0.72 + 0.2 * r())), background: color, borderRadius: `${q()} ${q()} ${q()} ${q()}` });
+      floor.append(d);
+      return d;
+    };
+    const feetX = g.x + g.w / 2, feetY = Math.min(0.975 * H, g.y + g.h);
+    const shadow = reduced ? null : el("div", "mth-in-landshadow");
+    if (shadow) {
+      const sw = Math.max(g.w * 0.62, 0.12 * W), sh = sw * 0.2;
+      Object.assign(shadow.style, { left: px(feetX - sw / 2), top: px(feetY - sh * 0.6), width: px(sw), height: px(sh) });
+      clip.append(shadow);
+    }
+    if (!reduced) {
+      const fx0 = Math.min(P.left(0.3 * H), feetX - 0.14 * W), fx1 = Math.max(comp.field(0.3 * H) + 0.1 * W, feetX + 0.12 * W);
+      for (let i = 0; i < 6; i++) grit.push({ kind: "lead", t: 0, x: fx0 + (fx1 - fx0) * r(), size: H * (0.012 + 0.016 * r()), el: null, rot: (r() - 0.5) * 300 });
+      const ts = [C + 520, ...ex.shocks, X - 120];
+      for (let k = 1; k < ts.length; k++) {
+        // (the times do not depend on the show's seed: every show of a length has the same beats, only places and sizes vary)
+        for (let t = ts[k - 1] + GRAVITY.trickle * 0.7, i = 0; t < ts[k] - 150; t += GRAVITY.trickle * (0.75 + 0.125 * ((k * 3 + i++ * 7) % 5))) {
+          grit.push({ kind: "trickle", t: Math.round(t), x: comp.field(0.9 * H) + 0.04 * W + (W * 0.94 - comp.field(0.9 * H) - 0.04 * W) * r(), size: H * (0.01 + 0.014 * r()), el: null, rot: (r() - 0.5) * 220 });
+        }
+      }
+      for (const q of grit) q.el = pebble(q.size, stones[Math.floor(r() * stones.length)]);
+    }
+
     const face = g.face ?? g.head;
     const bw = ribbonBw(H);
     const lay = { words: { zones: [comp.menace(g)], parents: [words], near: { x: (comp.field(0.55 * H) + W) * 0.5, y: 0.5 * H },
@@ -231,7 +263,7 @@ export const dropIn = {
       anim(figEl, [
         { offset: 0, transform: "scale(0.94, 1.08)" },
         { offset: sa(C - 1), transform: "scale(0.94, 1.08)", easing: "steps(1, end)" },
-        { offset: sa(C), transform: "scale(1.06, 0.9)", easing: EASE_OUT },
+        { offset: sa(C), transform: "scale(1.1, 0.84)", easing: EASE_OUT },            // v7: a deeper landing squash
         { offset: sa(C + 120), transform: "scale(0.98, 1.03)", easing: "cubic-bezier(.4,0,.6,1)" },
         { offset: 1, transform: "scale(1, 1)" }
       ], ex.fall0, sq, offsetMs, "linear");
@@ -320,12 +352,42 @@ export const dropIn = {
             { transform: `translate(${px(dx)}, ${px(dy - q.size * 0.15)}) scale(0.15)`, opacity: 1, offset: 0.97 }, { transform: `translate(${px(dx)}, ${px(dy)}) scale(0.1)`, opacity: 0 }], q.t, ms + i * 25, offsetMs, "cubic-bezier(.15,.75,.35,1)");
         });
       }
+      // v7: the grit. The lead pebbles fall through the frame between the pillar's landing and his (ahead of him, off the
+      // bottom); his shadow grows from a speck to his width as he falls, darkest the instant he lands, then lifts off
+      const lead = grit.filter((q) => q.kind === "lead"), win = Math.max(160, C - 140 - land);
+      lead.forEach((q, i) => {
+        const t0 = land - 120 + (win * i) / Math.max(1, lead.length), ms = 380 + 120 * ((i * 5) % 3);
+        Object.assign(q.el.style, { left: px(q.x - q.size / 2), top: px(-q.size * 2) });
+        once(q.el, [{ transform: "translateY(0px) rotate(0deg)" }, { transform: `translateY(${px(1.12 * H)}) rotate(${q.rot.toFixed(0)}deg)` }], t0, ms, offsetMs, FALL);
+      });
+      for (const q of grit.filter((q) => q.kind === "trickle")) {
+        const ms = 300 + q.size * 9, y = H * 0.995 - q.size * 0.7;
+        Object.assign(q.el.style, { left: px(q.x - q.size / 2), top: px(y) });
+        track(q.el, E, offsetMs, [
+          { t: 0, transform: `translateY(${px(-y - q.size * 2)}) rotate(0deg)` },
+          { t: q.t - ms, transform: `translateY(${px(-y - q.size * 2)}) rotate(0deg)`, easing: FALL },
+          { t: q.t, transform: `translateY(0px) rotate(${q.rot.toFixed(0)}deg)`, easing: "cubic-bezier(.2,.7,.4,1)" },
+          { t: q.t + 90, transform: `translateY(${px(-q.size * 0.8)}) rotate(${(q.rot * 1.15).toFixed(0)}deg)`, easing: "cubic-bezier(.5,0,.8,.5)" },
+          { t: q.t + 170, transform: `translateY(0px) rotate(${(q.rot * 1.25).toFixed(0)}deg)` },
+          { t: E, transform: `translateY(0px) rotate(${(q.rot * 1.25).toFixed(0)}deg)` }
+        ]);
+      }
+      if (shadow) track(shadow, E, offsetMs, [
+        { t: 0, transform: "scale(0.15, 0.3)", opacity: 0 },
+        { t: Math.max(1, ex.fall0 - 260), transform: "scale(0.15, 0.3)", opacity: 0, easing: "cubic-bezier(.5,0,.9,.6)" },
+        { t: C, transform: "scale(1.15, 1)", opacity: 0.85, easing: EASE_OUT },
+        { t: C + 420, transform: "scale(1, 1)", opacity: 0.45 },
+        { t: E, transform: "scale(1, 1)", opacity: 0.45 }
+      ]);
       // the figure gives under a big rock's landing (a squash from his feet, then he straightens)
       // v6 (judge v5 shared item 4: the figure barely acted): he gives on EVERY shock (by its force), a big one bends him
       ex.shocks.forEach((t, j) => {
         if (t < C + 400 || t + 360 > X) return;
-        const k = ex.big?.[j] ? 1.4 : 0.6 * (ex.amps[j] ?? 0.7);
-        once(figEl, [{ transform: "scale(1, 1)" }, { transform: `scale(${(1 + 0.03 * k).toFixed(4)}, ${(1 - 0.045 * k).toFixed(4)})`, offset: 0.25 }, { transform: `scale(${(1 - 0.008 * k).toFixed(4)}, ${(1 + 0.014 * k).toFixed(4)})`, offset: 0.6 }, { transform: "scale(1, 1)" }], t, 360, offsetMs, "cubic-bezier(.3,0,.4,1)");
+        // v7 (judge v6: the squash on the shocks was not visible at table size): about twice as deep, and he sways on it
+        const k = (ex.big?.[j] ? 1.4 : 0.6 * (ex.amps[j] ?? 0.7)) * 1.9;
+        const sw = (j % 2 ? 1 : -1) * 0.9 * k;
+        once(figEl, [{ transform: "scale(1, 1) rotate(0deg)" }, { transform: `scale(${(1 + 0.03 * k).toFixed(4)}, ${(1 - 0.045 * k).toFixed(4)}) rotate(${sw.toFixed(2)}deg)`, offset: 0.22 },
+          { transform: `scale(${(1 - 0.008 * k).toFixed(4)}, ${(1 + 0.014 * k).toFixed(4)}) rotate(${(-sw * 0.45).toFixed(2)}deg)`, offset: 0.55 }, { transform: "scale(1, 1) rotate(0deg)" }], t, 460, offsetMs, "cubic-bezier(.3,0,.4,1)");
       });
       // the balloon: drops on its cord, swings to rest (a damped swing round the pivot above the screen), every aftershock
       // swings it again (smaller each time); the cord snaps at the exit and it falls
@@ -350,12 +412,13 @@ export const dropIn = {
         });
         const f0 = Math.max(a0 + 981, at(0.2));                                      // v6: after the words have fallen (judge v5 D10)
         bk.push({ t: f0, transform: "translateY(0px) rotate(0deg)", opacity: 1, easing: FALL },
-          { t: Math.min(E, f0 + Math.max(100, exitMs * 0.42)), transform: `translateY(${px(0.55 * H)}) rotate(-9deg)`, opacity: 0 },
-          { t: E, transform: `translateY(${px(0.55 * H)}) rotate(-9deg)`, opacity: 0 });
+          // v7 (judge v6: it faded to a grey ghost while all else fell): it FALLS whole, out of the bottom
+          { t: Math.min(E, f0 + Math.max(100, exitMs * 0.5)), transform: `translateY(${px(1.15 * H)}) rotate(-11deg)`, opacity: 1 },
+          { t: E, transform: `translateY(${px(1.15 * H)}) rotate(-11deg)`, opacity: 1 });
         track(b.balloon, E, offsetMs, bk);
         // between the shocks it never hangs still: a slow sway on the cord (the pop layer, round the same pivot)
         const sw0 = a0 + 1000, swN = Math.floor((X - 40 - sw0) / 900);
-        if (swN >= 1) b.pop.animate([{ transform: "rotate(-0.7deg)" }, { transform: "rotate(0.7deg)" }], { duration: 900, delay: sw0 - offsetMs, iterations: swN, direction: "alternate", easing: "cubic-bezier(.45,0,.55,1)" });
+        if (swN >= 1) waapi(b.pop, [{ transform: "rotate(-0.7deg)" }, { transform: "rotate(0.7deg)" }], { duration: 900, delay: sw0, iterations: swN, direction: "alternate", easing: "cubic-bezier(.45,0,.55,1)" }, offsetMs);
         once(cord, [{ transform: "scaleY(1)" }, { transform: "scaleY(0)" }], at(0.02), Math.max(60, exitMs * 0.2), offsetMs, "cubic-bezier(.3,0,.5,1)");
         anim(cord, [{ opacity: 1 }, { opacity: 0 }], at(0.02) + Math.max(60, exitMs * 0.2) - 10, 10, offsetMs, "linear");
       }

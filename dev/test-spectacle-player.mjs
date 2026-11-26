@@ -435,4 +435,31 @@ await test("F1: a run already scheduled keeps its page time when the table clock
   clockShift = 0; clean();
 });
 
+await test("v7 perf: a look with premountMs mounts that early, invisible and click-through, start hook at the start; behind a show on screen it mounts at its start", () => {
+  const seen = [];
+  P.registerLook("intro", { ...look, premountMs: 300, mount: (ctx) => { seen.push({ id: ctx.root.dataset.show, at: now, offsetMs: ctx.offsetMs, premount: !!ctx.premount, pe: ctx.root.style.pointerEvents, start: ctx.startPage }); return { destroy() {} }; } });
+  try {
+    const A = write({ kind: "intro", sceneId: "S1", payload: intro });
+    const startA = A.at - P.tableNow() + now;
+    advance(startA - now - 301);
+    assert.equal(seen.length, 0, "not before the premount");
+    advance(2);
+    assert.equal(seen.length, 1, "premounted");
+    assert.ok(seen[0].premount && seen[0].offsetMs < -250 && seen[0].offsetMs >= -300, JSON.stringify(seen[0]));
+    assert.equal(seen[0].pe, "none");
+    assert.ok(!hookLog.some((e) => e.phase === "start" && e.id === A.id), "no start hook in the lead");
+    advance(startA - now + 1);
+    assert.ok(hookLog.some((e) => e.phase === "start" && e.id === A.id), "start hook at the start");
+    assert.equal(P.currentRuns().find((r) => r.id === A.id)?.mounted, true);
+    // a show queued right behind A: A is still on screen at B's premount time, so B mounts at its own start
+    const B = write({ kind: "intro", sceneId: "S1", payload: intro });
+    const startB = B.at - P.tableNow() + now;
+    advance(startB - now - 100);
+    assert.equal(seen.filter((x) => x.id === B.id).length, 0, "B waits while A is on screen");
+    advance(101);
+    const b = seen.find((x) => x.id === B.id);
+    assert.ok(b && !b.premount && b.offsetMs >= 0, JSON.stringify(b));
+  } finally { P.registerLook("intro", look); clean(); }
+});
+
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

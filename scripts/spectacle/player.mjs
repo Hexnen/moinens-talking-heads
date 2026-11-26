@@ -18,10 +18,12 @@
 //
 // LOOKS (the design agent's hook): registerLook(kind, look) replaces the look of "vs" or "intro". A look is
 //   { id, timeline?(payload, { tableMs, reduced }) -> { enterMs, clashMs, exitMs }, mount(ctx) -> { destroy?(), clash?() },
-//     prepare?(payload, { warm, startPage, letters, showId, tableMs, reduced }), release?(showId) } (prepare: optional, called
+//     prepare?(payload, { warm, startPage, letters, showId, tableMs, reduced }), release?(showId), premountMs? } (premountMs:
+//     mount that long before the start, the root invisible and click-through until then, ctx.premount true, offsetMs < 0;
+//     the "start" hook still comes at the start) (prepare: optional, called
 //     when a show arrives: bake ahead in idle time, stop before startPage, the performance.now() of the first frame, so it
 //     never delays the start; release: the show ended here, also one that never mounted: drop what prepare made for it)
-//   ctx = { root, kind, payload, timeline, reduced, offsetMs, startPage, picture(url), letters, isGM, edgeFade, t }
+//   ctx = { root, kind, payload, timeline, reduced, offsetMs, startPage, premount, picture(url), letters, isGM, edgeFade, t }
 //     root      fixed full-window element, empty, already in the DOM (the look owns its children; it is removed after
 //               the end, so destroy() is only for the look's own timers / LETR handles);
 //     payload   the sanitized payload (cast-pure.mjs sanitizePayload);
@@ -211,7 +213,9 @@ export function schedule(show, { local = false } = {}) {
   stat(run, "lateMs", Math.max(0, Math.round(plan.offset)));
   runs.set(show.id, run);
   Promise.all(run.images.map(warm)).then(() => { stat(run, "readyMs", Math.round(tableNow() - show.wrote)); stat(run, "readyBeforeStartMs", Math.round(show.at - tableNow())); });
-  const startIn = Math.max(0, startPage - performance.now());
+  // v7 perf: a look with premountMs is mounted that long before its start, invisible (mount below), when the lead allows
+  const pre = lookOf(show.kind)?.premountMs ?? 0;
+  const startIn = Math.max(0, startPage - performance.now() - pre);
   run.timers.push(setTimeout(() => mount(run), startIn));
   return run;
 }
@@ -224,7 +228,13 @@ function mount(run) {
   if (!look) return finish(run, "noLook");
   const reduced = reducedMotion() || seatMode() === "static";
   const startPage = run.startPage;
-  const offsetMs = Math.max(0, performance.now() - startPage);
+  // v7 perf: a PREMOUNT (offsetMs < 0): the look builds in the lead with its root invisible and click-through until the
+  // start, so its build (v6: a 13-16 ms task at the start) is spread over the lead's frames; only when the lead is long
+  // enough (60 ms) and no other show is on screen (a queued show follows the one playing: mounted at its start then)
+  const ahead = startPage - performance.now();
+  if (ahead > 0 && (ahead < 60 || [...runs.values()].some((r) => r.mounted && r !== run))) { run.timers.push(setTimeout(() => mount(run), ahead)); return; }
+  const premount = ahead >= 60;
+  const offsetMs = premount ? -ahead : Math.max(0, performance.now() - startPage);
   let tl;
   try { tl = normalizeTimeline(look.timeline?.(show.payload, { tableMs: show.tableMs, reduced }) ?? defaultTimeline(show.kind, show.tableMs, { reduced }), show.tableMs, reduced); }
   catch { tl = defaultTimeline(show.kind, show.tableMs, { reduced }); }
@@ -238,18 +248,25 @@ function mount(run) {
     if (ev.shiftKey && game.user.isGM && !run.local) game.modules.get(MODULE_ID)?.api?.vs?.stop?.().catch?.(() => {});
     finish(run, "skipped");
   });
+  if (premount) {
+    root.style.pointerEvents = "none";
+    // hidden on the compositor until the start (an animation pinned to the page clock: no task needed to show it)
+    try { const a = root.animate([{ opacity: 0 }, { opacity: 0 }], { duration: ahead, fill: "none" }); a.startTime = startPage - ahead; } catch { /* no WAAPI */ }
+    run.timers.push(setTimeout(() => { root.style.pointerEvents = ""; emit("start", show, tl.endMs); }, ahead));
+  }
   document.body.append(root);
   run.root = root; run.mounted = true;
   pauseDepth(true);
   addEscape();
-  stat(run, "mountLateMs", Math.round(offsetMs));
+  stat(run, "mountLateMs", Math.round(Math.max(0, offsetMs)));
+  if (premount) stat(run, "premountMs", Math.round(ahead));
   stat(run, "mountWall", Date.now());
   requestAnimationFrame(() => stat(run, "firstFrameWall", Date.now()));
   try {
-    run.handle = look.mount({ root, kind: show.kind, payload: show.payload, timeline: tl, reduced, offsetMs, startPage, picture: pictureNow,
+    run.handle = look.mount({ root, kind: show.kind, payload: show.payload, timeline: tl, reduced, offsetMs, startPage, premount, picture: pictureNow,
       letters: L, isGM: game.user.isGM, edgeFade, t: (k, data) => (data ? game.i18n.format(`MTH.Show.${k}`, data) : game.i18n.localize(`MTH.Show.${k}`)) }) ?? null;
   } catch (e) { console.warn(`${MODULE_ID} | spectacle look`, e); return finish(run, "error"); }
-  emit("start", show, tl.endMs - offsetMs);
+  if (!premount) emit("start", show, tl.endMs - offsetMs);
   for (const b of beatsAhead(tl, offsetMs)) {
     run.timers.push(setTimeout(() => {
       if (b.name === "clash") {

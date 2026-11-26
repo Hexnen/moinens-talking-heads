@@ -6,7 +6,7 @@
 // Run from the module folder: node dev/test-intro-colors.mjs
 import assert from "node:assert/strict";
 import { introPalette, wordColors, WORD_COLORS, HERO_PANEL, SECONDARY, CARD, INK_HEX, PAPER_HEX, GIRDER, contrast, isPink,
-  oklchOf, redShare, faceFromPixels, balloonShape, introBeats } from "../scripts/spectacle/intro-layout.mjs";
+  oklchOf, redShare, faceFromPixels, balloonShape, introBeats, impactColors, labDist, IMPACT_NEAR } from "../scripts/spectacle/intro-layout.mjs";
 import { cleanIntro, mergeIntro, isEmptyIntro, introPayload, withColors } from "../scripts/spectacle/intro-data.mjs";
 import { suggestColors, sampleAt, rgbHex, oklab } from "../scripts/spectacle/color-sample.mjs";
 import { smashScore } from "../scripts/spectacle/intro-score.mjs";
@@ -179,6 +179,38 @@ test("balloon shapes: slant / plate / round give closed paths inside their box",
     const s = typeof p === "string" ? p : p.d ?? p.path ?? JSON.stringify(p);
     assert.ok(String(s).length > 10, sh);
   }
+});
+
+// v7 (judge v6 shared 5: smash's yellow halftone ring swallowed a gold figure and stayed yellow in every palette; page's
+// stars stayed yellow): the impact frames take the show's colours, and never a colour close to the figure's own
+test("v7 impact colours: palette-driven, never on the figure's tones, default spec without colours", () => {
+  const VARS = ["cut-in", "drop", "smash", "page"];
+  const gold = ["#d9a520", "#f2c94c", "#7a5a12"];
+  for (const id of ["cut-in", "drop", "page"]) assert.equal(impactColors(id, introPalette("", ""), []), null, `${id}: no colours picked -> the default spec`);
+  const vs = impactColors("smash", introPalette("", ""), []);
+  assert.ok(vs === null || vs.length === 2, "smash default: the volt tone or a pair");
+  for (const [c1, c2] of [["#123524", "#ffb000"], ["#e65100", "#4dd0e1"], ["#f2c94c", "#d9a520"], ["#fffdf3", "#0b0d16"], ["", "#ffd400"], ["#1f3a93", ""]]) {
+    const pal = introPalette(c1, c2);
+    for (const id of VARS) {
+      const out = impactColors(id, pal, gold);
+      if (out === null) { assert.ok(id === "smash" || (!pal.c1 && !pal.c2), `${id} ${c1}/${c2}: null only without picked colours`); continue; }
+      assert.equal(out.length, 2, `${id}: two colours`);
+      for (const c of out) assert.match(c, /^#[0-9a-f]{6}$/i, `${id}: a hex colour (${c})`);
+      assert.ok(!out.some(isPink), `${id} ${c1}/${c2}: no pink (${out})`);
+    }
+    // smash's ring: away from a gold figure whenever any candidate is
+    const sm = impactColors("smash", pal, gold);
+    if (sm) assert.ok(Math.min(...gold.map((t) => labDist(sm[0], t))) >= IMPACT_NEAR, `smash ${c1}/${c2}: the ring colour off the gold figure (${sm[0]})`);
+  }
+  // the secondary drives cut-in's and page's first colour when it is clear of the figure
+  assert.equal(impactColors("cut-in", introPalette("#123524", "#ffb000"), [])[0].toLowerCase(), "#ffb000");
+  assert.equal(impactColors("page", introPalette("#e65100", "#4dd0e1"), [])[0].toLowerCase(), "#4dd0e1");
+  // a secondary ON the figure's tones is passed over for a fallback
+  const onFig = impactColors("cut-in", introPalette("#123524", "#f2c94c"), gold);
+  assert.notEqual(onFig[0].toLowerCase(), "#f2c94c", `cut-in: not the figure's gold (${onFig})`);
+  assert.ok(Math.min(...gold.map((t) => labDist(onFig[0], t))) >= IMPACT_NEAR, `cut-in: off the figure (${onFig})`);
+  // smash on a gold figure with the volt default: the ring goes cyan, never the volt yellow
+  assert.deepEqual(impactColors("smash", introPalette("", ""), gold).map((c) => c.toLowerCase()), ["#19c3ff", "#fffdf3"]);
 });
 
 console.log(process.exitCode ? "FAILED" : `OK ${passed} tests`);

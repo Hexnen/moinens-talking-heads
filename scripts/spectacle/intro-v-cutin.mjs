@@ -21,7 +21,7 @@
 import { flightBandGeom } from "./intro-layout.mjs";
 import { wordDrift } from "./intro-score.mjs";
 import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostRows, ghostCanvases, driftAt, INK } from "./intro-kit.mjs";
+  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostRows, ghostCanvases, driftAt, INK, waapi } from "./intro-kit.mjs";
 
 const DASH = "cubic-bezier(.12,.9,.2,1)";    // in fast, skidding to a stop
 const GO = "cubic-bezier(.55,0,.95,.4)";     // accelerating away
@@ -153,8 +153,10 @@ export const cutIn = {
     slide.style.transformOrigin = "100% 50%";                                   // it unfurls from him and sways about his end
     const notch = svgEl("svg", { class: "mth-in-notch" });
     slide.append(notch);
-    stage.append(bandEl, ribbon);
-    if (boom) stage.append(boom);                                               // behind him, over the path
+    // v7 (judge v6: the arcs swept across the name strip): the boom opens UNDER the streamer (behind him, over the path)
+    stage.append(bandEl);
+    if (boom) stage.append(boom);
+    stage.append(ribbon);
     if (cast) stage.append(cast);
     stage.append(front);
     const b = quoteWords.length ? balloonEls(quoteWords) : null;
@@ -166,7 +168,9 @@ export const cutIn = {
     // two spots up the path: one by him, the other further down the path (the words take turns between them)
     const wz = { ...zone, left: zone.left + 0.03 * W };
     const lay = { keepOff: [], words: { zones: [wz, wz], parents: [words, words], near: { x: Math.max(zone.left + 0.1 * W, g.x - 0.06 * W), y: band.top(g.x) + 0.14 * H },
-      near2: { x: 0.12 * W, y: rib.y(0.12 * W) - 0.18 * H },
+      // v7 (judge v6: a new boom word was born on the old one, and the words spent 0.5 s half off the left edge): the
+      // second spot further in from the edge
+      near2: { x: 0.24 * W, y: rib.y(0.24 * W) - 0.18 * H },
       motion: (i, rest, at) => driftAt(rest, at, (u) => wordDrift("cut-in", u, { W, H, slope: band.slope })) } };
     const layoutText = () => {
       const t = layRibbon(els, W, H, rib, comp.text(g), span, bw);
@@ -214,7 +218,7 @@ export const cutIn = {
       anim(push, [{ transform: `${along(0)} scale(1.07)` }, { transform: `${along(-0.035 * W)} scale(1.07)` }], 0, E, offsetMs, "linear");
       if (streaks) {
         const it = Math.max(1, Math.round(E / 640));
-        streaks.animate([{ transform: "translateX(0px)" }, { transform: `translateX(${px(-L)})` }], { duration: E / it, delay: -offsetMs, iterations: it, easing: "linear" });
+        waapi(streaks, [{ transform: "translateX(0px)" }, { transform: `translateX(${px(-L)})` }], { duration: E / it, delay: 0, iterations: it, easing: "linear" }, offsetMs);
       }
       // the hollow name: both rows stream down the path at two speeds (parallax)
       const rowGo = Math.max(0.3 * W, Math.min(0.9 * W, E * 0.12));
@@ -233,7 +237,9 @@ export const cutIn = {
         { t: C - 90, transform: along(-0.016 * W), easing: EASE_OUT },
         { t: C, transform: along(0.016 * W), easing: "cubic-bezier(.3,0,.4,1)" },
         { t: hold0, transform: along(0), easing: SWAY },
-        ...holdKeys(hold0 + 700, X - 250, [800, 880], () => ({ transform: along(0), easing: SWAY }), events(
+        // v7 (judge v6: his own flight was not visible between the boosts): he works in the air: small surges forward and
+        // drops back along the path on every sway
+        ...holdKeys(hold0 + 700, X - 250, [800, 880], (i) => ({ transform: along((i % 2 ? 0.014 : -0.01) * W, (i % 2 ? -0.006 : 0.004) * H), easing: SWAY }), events(
           (t) => [{ t, transform: along(0), easing: "cubic-bezier(.2,.8,.3,1)" }, { t: t + 130, transform: along(0.024 * W, -0.006 * H), easing: SWAY }, { t: t + 520, transform: along(0), easing: SWAY }],
           (t) => [{ t: t - 180, transform: along(0), easing: "cubic-bezier(.5,0,.8,.4)" }, { t, transform: along(-0.022 * W, 0.006 * H), easing: "cubic-bezier(.1,.9,.2,1)" },
             { t: t + 150, transform: along(0.1 * W, -0.014 * H), easing: SWAY }, { t: t + 380, transform: along(0.075 * W, -0.01 * H), easing: SWAY }, { t: t + 660, transform: along(0), easing: SWAY }]), 260),
@@ -252,7 +258,8 @@ export const cutIn = {
         { t: C, transform: rot(6), easing: SWAY },
         { t: hold0 + 60, transform: rot(3), easing: SWAY },
         // v6 (judge v5: the bank was not visible at table distance): a deeper bank and bob
-        ...holdKeys(hold0 + 520, X - 250, [820, 940, 760], (i) => ({ transform: rot(i % 2 ? 7.5 : -1.5, (i % 2 ? 1 : -1) * 0.024 * H), easing: SWAY }), events(
+        // v7 (judge v6: still not visible): bank 10 / -4 degrees, bob 4 % of the height
+        ...holdKeys(hold0 + 520, X - 250, [820, 940, 760], (i) => ({ transform: rot(i % 2 ? 10 : -4, (i % 2 ? 1 : -1) * 0.04 * H), easing: SWAY }), events(
           (t) => [{ t: t + 60, transform: rot(3), easing: "cubic-bezier(.2,.8,.3,1)" }, { t: t + 180, transform: rot(6.5, -0.008 * H), easing: SWAY }, { t: t + 560, transform: rot(3), easing: SWAY }],
           (t) => [{ t: t - 140, transform: rot(1), easing: "cubic-bezier(.5,0,.8,.4)" }, { t: t + 120, transform: rot(9, -0.012 * H), easing: SWAY }, { t: t + 640, transform: rot(3), easing: SWAY }]), 260),
         { t: X, transform: rot(-4), easing: GO },
@@ -319,7 +326,9 @@ export const cutIn = {
         { transform: `rotate(${bandDeg.toFixed(2)}deg) translate(${px(-0.1 * W)}, 0px) scale(1.8)`, opacity: 0 }], t + 10, 620, offsetMs, "cubic-bezier(.15,.7,.3,1)");
       // v6 (judge v5: the rip was held still 5 frames while the path moved): the impact's layer rides down the path while
       // it plays (it moves with the flight, never a pasted sticker)
-      once(fx, [{ transform: "none" }, { transform: `${along(-0.035 * W)} scale(1.04)`, offset: 0.8 }, { transform: "none" }], C - 30, 520, offsetMs, "cubic-bezier(.3,.4,.4,1)");
+      // v7 (judge v6: it still barely moved, ~5 px at 1/5 scale): it is FLUNG down the path (9 % of the width in 150 ms,
+      // growing), then drifts back as the frames end
+      once(fx, [{ transform: "none" }, { transform: `${along(-0.09 * W, 0.01 * H)} scale(1.1)`, offset: 0.32 }, { transform: `${along(-0.11 * W, 0.012 * H)} scale(1.12)`, offset: 0.62 }, { transform: "none" }], C - 30, 470, offsetMs, "cubic-bezier(.15,.8,.35,1)");
       // the clash shake: along the path (the blow came up it)
       const s = Math.max(3, Math.min(W, H) * 0.008);
       anim(stage, [{ transform: "none" }, { transform: along(s * 1.4) }, { transform: along(-s) }, { transform: along(s * 0.5) }, { transform: "none" }], C, 230, offsetMs, "linear");

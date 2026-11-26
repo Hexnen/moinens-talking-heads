@@ -14,6 +14,7 @@ import { MODULE_ID } from "../constants.mjs";
 import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake-budget.mjs";
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { impactAhead, adoptLayer } from "./impact-ahead.mjs";
+import { suggestColors } from "./color-sample.mjs";
 import { INTRO, fitTitle, fitKicker, fitQuote, placeBalloonSide, balloonShape, balloonTail, faceFromPixels } from "./intro-layout.mjs";
 
 export const INK = "#0b0d16", PAPER = "#fffdf3";
@@ -35,20 +36,52 @@ export function svgEl(tag, attrs = {}) {
 export const px = (v) => `${Math.round(v * 10) / 10}px`;
 export const poly = (pts) => `polygon(${pts.map(([x, y]) => `${px(x)} ${px(y)}`).join(", ")})`;
 
+/* v7 perf (v6: the mount was one 13-16 ms task, ~85 % of it creating 150-400 WAAPI animations, the frame at the show's
+   start): the show's clock is PINNED. Every animation gets the show's start on the page clock as its startTime and its
+   beat as its delay, so it does not matter in which task it is created. With that, a mount made ahead of the start
+   (player.mjs premount: the root invisible until its start) queues the animations (deferAnimations) and creates them a
+   few per frame in the lead (drainAnimations), never more than ~2.5 ms a frame. Without a document timeline (the node
+   tests' recording DOM) the delays are the old ones (beat - offsetMs, from the creation). */
+let SHOW0 = null, QUEUE = null;
+/** The show's start (performance.now() of its 0) for the animations made from now on; null = unpinned. */
+export function showClock(startPage) { SHOW0 = Number.isFinite(startPage) && globalThis.document?.timeline ? startPage : null; }
+const pinned = (a) => { if (a && SHOW0 != null) { try { a.startTime = SHOW0; } catch { /* a detached test node */ } } return a; };
+/** Element.animate on the show's clock: delay = ms from the show's 0 (offsetMs: where this seat joined, for the unpinned case). */
+export function waapi(node, keyframes, opts, offsetMs) {
+  const make = () => pinned(node.animate(keyframes, { ...opts, delay: SHOW0 != null ? opts.delay ?? 0 : (opts.delay ?? 0) - offsetMs }));
+  if (QUEUE) { QUEUE.push(make); return null; }
+  return make();
+}
+/** From now on queue the animations instead of creating them (a premount); drainAnimations creates them. */
+export function deferAnimations() { if (SHOW0 != null) QUEUE = []; }
+/** Create the queued animations a few per frame (budget ms each, after the frame's paint) until done; all at once when
+ *  `deadline` (performance.now()) has passed or `alive()` says the show is gone (then none). -> queued count. */
+export function drainAnimations({ deadline = Infinity, budget = 2.5, alive = () => true } = {}) {
+  const q = QUEUE ?? []; QUEUE = null;
+  let i = 0;
+  const step = () => {
+    if (!alive()) return;
+    const t0 = performance.now(), all = t0 >= deadline;
+    while (i < q.length && (all || performance.now() - t0 < budget)) q[i++]();
+    if (i < q.length) requestAnimationFrame(() => setTimeout(step, 0));
+  };
+  if (q.length) step();
+  return q.length;
+}
 /** WAAPI on the shared timeline: starts at `from` ms of the show, lasts `ms`; offsetMs > from joins mid-way. */
 export function anim(node, keyframes, from, ms, offsetMs, easing = EASE_OUT) {
-  return node.animate(keyframes, { duration: Math.max(1, ms), delay: from - offsetMs, fill: "both", easing });
+  return waapi(node, keyframes, { duration: Math.max(1, ms), delay: from, fill: "both", easing }, offsetMs);
 }
 /** Keyframes over the whole show [{ t: ms, ...props, easing? }] -> one animation of length endMs from the show's 0. */
 export function track(node, endMs, offsetMs, keys) {
   const E = Math.max(1, endMs);
   const frames = keys.map(({ t, ...k }) => ({ offset: Math.min(1, Math.max(0, t / E)), ...k }));
   for (let i = 1; i < frames.length; i++) frames[i].offset = Math.max(frames[i].offset, frames[i - 1].offset);
-  return node.animate(frames, { duration: E, delay: -offsetMs, fill: "both" });
+  return waapi(node, frames, { duration: E, delay: 0, fill: "both" }, offsetMs);
 }
 /** A one-off accent (no fill: whatever stands before and after stays): a beat's kick. */
 export const once = (node, keyframes, at, ms, offsetMs, easing = "cubic-bezier(.2,.7,.3,1)") =>
-  node.animate(keyframes, { duration: Math.max(1, ms), delay: at - offsetMs, easing });
+  waapi(node, keyframes, { duration: Math.max(1, ms), delay: at, easing }, offsetMs);
 export const smooth = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
 
 export const picOf = (ctx, url) => (!url || /\.svg([?#]|$)/i.test(url) ? null : ctx.picture(url));
@@ -129,7 +162,7 @@ export function figureGeom(pic, W, H, comp) {
 
 /** A styled stand-in for a missing picture: a bust silhouette with an accent rim light and a "?". */
 export function silhouette(w, h, accent) {
-  const c = new OffscreenCanvas(Math.max(2, Math.round(w)), Math.max(2, Math.round(h))), x = c.getContext("2d");
+  const c = new OffscreenCanvas(Math.max(2, Math.round(w)), Math.max(2, Math.round(h))), x = c.getContext("2d", { willReadFrequently: true });   // v7 perf: drawn into software surfaces
   x.fillStyle = "#05060b";
   x.beginPath();
   x.ellipse(w * 0.5, h * 0.27, w * 0.2, h * 0.15, 0, 0, Math.PI * 2);
@@ -262,7 +295,9 @@ export function paintPanel(x, w, h, pal, f, layer, pitch, style = "rays", slope 
 }
 /** Halftone: one dot per tile (radius 28 % of the tile's half diagonal), as a pattern. */
 export function halftone(x, w, h, color, pitch) {
-  const tile = new OffscreenCanvas(Math.max(2, Math.round(pitch * 4)), Math.max(2, Math.round(pitch * 4))), t = tile.getContext("2d");
+  // v7 perf: a SOFTWARE tile (the surfaces it fills are software canvases: a GPU tile made every stripe wait for a read-back
+  // from a GPU busy compositing the map, 5-10 ms a stripe in the lead)
+  const tile = new OffscreenCanvas(Math.max(2, Math.round(pitch * 4)), Math.max(2, Math.round(pitch * 4))), t = tile.getContext("2d", { willReadFrequently: true });
   const tp = tile.width / 4, r = tp * Math.SQRT1_2 * 0.295;
   t.fillStyle = color;
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { t.beginPath(); t.arc(tp * (i + 0.5), tp * (j + 0.5), r, 0, Math.PI * 2); t.fill(); }
@@ -390,8 +425,25 @@ export const edgeWidth = (W, H) => Math.max(7, Math.min(W, H) * 0.012);
 // screen's left edge), held inside the middle of the window so the star stays on screen.
 export const HIT_HOUSE = Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0,
   frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }] });
-export const hitSpec = (seed, impact = HIT_HOUSE) => ({ kind: impact.kind ?? "hit", magnitude: impact.magnitude ?? 1.0, seed: `intro:${seed}`, tone: impact.tone ?? "hero",
-  frames: impact.frames.map((f) => ({ ...f })), ...(Number.isFinite(impact.dir) ? { dir: impact.dir } : {}), hitstop: false, punch: false, figures: false });
+export const hitSpec = (seed, impact = HIT_HOUSE, colors = null) => ({ kind: impact.kind ?? "hit", magnitude: impact.magnitude ?? 1.0, seed: `intro:${seed}`, tone: impact.tone ?? "hero",
+  frames: impact.frames.map((f) => ({ ...f })), ...(Number.isFinite(impact.dir) ? { dir: impact.dir } : {}), ...(Array.isArray(colors) && colors.length === 2 ? { colors: [...colors] } : {}),
+  hitstop: false, punch: false, figures: false });
+const tonesMemo = new WeakMap();   // bitmap -> the figure's telling colours (#rrggbb, up to 3) on a <= 48 px copy
+/** v7: the picture's own telling colours (color-sample suggestColors on a small copy), for impact colours that never melt
+ *  into the figure; [] without a picture or when it cannot be read. */
+export function figureTones(pic) {
+  if (!pic?.bitmap) return [];
+  if (tonesMemo.has(pic.bitmap)) return tonesMemo.get(pic.bitmap);
+  let out = [];
+  try {
+    const k = 48 / Math.max(pic.w, pic.h), nw = Math.max(2, Math.round(pic.w * k)), nh = Math.max(2, Math.round(pic.h * k));
+    const c = new OffscreenCanvas(nw, nh), x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(pic.bitmap, 0, 0, nw, nh);
+    out = suggestColors(x.getImageData(0, 0, nw, nh).data, nw, nh, { count: 3 });
+  } catch { out = []; }
+  tonesMemo.set(pic.bitmap, out);
+  return out;
+}
 /** The impact's anchor: a square of side `side` x H round (x, y), its middle held inside [mx, 1 - mx] x [my, 1 - my] of the window. */
 export function hitPoint(x, y, W, H, { side = 0.11, mx = 0.2, my = 0.24 } = {}) {
   const s = side * H, cx = Math.min(W * (1 - mx), Math.max(W * mx, x)), cy = Math.min(H * (1 - my), Math.max(H * my, y));
@@ -402,7 +454,7 @@ export const hitKey = (W, H, box) => `${W}x${H}|${[box.x, box.y, box.w, box.h].m
 export const ahead = impactAhead();
 /** The impact frame at the title hit (LETR, non-scene frames only: plan §3.5 pt 3) round the variant's anchor box; the one
  *  prepare() called in the lead when it matches (wave 1 perf P4, impact-ahead.mjs), else a fresh one. */
-export function titleHit(ctx, fx, box, seed, W, H, impact = HIT_HOUSE) {
+export function titleHit(ctx, fx, box, seed, W, H, impact = HIT_HOUSE, colors = null) {
   const { timeline: tl, reduced, offsetMs, startPage } = ctx;
   const I = ctx.letters?.impact;
   const pre = ahead.take(ctx.root?.dataset?.show, hitKey(W, H, box), startPage + tl.clashMs);
@@ -412,7 +464,7 @@ export function titleHit(ctx, fx, box, seed, W, H, impact = HIT_HOUSE) {
   Object.assign(anchor.style, { left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h) });
   fx.append(anchor);
   try {
-    return I.play({ ...hitSpec(seed, impact), subject: anchor, parent: fx, blowAt: startPage + tl.clashMs }) ?? null;
+    return I.play({ ...hitSpec(seed, impact, colors), subject: anchor, parent: fx, blowAt: startPage + tl.clashMs }) ?? null;
   } catch (e) { console.warn(`${MODULE_ID} | intro impact`, e); return null; }
 }
 

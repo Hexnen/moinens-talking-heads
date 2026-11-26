@@ -21,7 +21,7 @@
 import { lengthShare } from "./vs-layout.mjs";
 import { MODULE_ID } from "../constants.mjs";
 import { el, svgEl, px, anim, track, once, EASE_OUT, EASE_IN, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl, INK, PAPER } from "./intro-kit.mjs";
+  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl, INK, PAPER, waapi } from "./intro-kit.mjs";
 
 const SMASH = "cubic-bezier(.08,.82,.17,1)";   // the zoom out: almost all of it in the first frames
 const SLIT = 0.2;
@@ -251,12 +251,14 @@ export const smash = {
       // between the beats the figure breathes (judge v4 D3: a frozen screen between the late, slow beats)
       const breath = 1300, nb = Math.floor((X - C - 300) / breath);
       figEl.style.transformOrigin = "50% 100%";
-      // v6 (judge v5 shared item 4: the breathing was not visible): a deeper breath, and he lurches on every lub
-      for (const p of ex.pulses) { const room = roomAfter(p); if (p > C + 300 && room >= 200) once(beat, [{ transform: "scale(1, 1)" }, { transform: "scale(1.035, 1.05)", offset: 0.3 }, { transform: "scale(1, 1)" }], p, Math.min(320, room - 40), offsetMs, "cubic-bezier(.2,.7,.3,1)"); }
-      if (nb >= 1) figEl.animate([{ transform: "scale(1, 1)" }, { transform: "scale(1.022, 1.034)" }], { duration: breath, delay: C + 300 - offsetMs, iterations: nb, direction: "alternate", easing: "cubic-bezier(.45,0,.55,1)" });
+      // v6 (judge v5 shared item 4: the breathing was not visible): a deeper breath, and he lurches on every lub (v7: deeper)
+      for (const p of ex.pulses) { const room = roomAfter(p); if (p > C + 300 && room >= 200) once(beat, [{ transform: "scale(1, 1)" }, { transform: "scale(1.055, 1.085)", offset: 0.3 }, { transform: "scale(1, 1)" }], p, Math.min(320, room - 40), offsetMs, "cubic-bezier(.2,.7,.3,1)"); }
+      if (nb >= 1) waapi(figEl, [{ transform: "scale(1, 1)" }, { transform: "scale(1.022, 1.034)" }], { duration: breath, delay: C + 300, iterations: nb, direction: "alternate", easing: "cubic-bezier(.45,0,.55,1)" }, offsetMs);
       flashes.forEach((t, i) => { const gap = (flashes[i + 1] ?? E) - t; if (gap > 40) once(headDot, [{ transform: "scale(2.2)", opacity: 1 }, { transform: "scale(1)", opacity: 0.55 }], t, Math.min(260, gap - 20), offsetMs, "cubic-bezier(.2,.7,.3,1)"); });
       // the gleam: a glint sweeps across the slit before the last heartbeats
       once(gleam, [{ transform: `translateX(${px(-0.15 * W)}) skewX(-20deg)`, opacity: 0.9 }, { transform: `translateX(${px(1.1 * W)}) skewX(-20deg)`, opacity: 0.9 }], Math.max(open, fly - 420), 260, offsetMs, "cubic-bezier(.5,0,.5,1)");
+      // v7: and again across every insert's slit, against the camera's sweep (the eyes catch the light)
+      for (const s of ex.inserts) once(gleam, [{ transform: `translateX(${px(1.1 * W)}) skewX(-20deg)`, opacity: 0.9 }, { transform: `translateX(${px(-0.15 * W)}) skewX(-20deg)`, opacity: 0.9 }], s.t + 80, Math.max(120, Math.min(300, s.ms - 120)), offsetMs, "cubic-bezier(.5,0,.5,1)");
       // the growl in the lower bar (LETR, on the shared clock; it leaves with the bar)
       // v6 (judge v5 D11: the growl was cut by its own bars as they opened): its layer is gone before the bars fly
       anim(barLayer, [{ opacity: 1 }, { opacity: 0 }], fly - 110, 90, offsetMs, "linear");
@@ -297,8 +299,9 @@ export const smash = {
       });
       for (const s of ex.inserts) ck.push(
         { t: s.t - 90, transform: ct(wide(s.t - 90)), opacity: 1, easing: "steps(1, end)" },
-        { t: s.t, transform: close(Z * 1.08, pan * 0.5), opacity: 1, easing: "linear" },
-        { t: s.t + s.ms - 40, transform: close(Z * 1.2, -pan * 0.5), opacity: 1, easing: SMASH },
+        // v7 (judge v6: the insert read as a held crop): the camera SWEEPS across the eyes (wider pan, a steady push)
+        { t: s.t, transform: close(Z * 1.06, pan * 1.4), opacity: 1, easing: "linear" },
+        { t: s.t + s.ms - 40, transform: close(Z * 1.24, -pan * 1.4), opacity: 1, easing: SMASH },
         { t: s.t + s.ms + 160, transform: ct(wide(s.t + s.ms + 160)), opacity: 1, easing: "linear" });
       ck.push({ t: X, transform: ct(wide(X)), opacity: 1, easing: "cubic-bezier(.3,0,.4,1)" },
         { t: shutAt, transform: ct(wide(X) * 0.93), opacity: 1, easing: "steps(1, end)" },

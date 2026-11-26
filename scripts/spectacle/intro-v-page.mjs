@@ -12,7 +12,7 @@
 // its jolt wrapper = the strike; the close-up = a slow pan; the figure = its push; ribbon slide / wipe = the mask sweep
 // (counter-moving); name = a pop; plate = a stamp; caption card = a stamp, its words = a fade each; inset = a stamp;
 // stage = the clash shake and the page turn; shade = the turn's darkening.
-import { pageViews, viewTransform } from "./intro-layout.mjs";
+import { pageViews, viewTransform, PUSH_MAX } from "./intro-layout.mjs";
 import { el, px, poly, anim, track, once, EASE_OUT, EASE_IN, edgeSvg, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
   figureCanvas, surfaceCanvas, panelSpec, halftone, dotPitch, silhouette, drop, onFonts, layerEl, captionEls, layCaption } from "./intro-kit.mjs";
 
@@ -42,7 +42,9 @@ function pageSurfaces(W, H, pal, comp, g, pic) {
   const cu = closeUpGeom(W, H, comp, g);
   const src = pic?.bitmap ?? null;
   const crop = (w, h, s, sx, sy, ax, ay) => {
-    const c = new OffscreenCanvas(w, h), x = c.getContext("2d");
+    // v7 perf (v6: 30 ms frames all through the lead, every show): a SOFTWARE crop. A GPU one was read back from the GPU
+    // each time a stripe of the (software) surface drew it
+    const c = new OffscreenCanvas(w, h), x = c.getContext("2d", { willReadFrequently: true });
     if (src) x.drawImage(src, ax - sx * s, ay - sy * s, src.width * s, src.height * s);
     else { const sil = silhouette(g.w * 2.6, g.h * 2.6, pal.accent); x.drawImage(sil, ax - sil.width * 0.5, ay - sil.height * 0.27); drop(sil); }
     return c;
@@ -100,7 +102,10 @@ export const page = {
   // the halftone and its star, a burst star (no frame type any other variant uses)
   impact: Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0,
     // v6 (judge v5 shared item 2: its ink blobs were cut-in's rip's): the print's halftone, then its burst star
-    frames: [{ type: "dots", ticks: 3 }, { type: "pop", ticks: 3 }] }),
+    // v7 (judge v6 shared 2 / 5: two star bursts in a row, yellow in every palette): no star at all: the page TURNS: one ink
+    // swipe across the panel with speed strokes behind it (LETR `smear` without a picture: a tapered streak, no burst, not a
+    // full-screen flash), from the left like a hand turning the page, coloured by impactColors (secondary + accent)
+    dir: 0, frames: [{ type: "smear", ticks: 4 }] }),
   // v5 (judge v4 shared item 4): the page's sound words are printed in its caption yellow, slammed onto the panel, boiling
   wordLook: Object.freeze({ id: "page", colors: ["#fff3b0", "#ffe072", "#f2c94c"], in: "slam", holdKind: "boil", out: "shrink", rotation: (i) => (i % 2 ? 4 : -4), size: 1.08 }),
   surfaces: pageSurfaces,
@@ -219,11 +224,10 @@ export const page = {
         capBottom = lay.balloon.y + lay.balloon.h;
       }
       if (!inset) return;
-      // the inset: in P3 under the caption, else in P1's lower part (the close-up's chin), inside the left column
-      const y0 = c ? Math.max(capBottom + 0.04 * H, 0.56 * H) : 0.55 * H, y1 = 0.92 * H;
-      const x0 = 0.07 * W, x1 = Math.min(0.36 * W, P.gx(y1) - 0.03 * W);       // clear of the window's edge: room for a word
-      if (y1 - y0 < 0.18 * H || x1 - x0 < 0.16 * W) { inset.style.display = "none"; box4 = null; lay.words.zones[1] = null; return; }
-      const h4 = Math.min(y1 - y0, 0.3 * H), w4w = Math.min(x1 - x0, h4 * 1.5);
+      // v7 (judge v6 D6: the inset covered P3's face with a smaller copy of the same face): the inset is pasted over the
+      // big panel's lower left (P2, over the figure's legs, right of the gutter), clear of P3 and its caption, and high enough
+      // that the camera's view of it keeps the title box on screen
+      const y1 = 0.82 * H, h4 = 0.27 * H, x0 = P.gx(y1) + 0.03 * W, w4w = Math.min(h4 * 1.45, 0.3 * W);
       box4 = { x: x0, y: y1 - h4, w: w4w, h: h4 };
       Object.assign(inset.style, { left: px(box4.x), top: px(box4.y), width: px(box4.w), height: px(box4.h) });
       inset.style.setProperty("--in-ibw", px(Math.max(3, H * 0.0045)));
@@ -259,7 +263,8 @@ export const page = {
       // inset it moves to it; the exit pulls out to the whole page while the page turns
       const T = (v, k = 1, dx = 0) => { const q = viewTransform({ ...v, cx: v.cx + dx / v.s }, W, H, k); return `translate(${px(q.tx)}, ${px(q.ty)}) scale(${q.s.toFixed(4)})`; };
       const plan = ex.stops.map((s) => ({ ...s, v: views[s.panel] ?? views.page }));
-      if (box4) plan.push({ at: ex.inset + 300, ms: 300, panel: "p4", v: { s: 1.1, cx: box4.x + box4.w / 2 + 0.1 * W, cy: box4.y + box4.h / 2 - 0.08 * H } });
+      if (box4) plan.push({ at: ex.inset + 300, ms: 300, panel: "p4", v: { s: 1.1, cx: box4.x + box4.w / 2 + 0.06 * W, cy: Math.min(box4.y + box4.h / 2 - 0.08 * H, H / (2 * 1.1 * PUSH_MAX)) } });
+      plan.sort((a, b) => a.at - b.at);
       cam.style.transformOrigin = "0px 0px";
       const ck = [];
       plan.forEach((s, i) => {
@@ -285,6 +290,13 @@ export const page = {
         anim(c.card, [{ transform: "rotate(-7deg) scale(1.3)", opacity: 0 }, { transform: "rotate(-0.6deg) scale(0.97)", opacity: 1, offset: 0.6 }, { transform: "rotate(-1.5deg) scale(1)", opacity: 1 }], at, 260, offsetMs);
         [...c.quoteEl.querySelectorAll(".mth-in-word")].forEach((w, i) => anim(w, [{ opacity: 0 }, { opacity: 1 }], at + 180 + i * (ex.wordMs || 0), 100, offsetMs, "linear"));
       }
+      // v7: the closing read of the title box (8 s): the camera arrives on it and the name is stamped again, the plate after it
+      const sT = stop("title");
+      if (sT) {
+        once(titleEl, [{ transform: "scale(1)" }, { transform: "scale(1.12) rotate(-1.5deg)", offset: 0.35 }, { transform: "scale(0.97)", offset: 0.65 }, { transform: "scale(1)" }], sT.at - 60, 360, offsetMs, "cubic-bezier(.2,.8,.3,1)");
+        if (kick) once(kick, [{ transform: "none" }, { transform: "translateY(-12%) rotate(-3deg) scale(1.1)", offset: 0.4 }, { transform: "none" }], sT.at + 120, 320, offsetMs);
+        once(paper, [{ transform: "none" }, { transform: `translate(${px(-0.004 * W)}, ${px(0.004 * H)})`, offset: 0.3 }, { transform: "none" }], sT.at - 40, 200, offsetMs, "linear");
+      }
       // the inset: stamped onto the page (rotated a little, like a pasted panel)
       if (inset && box4) anim(inset, [{ transform: "rotate(-9deg) scale(1.35)", opacity: 0 }, { transform: "rotate(1deg) scale(0.96)", opacity: 1, offset: 0.6 }, { transform: "rotate(-2deg) scale(1)", opacity: 1 }], ex.inset, 280, offsetMs);
       // the hit: the page is struck in P2, the panels jolt away from it
@@ -294,9 +306,10 @@ export const page = {
       // v6 (judge v5 shared item 4: the page's figure never acted): he is struck into the panel (a squash from his feet and
       // a lean back), and turns a little toward the reader when the camera pulls out to the page
       figEl.style.transformOrigin = "50% 100%";
-      once(figEl, [{ transform: "none" }, { transform: "scale(1.07, 0.93) rotate(-2deg)", offset: 0.25 }, { transform: "scale(0.97, 1.03) rotate(1deg)", offset: 0.6 }, { transform: "none" }], C, 420, offsetMs, "cubic-bezier(.3,0,.4,1)");
+      // v7 (judge v6 shared 1: not visible at table distance): a deeper squash, a recoil, and he settles into a lean
+      once(figEl, [{ transform: "none" }, { transform: "scale(1.1, 0.88) rotate(-3.5deg)", offset: 0.22 }, { transform: "scale(0.95, 1.06) rotate(2deg)", offset: 0.55 }, { transform: "scale(1.01, 0.99) rotate(-0.6deg)", offset: 0.8 }, { transform: "none" }], C, 520, offsetMs, "cubic-bezier(.3,0,.4,1)");
       const pgStop = ex.stops.find((x) => x.panel === "page");
-      if (pgStop && pgStop.at - pgStop.ms >= C + 440) once(figEl, [{ transform: "none" }, { transform: "rotate(1.6deg) scale(1.02)", offset: 0.5 }, { transform: "none" }], pgStop.at - pgStop.ms, Math.max(400, Math.min(1400, X - pgStop.at)), offsetMs, "cubic-bezier(.45,0,.55,1)");
+      if (pgStop && pgStop.at - pgStop.ms >= C + 440) once(figEl, [{ transform: "none" }, { transform: "rotate(3.2deg) scale(1.035) translateX(1.5%)", offset: 0.5 }, { transform: "none" }], pgStop.at - pgStop.ms, Math.max(400, Math.min(1400, X - pgStop.at)), offsetMs, "cubic-bezier(.45,0,.55,1)");
       // the stage: the clash shake; the page turn at the exit (round its left edge, swinging toward the viewer and away)
       const base = (x = 0, y = 0, r = 0) => `perspective(${px(2.2 * W)}) translate(${px(x)}, ${px(y)}) rotateY(${r}deg)`;
       stage.style.transformOrigin = `0px ${px(H / 2)}`;

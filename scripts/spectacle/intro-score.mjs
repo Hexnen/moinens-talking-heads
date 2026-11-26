@@ -40,9 +40,11 @@ const R = Math.round;
  *  page's builds are shorter (judge v4 D8: a near-still quarter of a 3 s show), so their quote has room at 3 s. */
 export const SCORE_BEATS = Object.freeze({
   "cut-in": { enter: [300, 160], clash: [640, 260, 0.25], exit: [330, 120] },     // a whip: the shortest exit
-  drop: { enter: [330, 180], clash: [700, 300, 0.26], exit: [560, 200] },         // the floor gives way: a long, staggered fall
-  smash: { enter: [150, 0], clash: [680, 560, 0.24], exit: [620, 240] },          // the build; the end card flatlines
-  page: { enter: [300, 150], clash: [700, 420, 0.23], exit: [580, 240] }          // the page turns
+  // v7 (judge v6: drop opened on 0.9 s of empty field at 8 s; smash's slit took 1.2 s; page held P1 0.7 s): the builds stop
+  // growing with the length (a longer intro gets more hold events, not a longer wait)
+  drop: { enter: [270, 80], clash: [620, 140, 0.24], exit: [560, 200] },          // the floor gives way: a long, staggered fall
+  smash: { enter: [150, 0], clash: [680, 300, 0.22], exit: [620, 240] },          // the build; the end card flatlines
+  page: { enter: [300, 100], clash: [680, 240, 0.21], exit: [580, 240] }          // the page turns
 });
 export function scoreBeats(id, tableMs, reduced = false) {
   const b = SCORE_BEATS[id] ?? SCORE_BEATS["cut-in"];
@@ -82,11 +84,13 @@ function spaced(list, gap) {
 // the path, a cone of air bursts behind him, the camera kicks, and a boom word (`sonicboom`) goes off and streams down the
 // path. The quote's balloon flies in already lettered (it is read at once, never typed in).
 export const FLIGHT = Object.freeze({ passFirst: 900, passGaps: [1250, 1550], passEnd: 450, slide: 1750, ghosts: 3,
-  boosts: [[7600, [0.3, 0.64, 1]], [6200, [0.38, 1]], [4300, [0.56]]], boostMs: 700, boostClear: 600, boostEnd: 760,
+  boosts: [[7600, [0.3, 0.64, 1]], [6200, [0.38, 1]], [4300, [0.56]]], boostMs: 700, boostClear: 600, boostEnd: 1250,
   wordFirst: 420, wordGap: 900, fly: 240 });
 // v6 (judge v5 D9: at 8 s the last second after the third boost was speed lines only): the last boost of a long flight is
 // put as late as its own length allows (share 1 = held to exit - boostEnd), so its boom word streams down the path into
 // the exit and the climb's last event is the strongest
+// v7 (judge v6: at 8 s the third boost's word was not seen; it had 0.66 s before the exit): boostEnd 760 -> 1250, the last
+// boom word stands 1.2 s and streams into the exit
 export function cutInScore(tl, { words = 0, pose = false } = {}) {
   if (!tl || tl.reduced) return { ...empty(tl), passes: [], boosts: [], land: 0 };
   const C = tl.clashMs, X = tl.exitMs, k = lengthShare("intro", tl.endMs);
@@ -109,7 +113,9 @@ export function cutInScore(tl, { words = 0, pose = false } = {}) {
     ...out.boosts.map((t) => ({ t: t + 40, kind: "sonicboom" }))], FLIGHT.wordGap);
   out.menace = ws.map((w) => w.t);
   out.menaceKinds = ws.map((w) => w.kind);
-  out.menaceEnd = out.menace.map((t) => R(Math.min(t + FLIGHT.slide, X - 60)));
+  // v7 (judge v6: a new boom word was born on the old one; live the path had room for one spot only): a word streams off
+  // before the next boom goes off
+  out.menaceEnd = out.menace.map((t, i) => R(Math.min(t + FLIGHT.slide, X - 60, (out.menace[i + 1] ?? Infinity) - 60)));
   return out;
 }
 
@@ -119,8 +125,8 @@ export function cutInScore(tl, { words = 0, pose = false } = {}) {
 // the hit (complete by quoteDue); the aftershocks start once the name is down and their gaps stop growing at shockMax,
 // their force never under ampMin and every third one a big rock (`big`); without the pose the big ones bring a debris word.
 export const GRAVITY = Object.freeze({ letterFall: 300, letterStep: 55, cascade: 520, firstLand: 90, plateFall: 240, girder: 230,
-  balloonFall: 240, balloonAfter: 260, wordFall: 300, shockAfter: 160, shockGap: 620, shockGrow: 110, shockMax: 900, shockEnd: 380,
-  ampMin: 0.7, wordMax: 5, wordLife: 1750, sagMax: 2 });
+  balloonFall: 240, balloonAfter: 260, wordFall: 300, shockAfter: 160, shockGap: 560, shockGrow: 90, shockMax: 720, shockEnd: 380,
+  ampMin: 0.7, wordMax: 5, wordLife: 1500, sagMax: 2, trickle: 380 });
 // v6 (judge v5 D4: at 8 s one word stood still 3.8 s and the gaps between shocks were rain only): the gaps stop at 900 ms,
 // the small jolts never under 0.7, up to five words, each LANDS on its shock and leaves after wordLife (a new one lands
 // before the picture settles); the big shocks bend the girder a little further each time (sagMax degrees, the mount); the
@@ -134,7 +140,7 @@ export function dropScore(tl, { words = 0, pose = false, letters = 1 } = {}) {
   const letterAt = Array.from({ length: n }, (_, i) => R(C + GRAVITY.firstLand - GRAVITY.letterFall + i * step));   // each letter starts falling
   const lettersDown = letterAt[n - 1] + GRAVITY.letterFall;
   const plateAt = R(lettersDown + 40), plateLand = plateAt + GRAVITY.plateFall;
-  const balloonAt = R(Math.max(C + 120, Math.min(C + GRAVITY.balloonAfter, quoteDue(tl, words) - GRAVITY.balloonFall)));
+  const balloonAt = Math.min(Math.floor(C + GRAVITY.balloonAfter), R(Math.max(C + 120, Math.min(C + GRAVITY.balloonAfter, quoteDue(tl, words) - GRAVITY.balloonFall))));
   const out = { ledgeAt: R(Math.max(tl.enterMs + 20, C - GRAVITY.girder)), fall0: R(Math.max(tl.enterMs + 40, C - 330)), letterAt, plateAt, plateLand,
     balloonAt, full: balloonAt + GRAVITY.balloonFall, wordMs: 0, shocks: [], amps: [], big: [], menace: [], menaceEnd: [], menaceKinds: [] };
   // aftershocks: rocks (or the pose's words) landing, the gaps growing to shockMax, the jolts shrinking to ampMin
@@ -149,7 +155,9 @@ export function dropScore(tl, { words = 0, pose = false, letters = 1 } = {}) {
   for (const t of cand) if (picked.length < GRAVITY.wordMax && (!picked.length || t - picked.at(-1) >= GRAVITY.wordLife - 300)) picked.push(t);
   out.menace = picked;
   out.menaceKinds = out.menace.map(() => (pose ? "rumble" : "debris"));
-  out.menaceEnd = out.menace.map((t, i) => (i + 1 < out.menace.length ? Math.min(out.menace[i + 1] + 150, t + GRAVITY.wordLife) : R(tl.endMs + 400)));
+  // v7 (own review of the v7 clips: the next word fell through the sunk one, both on screen 0.4 s): a word starts to leave
+  // (it drops out) 120 ms before the next one starts falling in
+  out.menaceEnd = out.menace.map((t, i) => (i + 1 < out.menace.length ? Math.min(out.menace[i + 1] - 120, t + GRAVITY.wordLife) : R(tl.endMs + 400)));
   return out;
 }
 
@@ -160,8 +168,9 @@ export function dropScore(tl, { words = 0, pose = false, letters = 1 } = {}) {
 // the chunks are all in by quoteDue; the eye-catch inserts come once the quote has stood its read time and the balloon STAYS
 // up through them (judge v4 D2: the insert cut the quote away as it completed); without the pose a heartbeat word lands on
 // a late lub.
-export const HEART = Object.freeze({ last: 140, first: 260, gap0: 170, grow: 1.24, holdFrom: 300, slowFirst: 300, slow: 1.2, beat: 780, holdEnd: 350,
-  dub: 170, dubShare: 0.35, insert: [420, 280], insertFrom: 1100, insertAfter: 600, insertEnd: 600, insertPad: 160, oneAt: 2400, twoAt: 4600,
+// v7: `first` 260 -> 220: the shorter clash (the slit opens quicker) still leaves two beats before the hit at 2.5 s
+export const HEART = Object.freeze({ last: 140, first: 220, gap0: 170, grow: 1.24, holdFrom: 300, slowFirst: 300, slow: 1.2, beat: 780, holdEnd: 350,
+  dub: 170, dubShare: 0.35, insert: [420, 280], insertFrom: 1100, insertAfter: 600, insertEnd: 600, insertPad: 160, oneAt: 2400, twoAt: 6400,
   chunks: 3, chunkStep: 220, chunkIn: 120, wordMax: 4, rally: 1700, rallyGap: 470, longQuote: 9, wordGapMin: 1100 });
 // v6 (judge v5 D3: at 8 s the heart stopped the film, 6.5-7.4 at map-idle with a flat trace, and no word after 3.4 s;
 // D6: a long quote was complete at 2.4 s and gone at 4.1): the heart RALLIES in its last `rally` ms before the exit (the
@@ -207,6 +216,13 @@ export function smashScore(tl, { words = 0, pose = false } = {}) {
     if (!inserts.length || t >= inserts.at(-1).t + inserts.at(-1).ms + 500) inserts.push({ t, ms });
   }
   const inIns = (t, pad = HEART.insertPad) => inserts.some((s) => t > s.t - pad && t < s.t + s.ms + pad);
+  // v7 (judge v6 D7: 0.35 s at map-idle after the insert at 8 s): the heart beats again as the frame opens after an insert
+  const inIns0 = (t) => inserts.some((s) => t > s.t - HEART.insertPad && t < s.t + s.ms + HEART.insertPad);
+  for (const s of inserts) {
+    const t = R(s.t + s.ms + HEART.insertPad + 90);
+    if (t <= X - HEART.holdEnd && !lubs.some((l) => !inIns0(l) && Math.abs(l - t) < 330)) lubs.push(t);
+  }
+  lubs.sort((p, q) => p - q);
   const pulses = [], dubs = [];
   lubs.forEach((t, i) => {
     const gap = (lubs[i + 1] ?? X) - t, dub = R(Math.min(HEART.dub, gap * HEART.dubShare));
@@ -240,7 +256,7 @@ export function smashScore(tl, { words = 0, pose = false } = {}) {
 // v5: the caption is complete by quoteDue at every length (judge v4 D1: 0.4 s at 3 s): the camera comes down to P3 earlier
 // in a short intro and the words come quicker (all at once when there is no room); a pose word that has no room in P2 goes
 // to P3 (judge: no sound word at 3 s), `wordPanels` says which panel each word is in.
-export const READING = Object.freeze({ move: 260, stay: 700, stayShare: 0.22, stayPose: 1100, stayPoseShare: 0.3, stayMin: 380, glance: 160, read: 500, toFull: 380, insetRoom: 1300, insetAfter: 350, wordLife: 480, stamp: 180, stayMax: 1500, wordMax: 95 });
+export const READING = Object.freeze({ move: 260, stay: 700, stayShare: 0.22, stayPose: 1100, stayPoseShare: 0.3, stayMin: 380, glance: 160, read: 500, toFull: 380, insetRoom: 1300, insetAfter: 350, wordLife: 480, stamp: 180, stayMax: 1150, wordMax: 85, titleRoom: 1500 });
 /** quote = whether there is a caption (P3). The camera's stops: [{ at, panel: "p1" | "p2" | "p3" | "page", ms }] where `at`
  *  is when the camera has arrived (it moves for `ms` before). A quote always gets its P3 stop (shorter stays when the
  *  intro is short); the whole page is a stop only when it fits before the exit (else the exit itself pulls out). */
@@ -281,7 +297,11 @@ export function pageScore(tl, { words = 0, pose = false, quote = true } = {}) {
   if (pageAt + READING.toFull <= X - 150) stops.push({ at: R(pageAt + READING.toFull), panel: "page", ms: READING.toFull });
   const page = stops.find((s) => s.panel === "page");
   const inset = page && X - page.at >= READING.insetRoom ? R(page.at + READING.insetAfter) : 0;
-  const out = { stops, caption, inset, glance, balloonAt: caption, full, wordMs, menace: [], menaceEnd: [], menaceKinds: [], wordPanels: [] };
+  // v7 (judge v6 D6: at 8 s the page view and the inset were held 1.8 s by a slow push): with room after the inset the
+  // camera closes on the panel's title box (the name and its plate) for the last read before the page turns
+  const titleAt = inset && X - inset >= 1300 + READING.titleRoom ? R(Math.max(inset + 1300, X - READING.titleRoom + 300)) : 0;
+  if (titleAt) stops.push({ at: titleAt, panel: "title", ms: 320 });
+  const out = { stops, caption, inset, title: titleAt, glance, balloonAt: caption, full, wordMs, menace: [], menaceEnd: [], menaceKinds: [], wordPanels: [] };
   {
     // a sound word is panel content: one in P2 while the camera is on it (else in P3 beside the caption), one in the inset
     // P4 with the pose; v6 (known issue: no sound word without the pose): without the pose the hit's own word (a whump)
@@ -290,7 +310,8 @@ export function pageScore(tl, { words = 0, pose = false, quote = true } = {}) {
     const p3 = stops.find((s) => s.panel === "p3"), e3 = (stops[stops.indexOf(p3) + 1] ? stops[stops.indexOf(p3) + 1].at - READING.toFull : X) - 60;
     if (e1 - w1 >= READING.wordLife) { out.menace.push(R(w1)); out.menaceEnd.push(R(e1)); out.wordPanels.push("p2"); }
     else if (p3 && e3 - (p3.at - 60) >= READING.wordLife) { out.menace.push(R(p3.at - 60)); out.menaceEnd.push(R(e3)); out.wordPanels.push("p3"); }
-    if (pose && inset && X - 120 - (inset + 200) >= READING.wordLife) { out.menace.push(R(inset + 200)); out.menaceEnd.push(R(X - 120)); out.wordPanels.push("p4"); }
+    const e4 = titleAt ? titleAt - 320 - 60 : X - 120;
+    if (pose && inset && e4 - (inset + 200) >= READING.wordLife) { out.menace.push(R(inset + 200)); out.menaceEnd.push(R(e4)); out.wordPanels.push("p4"); }
     out.menaceKinds = out.menace.map(() => (pose ? "rumble" : "whump"));
   }
   return out;
@@ -315,8 +336,10 @@ export function wordDrift(id, u, { W = 1600, H = 900, fall = GRAVITY.wordFall, s
     return { dx: d * c, dy: -d * slope * c };
   }
   if (id === "drop") {
-    const a = Math.min(1, t / fall);
-    return { dx: 0, dy: -0.75 * H * (1 - a * a) };
+    // v7 (judge v6 drop: each word sat still 1.5-1.8 s): after it lands it keeps SINKING under its own weight (slowly, a
+    // little faster at first: it is pressing into the field), so a held stone word is never a still picture
+    const a = Math.min(1, t / fall), sink = Math.max(0, t - fall) / 1000;
+    return { dx: 0, dy: -0.75 * H * (1 - a * a) + 0.022 * H * (sink + 0.6 * (1 - Math.exp(-3 * sink))) };
   }
   return { dx: 0, dy: 0 };
 }

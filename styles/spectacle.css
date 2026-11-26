@@ -312,6 +312,9 @@
 .mth-intro-form .mth-in-vprev { flex: 0 0 auto; width: auto; padding: 0 .6em; }
 /* v6 (dev/intro-variants-v6.md) drop: the floor behind the girder (rocks that fall past it), comic dust balls thrown out where a rock lands */
 .mth-in-floor { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+/* v7 drop: grit (pebbles ahead of the landing and trickling between the shocks) and the landing shadow */
+.mth-in-pebble { position: absolute; display: block; box-sizing: border-box; border: max(1.5px, .2vh) solid #0b0d16; will-change: transform; }
+.mth-in-landshadow { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, rgba(11,13,22,.85), rgba(11,13,22,.55) 60%, rgba(11,13,22,0)); opacity: 0; will-change: transform, opacity; }
 .mth-in-dust { position: absolute; pointer-events: none; }
 .mth-in-dball { position: absolute; left: 50%; top: 50%; width: 28%; height: 28%; margin: -14% 0 0 -14%; border-radius: 50%; background: #fffdf3; border: max(2px, .24vh) solid #0b0d16; opacity: 0; will-change: transform, opacity; }
 .mth-in-dball:nth-child(2n) { width: 20%; height: 20%; margin: -10% 0 0 -10%; background: #e9e1cc; }

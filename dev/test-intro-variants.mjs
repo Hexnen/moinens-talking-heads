@@ -526,12 +526,48 @@ await test("v5 scores: a sound word at 3 s with the pose in every variant; the b
   }
 });
 
+await test("v7 scores: smash lubs after an insert, page's title stop and short stops, drop words sink, cut-in's last boom has room", () => {
+  // smash 8 s (judge v6: 0.35 s idle after the insert): a lub within 600 ms of every insert's return, none inside an insert
+  const t8 = tlOf("smash", 8000), h = SC.smashScore(t8, { words: 6, pose: true });
+  assert.ok(h.inserts.length >= 1, "an insert at 8 s");
+  for (const s of h.inserts) {
+    const back = s.t + s.ms;
+    assert.ok(h.pulses.some((p) => p > back && p - back <= 600), `a lub right after the insert's return ${back}: ${h.pulses}`);
+    assert.ok(!h.pulses.some((p) => p > s.t && p < back), `no lub inside the insert ${s.t}-${back}`);
+  }
+  // smash 2.5 s: still two heartbeats before the hit (the quicker clash)
+  for (const ms of [2500, 3000]) { const tl = tlOf("smash", ms); assert.ok(SC.smashScore(tl, {}).heart.length >= 2, `${ms}: two beats`); }
+  // page 8 s (judge v6: the title off the top, long stops): a title stop late in the hold, after the inset; every stop shorter
+  // than stayMax + its move; the P4 word ends before the title stop
+  const p8 = tlOf("page", 8000), ps = SC.pageScore(p8, { words: 6, pose: true });
+  assert.ok(ps.title > ps.inset && ps.title < p8.exitMs, `a title stop after the inset ${ps.title} (inset ${ps.inset}, exit ${p8.exitMs})`);
+  assert.ok(ps.stops.some((s) => s.panel === "title" && s.at === ps.title), "the title is a camera stop");
+  const st = [...ps.stops].sort((a, b) => a.at - b.at);
+  st.slice(1).forEach((s, i) => assert.ok(s.at - st[i].at <= SC.READING.stayMax + 900, `stop ${st[i].panel} held ${s.at - st[i].at} ms`));
+  ps.menaceEnd.forEach((e, i) => { if (ps.menace[i] > ps.inset) assert.ok(e <= ps.title, `the P4 word ends ${e} before the title stop ${ps.title}`); });
+  assert.equal(SC.pageScore(tlOf("page", 3000), { words: 6, pose: true }).title, 0, "no title stop at 3 s");
+  // drop: a word that has landed keeps sinking (never a still picture), slowly
+  const W = 1600, H = 900, d = (u) => SC.wordDrift("drop", u, { W, H }).dy;
+  assert.ok(Math.abs(d(SC.GRAVITY.wordFall)) < 0.001 * H + 1, "lands at its spot");
+  for (const u of [600, 1200, 1800]) assert.ok(d(u) > d(u - 300) + 0.002 * H, `sinks at ${u}`);
+  assert.ok(d(2000) < 0.08 * H, `slowly ${d(2000)}`);
+  // drop: a word starts to leave before the next one starts falling in (the next never falls through it)
+  for (const ms of [4500, 8000]) { const ds = SC.dropScore(tlOf("drop", ms), { words: 6, pose: true }); ds.menace.slice(1).forEach((t, i) => assert.ok(ds.menaceEnd[i] < t, `${ms}: drop word ${i} leaves ${ds.menaceEnd[i]} before ${t}`)); }
+  // cut-in 8 s (judge v6: the third boost's word unseen): every boom word stands at least 1 s and is gone before the next boom
+  const c8 = tlOf("cut-in", 8000), cs = SC.cutInScore(c8, { words: 6, pose: true });
+  assert.equal(cs.boosts.length, 3, "three boosts");
+  cs.menace.forEach((t, i) => assert.ok(cs.menaceEnd[i] - t >= 1000 && (i === cs.menace.length - 1 || cs.menaceEnd[i] < cs.menace[i + 1]), `boom word ${i} stands ${cs.menaceEnd[i] - t} ms`));
+});
+
 await test("v5 impacts and looks: no impact frame type, panel style or word look shared by two variants", () => {
   const owner = new Map();
   for (const v of V.INTRO_VARIANTS) {
     const types = new Set(IN.VARIANT_LOOKS[v].impact.frames.map((f) => f.type));
     for (const t of types) { assert.ok(!owner.has(t), `${t}: ${owner.get(t)} and ${v}`); owner.set(t, v); }
     for (const t of types) assert.ok(!["slam", "shadow", "glare", "swap", "window", "tear"].includes(t), `${v}: no full-screen flash (${t})`);
+    // v7 (judge v6 shared 2: three of four hits were star bursts): no frame whose whole point is a burst star (smash's ink
+    // insert panel and drop's hollow afterimage keep theirs; page's two stars are gone)
+    for (const t of types) assert.ok(!["pop", "splat", "dots", "shatter"].includes(t), `${v}: no star-burst frame (${t})`);
   }
   const panels = V.INTRO_VARIANTS.map((v) => IL.introComposition(v, 1600, 900).panel);
   assert.equal(new Set(panels).size, 4, `four backdrops ${panels}`);
@@ -561,9 +597,17 @@ await test("v5 compositions: drop is mirrored (figure left, field and girder rig
     assert.ok(tc.to <= Math.max(0.34 * W, gc.x - 0.035 * W) + 0.5, `cut-in: the name clear of him ${W}x${H}`);
     // page: the name at the top of P2, over the figure's head, inside P2's view, never cut by P3's
     const P = IL.introComposition("page", W, H), gp = K.figureGeom(pic, W, H, P), rp = IL.ribbonAt(W, H, P.ribbon);
-    assert.ok(rp.cy < gp.y && rp.cy < 0.12 * H, `page: the title above the figure ${W}x${H}`);
-    const vs = IL.pageViews(W, H, P.page, gp), t = IL.viewTransform(vs.p2, W, H);
-    assert.ok(t.ty * 1 + t.s * (rp.cy - 0.04 * H) >= -1, `page: the title inside P2's view ${W}x${H}`);
+    // v7 (judge v6 page: the title off the top at 8 s): the plate sits lower (0.14 H) and every view that frames P2 holds its
+    // top so the plate stays in at the strongest push (PUSH_MAX)
+    assert.ok(rp.cy < gp.y && rp.cy < 0.16 * H, `page: the title above the figure ${W}x${H} (${(rp.cy / H).toFixed(3)})`);
+    const vs = IL.pageViews(W, H, P.page, gp);
+    for (const k of ["p2", "page", "title"]) {
+      assert.ok(vs[k], `page: a ${k} view`);
+      for (const push of [1, IL.PUSH_MAX]) {
+        const v = { ...vs[k], s: vs[k].s * push }, t = IL.viewTransform(v, W, H);
+        assert.ok(t.ty + t.s * (rp.cy - 0.04 * H) >= -1, `page: the title inside the ${k} view x${push} ${W}x${H}`);
+      }
+    }
   }
   // live boxes: the cut-in's name box ends left of the figure's box; the page's title inside the window; drop's rubble are rocks
   const ci = mount(pay("cut-in", { name: "THADDEUS GRAYSON-MORTIMER NIEZŁOMNY" }), 4500);
@@ -609,6 +653,37 @@ await test("face: the biggest high skin patch (a face under a red cape, not a ba
   assert.ok(f && Math.abs(f.u - 26.5 / nw) < 0.03 && f.v > 14 / nh && f.v < 19 / nh, `the face patch, eyes above its middle: ${JSON.stringify(f)}`);
   assert.equal(faceFromPixels(img((x, y) => (y < 12 ? CAPE : SUIT)), nw, nh), null, "no skin: none");
   assert.equal(faceFromPixels(img((x, y) => (y > 40 && x < 10 ? SKIN : SUIT)), nw, nh, { l: 0, t: 0, r: nw - 1, b: nh - 1 }), null, "skin only low in the figure: not a face");
+});
+
+await test("v7 perf: the pinned show clock (startTime = the show's 0, delay = the beat) and a premount's deferred animations", async () => {
+  const K = await import("../scripts/spectacle/intro-kit.mjs");
+  const n = new El("div");
+  // unpinned (no document timeline): the old delays, beat - offsetMs from the creation
+  K.showClock(5000);
+  anims = [];
+  K.anim(n, [{}, {}], 400, 100, 150);
+  assert.equal(anims[0].delay, 250); assert.equal(anims[0].startTime, undefined);
+  globalThis.document.timeline = { currentTime: 0 };
+  try {
+    K.showClock(5000);
+    anims = [];
+    K.anim(n, [{}, {}], 400, 100, -300);                     // a premount: offsetMs < 0 changes nothing once pinned
+    K.once(n, [{}, {}], 900, 100, 150);
+    assert.deepEqual(anims.map((a) => [a.delay, a.startTime]), [[400, 5000], [900, 5000]]);
+    // deferred: nothing made until the drain; a past deadline makes them all at once; a gone show none
+    anims = [];
+    K.deferAnimations();
+    assert.equal(K.anim(n, [{}, {}], 100, 100, 0), null);
+    K.track(n, 3000, 0, [{ t: 0 }, { t: 3000 }]);
+    assert.equal(anims.length, 0);
+    assert.equal(K.drainAnimations({ deadline: 0, budget: 0 }), 2);
+    assert.equal(anims.length, 2); assert.ok(anims.every((a) => a.startTime === 5000));
+    anims = [];
+    K.deferAnimations(); K.anim(n, [{}, {}], 100, 100, 0);
+    K.drainAnimations({ alive: () => false });
+    assert.equal(anims.length, 0, "the show was gone: nothing made");
+    assert.notEqual(K.anim(n, [{}, {}], 100, 100, 0), null, "the queue is closed after a drain");
+  } finally { delete globalThis.document.timeline; K.showClock(null); }
 });
 
 console.log(process.exitCode ? "FAILED" : `OK ${passed} tests`);

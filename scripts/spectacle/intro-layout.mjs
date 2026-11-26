@@ -254,6 +254,41 @@ export function wordColors(id, pal) {
   return ramp.map(([k, l], i) => unblush(unpink(hsl(h + hot[i], s * k, l))));
 }
 
+/** OKLab distance of two #rrggbb. */
+export function labDist(a, b) {
+  const lab = (hex) => { const o = oklchOf(hex), r = (o.h * Math.PI) / 180; return [o.L, o.C * Math.cos(r), o.C * Math.sin(r)]; };
+  const x = lab(a), y = lab(b);
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+/** v7 (judge v6 D5 / shared 5: smash's yellow halftone ring melted into a gold figure, and the hits' colours were the same in
+ *  every palette): the two colours of a variant's impact frame (LETR `colors` [a, b]) from the show's colours and the
+ *  figure's own telling colours (`tones`, #rrggbb), or null = the variant's own tone (no colour picked and nothing to
+ *  dodge). Each candidate is taken in the variant's order of preference unless it lies within `near` (OKLab) of a colour of
+ *  the figure; with every candidate too near, the farthest. cut-in: the name's colour and the panel's accent lifted (the
+ *  streamer's); drop: the secondary as lettering and paper (dust); smash: the secondary as lettering, the heart's cyan,
+ *  paper, the volt yellow (a ring that never melts into the figure); page: the secondary's slab and the accent (a print). */
+export const IMPACT_NEAR = 0.16;
+export function impactColors(id, pal, tones = [], near = IMPACT_NEAR) {
+  const fig = (Array.isArray(tones) ? tones : []).filter((t) => /^#[0-9a-f]{6}$/i.test(t));
+  const far = (c) => (fig.length ? Math.min(...fig.map((t) => labDist(c, t))) : 1);
+  const pick = (list, not = null) => {
+    const cs = [...new Set(list.filter((c) => c && /^#[0-9a-f]{6}$/i.test(c) && (!not || labDist(c, not) >= 0.08)))];
+    return cs.find((c) => far(c) >= near) ?? cs.sort((p, q) => far(q) - far(p))[0] ?? null;
+  };
+  const c1 = !!pal?.c1, c2 = !!pal?.c2;
+  if (id === "smash") {
+    const list = [c2 ? pal.secLit : null, "#19c3ff", PAPER_HEX, "#fff36b"];
+    const a = pick(list), b = pick(list.filter((c) => c !== a), a);
+    const out = [a ?? "#19c3ff", b ?? PAPER_HEX];
+    return !c2 && out[0] === "#19c3ff" && out[1] === "#fff36b" ? null : out;   // the volt tone itself: the default spec
+  }
+  if (!c1 && !c2) return null;
+  const lift = (hex) => liftTo(hex, "#0b0d16", 4.5);
+  if (id === "page") return [pick([c2 ? pal.sec : "#ffd400", "#ffd400", PAPER_HEX]), pick([c1 ? pal.accent : "#19a8ff", "#19a8ff"])];
+  if (id === "drop") return [pick([c2 ? pal.secLit : "#e9c98a", "#e9c98a"]), PAPER_HEX];
+  return [pick([c2 ? pal.sec : "#ffd400", "#ffd400", PAPER_HEX]), pick([c1 ? lift(pal.accent) : "#19a8ff", "#19a8ff"])];
+}
+
 /* ---------------- text fitting ---------------- */
 /** Title font size: the base size shrunk to fit `avail` px (natural = the measured width at `base`), not under the floor.
  *  wrap = still too wide at the floor (the title takes up to two lines). */
@@ -394,6 +429,8 @@ export function viewTransform(v, W, H, k = 1) {
 }
 export const viewPoint = (v, p, W, H, k = 1) => { const t = viewTransform(v, W, H, k); return { x: t.tx + t.s * p.x, y: t.ty + t.s * p.y }; };
 const viewOf = (box, W, H, smax) => ({ s: clamp(Math.min(W / Math.max(1, box.w), H / Math.max(1, box.h)), 1, smax), cx: box.x + box.w / 2, cy: box.y + box.h / 2 });
+/** The page camera's largest push on top of a view (the stops' Ken Burns): views showing the title stay top-held under it. */
+export const PUSH_MAX = 1.1;
 /** The camera's views of the page P (pageGeom) for figure g: p1 the eyes' close-up, p2 the figure's panel (the face down
  *  to the name's ribbon), p3 the caption's panel (null without one), page the whole page. */
 export function pageViews(W, H, P, g) {
@@ -401,11 +438,18 @@ export function pageViews(W, H, P, g) {
   const p1h = P.gy ? Math.max(P.gy(0), P.meet.y) : 0.44 * H, p1y = P.gy ? 0 : clamp(0.36 * H - 0.22 * H, 0, H - p1h);
   // v5: P2's view takes the page's top (the name's title box is there: judge v4 D10, a long name was cut by the crop)
   const p2x = P.gx(0.86 * H) - 0.04 * W, p2y = 0;
+  // v7 (judge v6 D1/D2: the title plate and, at 8 s, the name were cut by the top edge): every view that shows the name's
+  // title box is held to the page's top (its middle no lower than the camera's push lets the top stay in: a push of up
+  // to PUSH_MAX on top keeps the page's top edge on screen)
+  const top = (v) => ({ ...v, cy: Math.min(v.cy, H / (2 * v.s * PUSH_MAX)) });
+  const tx0 = P.gx(0.1 * H);
   return {
     p1: viewOf({ x: 0, y: p1y, w: P.gx(0), h: p1h }, W, H, 2.3),
-    p2: viewOf({ x: p2x, y: p2y, w: W - p2x, h: Math.min(H, 0.97 * H) - p2y }, W, H, 1.3),
+    p2: top(viewOf({ x: p2x, y: p2y, w: W - p2x, h: Math.min(H, 0.97 * H) - p2y }, W, H, 1.3)),
     p3: P.p3 ? viewOf({ x: 0, y: P.meet.y, w: P.gx(P.meet.y) + 0.02 * W, h: H - P.meet.y }, W, H, 1.6) : null,
-    page: { s: 1, cx: W / 2, cy: H / 2 }
+    page: top({ s: 1, cx: W / 2, cy: H / 2 }),
+    // v7: the closing read of the panel's title box (the name and its plate) at 8 s
+    title: top(viewOf({ x: tx0, y: 0, w: W - tx0, h: 0.38 * H }, W, H, 1.55))
   };
 }
 
@@ -485,17 +529,19 @@ export function introComposition(id, W, H, { quote = true } = {}) {
     const x0 = P.gx(0);
     // v5 (judge v4 D10: the long name ran off the right edge in P3's crop and under the figure's leg): the NAME is P2's
     // TITLE BOX at the top of the panel (a comic panel's title, read before the figure), the figure stands lower under it
-    const ty = 0.085;
+    // v7 (judge v6 D1: the title plate over the name was off the top of the frame for every short name): the title box
+    // lower and its name a little smaller, the figure under it
+    const ty = 0.14;
     return {
-      id, page: P, panel: "print", fig: { cx: 0.71, top: 0.19, h: 1.0, maxW: 0.48, floor: () => 1.02 * H },
-      frame: { x: P.gx(H), y: 0.16 * H, w: W - P.gx(H), h: 0.84 * H, fade: "none", head: [0.5, 0.3] },
+      id, page: P, panel: "print", fig: { cx: 0.71, top: 0.235, h: 1.0, maxW: 0.48, floor: () => 1.02 * H },
+      frame: { x: P.gx(H), y: 0.21 * H, w: W - P.gx(H), h: 0.79 * H, fade: "none", head: [0.5, 0.3] },
       focus: (h) => ({ x: Math.max(x0 + 0.08 * W, h.x), y: Math.max(0.1 * H, h.y) }),
       ribbon: (() => { const a = P.gx(ty * H) - 0.03 * W, b = 1.06 * W; return { x: (a + b) / 2 / W, y: ty, deg: 2, rise: 0.04, dir: 1, len: (b - a) / W }; })(),
-      text: () => ({ from: P.gx(ty * H) + 0.035 * W, to: 0.965 * W, align: "left" }),
+      text: () => ({ from: P.gx(ty * H) + 0.035 * W, to: 0.965 * W, align: "left", scale: 0.88 }),
       // the balloon sits in P3 (below the row gutter, left of the column gutter); no quote = no P3
       balloon: () => ({ side: "right", left: 0.035 * W, right: P.gx(0.6 * H) - 0.035 * W, top: (P.gy ? P.gy(0) : 0) + 0.06 * H, inPanel: true }),
       // the rumble words in the figure's panel, left of the figure (the figure fills the right edge: no room there)
-      menace: () => ({ left: P.gx(0) + 0.015 * W, right: 0.985 * W, top: 0.2 * H, bottom: 0.82 * H }),
+      menace: () => ({ left: P.gx(0) + 0.015 * W, right: 0.985 * W, top: 0.25 * H, bottom: 0.84 * H }),
       menace3: () => (P.p3 ? { left: 0.03 * W, right: P.gx(0.8 * H) - 0.03 * W, top: P.meet.y + 0.03 * H, bottom: 0.8 * H } : null),
       // in P2, where the camera is at the hit: the page point mapped through the camera's P2 view (the anchor is in window px)
       hit: (g) => viewPoint(pageViews(W, H, P, g).p2, { x: Math.max(P.gx(0.45 * H) + 0.12 * W, (g.face ?? g.head).x - 0.12 * W), y: 0.5 * H }, W, H)
