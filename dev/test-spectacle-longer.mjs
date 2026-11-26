@@ -275,7 +275,7 @@ await test("eye strips: a strip / frame picture still loading on this seat shows
   }
 });
 
-await test("intro mount: more motion when longer, word-by-word quote, rumble words only with the pose, static none, no hidden animations", () => {
+await test("intro mount: more motion when longer, the quote arrives whole, rumble words only with the pose, static none, no hidden animations", () => {
   for (const pose of [false, true]) {
     const short = mount("intro", introPay(pose), 2500), def = mount("intro", introPay(pose), 4500), long = mount("intro", introPay(pose), 8000);
     assert.ok(holdMotion(long) > holdMotion(short), `pose ${pose}: 8 s ${holdMotion(long)} vs 2.5 s ${holdMotion(short)}`);
@@ -285,16 +285,18 @@ await test("intro mount: more motion when longer, word-by-word quote, rumble wor
       const rumble = r.plays.filter((p) => p.text === "GRRMM");
       if (!pose) assert.equal(rumble.length, 0);
       else {
-        assert.ok(rumble.length >= 1, "rumble words with the pose");
+        // (v5: at 8 s the cut-in's three boosts take all three words with their booms)
+        assert.ok(rumble.length >= 1 || r.plays.filter((p) => p.text === "X").length === 3, "rumble words with the pose");
         for (const p of rumble) {
           assert.equal(p.o.lang, "en"); assert.equal(p.o.space, "screen");
           assert.ok(p.o.startAt - 1000 + p.o.hold <= r.tl.exitMs, "a rumble word leaves by the exit");
         }
       }
     }
-    const words = def.anims.filter((a) => a.node.className === "mth-in-word");
-    assert.equal(words.length, introPay(pose).quote.split(/\s+/).length, "the quote lettered word by word");
-    assert.ok(new Set(words.map((a) => a.delay)).size === words.length, "each word at its own beat");
+    // v5 (dev/intro-variants-v5.md, judge v4 D1 / shared item 5): the cut-in's balloon flies in already lettered (the quote
+    // is read whole from its arrival, never typed in); the other variants letter it their own way (test-intro-variants)
+    assert.equal(def.anims.filter((a) => a.node.className === "mth-in-word").length, 0, "the quote arrives whole");
+    assert.ok(def.anims.some((a) => a.node.className === "mth-in-balloon"), "the balloon flies in");
     const st = mount("intro", introPay(pose), 8000, { reduced: true });
     assert.equal(st.anims.length, 0); assert.equal(st.plays.filter((p) => p.text === "GRRMM").length, 0);
     const late = mount("intro", introPay(pose), 4500, { offsetMs: 2000 });

@@ -193,20 +193,60 @@ export function surfaceCanvas(key, w, h, painters, stripes = PANEL_STRIPES) {
 export const claimSurface = (key, showId) => surfaceOwners.claim(key, showId);
 export const releaseSurfaces = (showId) => { for (const k of surfaceOwners.release(showId)) freeSurface(k); };
 
-/** Paint layer `layer` (0 = base + rays, 1 = halftone, 2 = vignette) of a panel of w x h px whose rays come from f (in
- *  its own px); pitch = the halftone's dot pitch (the window's, so every panel of a show has the same dots). */
-export function paintPanel(x, w, h, pal, f, layer, pitch) {
+/** Paint layer `layer` (0 = base + the variant's own pattern, 1 = halftone, 2 = vignette) of a panel of w x h px whose
+ *  focus is f (in its own px); pitch = the halftone's dot pitch (the window's, so every panel of a show has the same dots).
+ *  style (v5, judge v4 shared item 3: all four had the same rayed panel): "rays" = sunburst from the head (smash: the
+ *  splash page); "speed" = bands along the flight path (cut-in, slope = its rise); "fall" = vertical falling bands, darker
+ *  toward the top (drop); "print" = a flat print with the halftone graded from the corner (page: no rays at all). */
+export function paintPanel(x, w, h, pal, f, layer, pitch, style = "rays", slope = 0.23) {
   if (layer === 0) {
     x.fillStyle = pal.base; x.fillRect(0, 0, w, h);
-    // sunburst: 30 rays of 5 deg every 12 deg (CSS conic angles: 0 = up, clockwise; canvas: 0 = right)
-    const R = Math.hypot(w, h) * 1.2, d2r = Math.PI / 180;
+    if (style === "print") return;
     x.fillStyle = pal.ray; x.beginPath();
-    for (let a = 2; a < 362; a += 12) {
-      const a0 = (a - 90) * d2r, a1 = (a + 5 - 90) * d2r;
-      x.moveTo(f.x, f.y); x.arc(f.x, f.y, R, a0, a1); x.closePath();
+    if (style === "speed") {
+      // parallel bands of varying width along the path (rising to the right), denser toward the figure
+      let seed = 7;
+      const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      const d = w * slope + h, n = 26;
+      for (let i = 0; i < n; i++) {
+        const y0 = -w * slope + d * (i + r() * 0.6) / n, bh = h * (0.006 + 0.03 * r() * r());
+        x.moveTo(0, y0); x.lineTo(w, y0 - w * slope); x.lineTo(w, y0 - w * slope + bh); x.lineTo(0, y0 + bh); x.closePath();
+      }
+    } else if (style === "fall") {
+      // vertical bands: long falling streaks of varying width, fading in from the top
+      let seed = 11;
+      const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (let i = 0; i < 34; i++) {
+        const cx = w * r(), bw = w * (0.002 + 0.012 * r() * r()), top = h * r() * 0.5, len = h * (0.3 + 0.7 * r());
+        x.rect(cx, top, bw, len);
+      }
+      x.fill(); x.beginPath();
+      const v = x.createLinearGradient(0, 0, 0, h);
+      v.addColorStop(0, "rgba(0,0,0,.38)"); v.addColorStop(0.45, "rgba(0,0,0,.08)"); v.addColorStop(1, "rgba(0,0,0,0)");
+      x.fillStyle = v; x.fillRect(0, 0, w, h);
+      return;
+    } else {
+      // sunburst: 30 rays of 5 deg every 12 deg (CSS conic angles: 0 = up, clockwise; canvas: 0 = right)
+      const R = Math.hypot(w, h) * 1.2, d2r = Math.PI / 180;
+      for (let a = 2; a < 362; a += 12) {
+        const a0 = (a - 90) * d2r, a1 = (a + 5 - 90) * d2r;
+        x.moveTo(f.x, f.y); x.arc(f.x, f.y, R, a0, a1); x.closePath();
+      }
     }
     x.fill();
   } else if (layer === 1) {
+    if (style === "print") {
+      // the print's dots graded: none round the focus, full in the far corner (bands of growing strength)
+      for (let i = 0; i < 6; i++) {
+        x.save(); x.globalAlpha = 0.25 + 0.15 * i;
+        x.beginPath(); x.rect(0, 0, w, h);
+        const r0 = Math.hypot(w, h) * (0.22 + 0.13 * i);
+        x.arc(f.x, f.y, r0, 0, Math.PI * 2, true); x.clip("evenodd");
+        if (i) { x.beginPath(); x.arc(f.x, f.y, Math.hypot(w, h) * (0.22 + 0.13 * (i + 1)), 0, Math.PI * 2); x.clip(); }
+        halftone(x, w, h, pal.dot, pitch); x.restore();
+      }
+      return;
+    }
     halftone(x, w, h, pal.dot, pitch);
   } else {
     // vignette toward the edges, clear round the head
@@ -231,8 +271,9 @@ export const dotPitch = (W, H) => Math.max(7, Math.min(W, H) * 0.011);
 /** The window's panel (rays from the composition's focus): its key and painters. */
 export function panelSpec(W, H, pal, comp, g) {
   const f = comp.focus(g.head), pitch = dotPitch(W, H);
-  return { key: `panel|${W}x${H}|${pal.base}${pal.ray}${pal.dot}|${Math.round(f.x)},${Math.round(f.y)}`, w: W, h: H,
-    painters: [0, 1, 2].map((l) => (x, w, h) => paintPanel(x, w, h, pal, f, l, pitch)) };
+  const style = comp.panel ?? "rays", slope = comp.slope ?? 0.23;
+  return { key: `panel|${style}|${W}x${H}|${pal.base}${pal.ray}${pal.dot}|${Math.round(f.x)},${Math.round(f.y)}`, w: W, h: H,
+    painters: [0, 1, 2].map((l) => (x, w, h) => paintPanel(x, w, h, pal, f, l, pitch, style, slope)) };
 }
 
 const baked = new WeakMap(); // bitmap -> Map(key -> canvas)
@@ -425,9 +466,11 @@ export function layRibbon(els, W, H, rib, stretch, span, bw) {
   let kh = 0, kickBox = null;
   if (kick) {
     // the plate: a share of the name's size, shrunk (then wrapped upward) to the name's stretch, so a long title stays on screen
-    const kBase = Math.max(14, Math.min(fit.size * 0.3, H * 0.03));
+    // v5 (judge v4 D13: a long title was 10-14 px on a 1600 px frame): a bigger share and a floor of 2.1 % of the height
+    // (19 px at 900): a title too long at the floor wraps upward instead of shrinking further
+    const kFloor = Math.max(14, H * 0.021), kBase = Math.max(kFloor, Math.min(fit.size * 0.36, H * 0.034));
     kick.style.whiteSpace = "nowrap"; kick.style.maxWidth = "none"; kick.style.fontSize = px(kBase);
-    const kf = fitKicker(kick.offsetWidth, avail, kBase, 12);
+    const kf = fitKicker(kick.offsetWidth, avail, kBase, kFloor);
     kick.style.fontSize = px(kf.size);
     if (kf.wrap) { kick.style.whiteSpace = "normal"; kick.style.maxWidth = px(avail); }
     kh = kick.offsetHeight;
@@ -562,24 +605,34 @@ export const faceZone = (g, H) => { const f = g.face ?? g.head; return { x: f.x 
 // word grows a little over the one before (escalation), and the words live in a layer of the variant's composition (they
 // leave with it; the variant hides the layer the moment its composition has gone).
 const norm = (t) => String(t ?? "").toUpperCase().replace(/[^A-Z]/g, "").replace(/(.)\1+/g, "$1");
-/** The rumble words of a show: n different sounds (deterministic for the seed, so prepare and the mount ask the same). */
-export function rumbleWords(L, seed, n) {
+/** The sound words of a show: n different sounds (deterministic for the seed, so prepare and the mount ask the same);
+ *  kinds[i] = the vocabulary kind of the i-th (v5: the score's `menaceKinds`: a cut-in boost's sonic boom, drop's debris,
+ *  smash's heartbeat; default the pose's rumble). */
+export function rumbleWords(L, seed, n, kinds = []) {
   const out = [], seen = new Set();
   for (let i = 0; i < n; i++) {
     let got = null;
+    const kind = kinds[i] ?? "rumble";
     for (let k = 0; k < 6 && !got; k++) {
-      const key = `menace:${seed}:${i}:${k}`;
-      try { const w = L.word("rumble", { lang: "en", seed: key, loud: 0.5 + 0.12 * i, long: 0.35 }); if (!seen.has(norm(w.text)) || k === 5) got = { key, w }; } catch { /* next seed */ }
+      const key = `menace:${seed}:${i}:${k}${kind === "rumble" ? "" : `:${kind}`}`;
+      try { const w = L.word(kind, { lang: "en", seed: key, loud: 0.5 + 0.12 * i, long: 0.35 }); if (!seen.has(norm(w.text)) || k === 5) got = { key, w }; } catch { /* next seed */ }
     }
     if (got) { seen.add(norm(got.w.text)); out.push(got); }
   }
   return out;
 }
 export const rumbleSize = (H, i) => H * (0.056 + 0.008 * Math.min(i, 3));
-/** The LETR options of the i-th rumble word (without parent / startAt / at): prepare and mount ask the same. */
-export function menaceOpts(H, key, i, t, end) {
-  return { lang: "en", seed: key, magnitude: 0.55 + 0.12 * i, space: "screen", size: rumbleSize(H, i), fit: "exact",
-    keepInView: false, flash: false, alt: " ", rotation: i % 2 ? 6 : -5, hold: Math.max(300, end - t - 260) };
+/** The LETR options of the i-th rumble word (without parent / startAt / at): prepare and mount ask the same.
+ *  look = the variant's own word look (v5, judge v4 shared item 4: one cream look in all four): { colors, in, holdKind,
+ *  out, rotation(i), size (a factor) }, the caller's pins winning over the sound's motion row. */
+export function menaceOpts(H, key, i, t, end, look = null) {
+  const o = { lang: "en", seed: key, magnitude: 0.55 + 0.12 * i, space: "screen", size: rumbleSize(H, i) * (look?.size ?? 1), fit: "exact",
+    keepInView: false, flash: false, alt: " ", rotation: look?.rotation ? look.rotation(i) : i % 2 ? 6 : -5, hold: Math.max(300, end - t - 260) };
+  if (look?.colors) o.colors = look.colors;
+  if (look?.in) o.in = look.in;
+  if (look?.holdKind) o.holdKind = look.holdKind;
+  if (look?.out) o.out = look.out;
+  return o;
 }
 /** Two spots for the words in `zone` { left, right, top, bottom } (window px), word boxes wordW x wordH: inside the
  *  window, clear of keepOff rects, the figure covering at most 4 % of the word (cover(rect) -> share), the first as near
@@ -602,17 +655,17 @@ export function wordSpots({ W, H, zone, wordW, wordH, keepOff = [], cover = () =
 /** The rumble words of a posed intro: LETR words started on the shared clock (a late joiner joins them mid-life), none in
  *  the static version or without LETR. spots: [rect, rect?] (the words alternate between them); parents: the layer each
  *  spot's word goes into (one per spot, or one for both). Returns handles. */
-export function menace(ctx, H, seed, ex, spots, parents, motion = null) {
+export function menace(ctx, H, seed, ex, spots, parents, motion = null, look = null) {
   const { reduced, offsetMs, startPage } = ctx;
   const L = ctx.letters;
   if (reduced || !L?.word || !L?.play || !ex.menace.length || !spots.length) return [];
   const handles = [];
-  const words = rumbleWords(L, seed, ex.menace.length);
+  const words = rumbleWords(L, seed, ex.menace.length, ex.menaceKinds);
   words.forEach((v, i) => {
     const k = spots.length === words.length ? i : i % spots.length;             // a spot per word (null: no room), else alternating
     const t = ex.menace[i], end = ex.menaceEnd[i] ?? t + 1000, sp = spots[k], parent = parents[k] ?? parents[0];
     if (!sp) return;
-    const o = menaceOpts(H, v.key, i, t, end);
+    const o = menaceOpts(H, v.key, i, t, end, look);
     if (offsetMs > t + o.hold) return;                                          // a late joiner past its life
     try {
       // the variant's own motion of its words (a function `at` on the word's own clock, with x / y = its resting spot)
@@ -628,17 +681,17 @@ export function menace(ctx, H, seed, ex, spots, parents, motion = null) {
  *  poses, the life of the held word, keyline, duplicate block: L.measure's standBox, unturned so the box holds the word at
  *  either tilt), else an estimate (LETR draws a word wider and taller than its size). */
 const WORD_BOX = new Map();                                                      // seed:H:n:menace -> boxes (prepare measures, the mount reuses)
-export function wordBoxes(L, seed, ex, H) {
+export function wordBoxes(L, seed, ex, H, look = null) {
   const n = ex.menace.length;
   if (!n || !L?.word) return [];
-  const memo = `${seed}:${Math.round(H)}:${n}:${ex.menace.map(Math.round).join(",")}`;
+  const memo = `${seed}:${Math.round(H)}:${n}:${ex.menace.map(Math.round).join(",")}:${(ex.menaceKinds ?? []).join(",")}:${look?.id ?? ""}`;
   if (WORD_BOX.has(memo)) return WORD_BOX.get(memo);
-  const words = rumbleWords(L, seed, n);
+  const words = rumbleWords(L, seed, n, ex.menaceKinds);
   const out = words.map((v, i) => {
-    const size = rumbleSize(H, i);
+    const size = rumbleSize(H, i) * (look?.size ?? 1);
     let w = Math.max(v.w.text.length, 4) * size * 0.75, h = size * 2.2;               // the estimate (LETR draws past its size)
     if (L.measure) try {
-      const o = menaceOpts(H, v.key, i, ex.menace[i], ex.menaceEnd[i] ?? ex.menace[i] + 1000);
+      const o = menaceOpts(H, v.key, i, ex.menace[i], ex.menaceEnd[i] ?? ex.menace[i] + 1000, look);
       const m = L.measure(v.w.text, { ...v.w.play, ...o }), b = m?.standBox ?? m?.box;
       if (b && Number.isFinite(b.x1 - b.x0) && b.x1 > b.x0) { w = b.x1 - b.x0; h = b.y1 - b.y0; }
     } catch { /* the estimate */ }
@@ -648,8 +701,8 @@ export function wordBoxes(L, seed, ex, H) {
   WORD_BOX.set(memo, out);
   return out;
 }
-export function wordBox(L, seed, ex, H) {
-  const b = wordBoxes(L, seed, ex, H);
+export function wordBox(L, seed, ex, H, look = null) {
+  const b = wordBoxes(L, seed, ex, H, look);
   return b.length ? { w: Math.max(...b.map((x) => x.w)), h: Math.max(...b.map((x) => x.h)) } : null;
 }
 /** A layer for words (and anything else that must ride a composition and leave with it). */

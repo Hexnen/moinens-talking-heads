@@ -7,8 +7,11 @@
 // out of its upper edge and BANKING into the climb; the streamer trails down the path behind him, swaying a beat after his
 // bank; the balloon floats OUTSIDE the path over the map, top left, following his bob a beat late. The hold is the climb:
 // speed streaks and the hollow name stream down the path, GUSTS (the score's `passes`, irregular: a light band runs down
-// the path, he surges, the streamer snaps, the balloon flutters) and, in a longer intro, BOOSTS (`boosts`: he surges hard,
-// his afterimages flash out behind him, the camera kicks); the pose's sound words fly by down the path. The exit: he winds
+// the path, he surges, the streamer snaps, the balloon flutters) and, from 4.5 s, BOOSTS (`boosts`, v5: real events, one
+// to three by length: he crouches and shoots up the path, a sonic boom's cone of air bursts behind him, his afterimages
+// flash out, the streamer cracks, the camera kicks, and a boom word goes off and streams down the path, with or without a
+// pose); the pose's sound words are born where they stand and are swept down the path. v5 (judge v4): the name ends clear
+// of him (it never slides under a bank), the balloon flies in already lettered (read at once), the hit follows the path. The exit: he winds
 // back and shoots off the top right, the path, the streamer and the balloon dragged after him (the shortest exit).
 // Motion, one track per layer: dim = opacity; band / cast / front = the path's travel; figIn = the dash and the surges
 // (translate along the path); drift = the bank and the bob; ghosts = the trailing copies; push = the panel's slow pan;
@@ -52,9 +55,12 @@ export const cutIn = {
   id: "cut-in",
   dupDir: -1,
   letters: false,
-  // the clash comes from the side: speed lines, a cut through the frame, a chromatic split along the blow
-  impact: Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0, dir: 0,
+  // the clash comes up the path: speed lines, a cut through the frame, a chromatic split, all along the climb (v5, judge
+  // v4 D14: the cut was a horizontal band across a 13 deg picture; dir = the path's rise)
+  impact: Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0, dir: -13,
     frames: [{ type: "lines", ticks: 2 }, { type: "rip", ticks: 3 }, { type: "chroma", ticks: 2 }, { type: "lines", ticks: 2 }] }),
+  // v5 (judge v4 shared item 4): the words are air: pale sky colours, zipping in and out, buzzing, tilted with the climb
+  wordLook: Object.freeze({ id: "cut-in", colors: ["#f2fcff", "#aee8ff", "#58b9ea"], in: "zip", holdKind: "buzz", out: "zipout", rotation: (i) => (i % 2 ? -9 : -15), size: 1.05 }),
   /** The surfaces prepare bakes ahead and the mount shows: the window's panel. */
   surfaces: (W, H, pal, comp, g) => [panelSpec(W, H, pal, comp, g)],
   /** prepare: the afterimages (two flat accent copies of the baked figure). */
@@ -120,6 +126,18 @@ export const cutIn = {
       cast.style.clipPath = `polygon(${px(-40)} ${px(-H)}, ${px(W + 40)} ${px(-H)}, ${px(W + 40)} ${px(band.bottom(W + 40))}, ${px(-40)} ${px(band.bottom(-40))})`;
       cast.append(...ghosts, figIn);
     }
+    // the sonic boom (v5): three arcs of air opening behind him, down the path, burst on every boost
+    const boosts0 = reduced ? [] : ex.boosts ?? [];
+    const boomR = 0.16 * H, boomAt = { x: g.x + g.w * 0.38, y: g.y + g.h * 0.42 };
+    const boom = boosts0.length ? svgEl("svg", { class: "mth-in-boom", width: String(Math.round(boomR * 2)), height: String(Math.round(boomR * 2)), viewBox: "-100 -100 200 200" }) : null;
+    if (boom) {
+      for (const [rr, w] of [[40, 9], [66, 7], [90, 5]]) {
+        const arc = (r0) => `M ${(-r0 * Math.cos(1.05)).toFixed(1)} ${(-r0 * Math.sin(1.05)).toFixed(1)} A ${r0} ${r0} 0 0 0 ${(-r0 * Math.cos(1.05)).toFixed(1)} ${(r0 * Math.sin(1.05)).toFixed(1)}`;
+        boom.append(svgEl("path", { d: arc(rr), fill: "none", stroke: INK, "stroke-width": String(w + 6), "stroke-linecap": "round" }),
+          svgEl("path", { d: arc(rr), fill: "none", stroke: "#fffdf3", "stroke-width": String(w), "stroke-linecap": "round" }));
+      }
+      Object.assign(boom.style, { left: px(boomAt.x - boomR), top: px(boomAt.y - boomR), width: px(boomR * 2), height: px(boomR * 2), transformOrigin: "50% 50%" });
+    }
     const front = el("div", "mth-in-front");
     front.append(edgeSvg(W, H, [botLine], gEdge));
     const words = layerEl();                                                    // the sound words ride the path
@@ -134,6 +152,7 @@ export const cutIn = {
     const notch = svgEl("svg", { class: "mth-in-notch" });
     slide.append(notch);
     stage.append(bandEl, ribbon);
+    if (boom) stage.append(boom);                                               // behind him, over the path
     if (cast) stage.append(cast);
     stage.append(front);
     const b = quoteWords.length ? balloonEls(quoteWords) : null;
@@ -174,7 +193,7 @@ export const cutIn = {
 
     if (!reduced) {
       const land = ex.land, out = X + (E - X) * 0.55, wake = X + (E - X) * 0.3, whip = X + Math.min(70, (E - X) * 0.2);
-      const gusts = ex.passes, boosts = ex.boosts ?? [];
+      const gusts = ex.passes, boosts = boosts0;
       const events = (gk, bk) => [...gusts.map((t) => ({ t, span: 520, keys: gk })), ...boosts.map((t) => ({ t, span: 620, keys: bk }))];
       anim(dim, [{ opacity: 0 }, { opacity: 1 }], 0, 200, offsetMs, "linear");
       anim(dim, [{ opacity: 1 }, { opacity: 0 }], wake, Math.max(1, E - wake), offsetMs, "linear");
@@ -213,8 +232,8 @@ export const cutIn = {
         { t: hold0, transform: along(0), easing: SWAY },
         ...holdKeys(hold0 + 700, X - 250, [800, 880], () => ({ transform: along(0), easing: SWAY }), events(
           (t) => [{ t, transform: along(0), easing: "cubic-bezier(.2,.8,.3,1)" }, { t: t + 130, transform: along(0.024 * W, -0.006 * H), easing: SWAY }, { t: t + 520, transform: along(0), easing: SWAY }],
-          (t) => [{ t: t - 140, transform: along(0), easing: "cubic-bezier(.5,0,.8,.4)" }, { t, transform: along(-0.014 * W, 0.004 * H), easing: "cubic-bezier(.1,.9,.2,1)" },
-            { t: t + 150, transform: along(0.07 * W, -0.012 * H), easing: SWAY }, { t: t + 620, transform: along(0), easing: SWAY }]), 260),
+          (t) => [{ t: t - 180, transform: along(0), easing: "cubic-bezier(.5,0,.8,.4)" }, { t, transform: along(-0.022 * W, 0.006 * H), easing: "cubic-bezier(.1,.9,.2,1)" },
+            { t: t + 150, transform: along(0.1 * W, -0.014 * H), easing: SWAY }, { t: t + 380, transform: along(0.075 * W, -0.01 * H), easing: SWAY }, { t: t + 660, transform: along(0), easing: SWAY }]), 260),
         { t: X, transform: along(0), easing: EASE_OUT },
         { t: whip, transform: along(-0.026 * W), easing: GO },
         { t: out, transform: along(1.35 * W), easing: "linear" },
@@ -289,6 +308,10 @@ export const cutIn = {
         ]);
         if (ex.wordMs) [...b.quoteEl.querySelectorAll(".mth-in-word")].forEach((w, i) => anim(w, [{ opacity: 0 }, { opacity: 1 }], at + 200 + i * ex.wordMs, 110, offsetMs, "linear"));
       }
+      // the sonic boom: the cone of air bursts open behind him and fades down the path
+      if (boom) for (const t of boosts) once(boom, [{ transform: `rotate(${bandDeg.toFixed(2)}deg) translate(0px, 0px) scale(0.35)`, opacity: 1 },
+        { transform: `rotate(${bandDeg.toFixed(2)}deg) translate(${px(-0.03 * W)}, 0px) scale(1.1)`, opacity: 1, offset: 0.35 },
+        { transform: `rotate(${bandDeg.toFixed(2)}deg) translate(${px(-0.09 * W)}, 0px) scale(1.7)`, opacity: 0 }], t + 10, 560, offsetMs, "cubic-bezier(.15,.7,.3,1)");
       // the clash shake: along the path (the blow came up it)
       const s = Math.max(3, Math.min(W, H) * 0.008);
       anim(stage, [{ transform: "none" }, { transform: along(s * 1.4) }, { transform: along(-s) }, { transform: along(s * 0.5) }, { transform: "none" }], C, 230, offsetMs, "linear");
@@ -299,7 +322,7 @@ export const cutIn = {
       track(cam, E, offsetMs, [
         { t: 0, transform: ct(0) },
         { t: C, transform: ct(C), easing: "linear" },
-        ...boosts.flatMap((t) => [{ t, transform: ct(t), easing: "cubic-bezier(.2,.8,.3,1)" }, { t: t + 110, transform: ct(t + 110, 1.03), easing: SWAY }, { t: t + 520, transform: ct(t + 520), easing: "linear" }]),
+        ...boosts.flatMap((t) => [{ t, transform: ct(t), easing: "cubic-bezier(.2,.8,.3,1)" }, { t: t + 110, transform: ct(t + 110, 1.055), easing: SWAY }, { t: t + 560, transform: ct(t + 560), easing: "linear" }]),
         { t: X, transform: ct(X) },
         { t: E, transform: ct(X) }
       ]);

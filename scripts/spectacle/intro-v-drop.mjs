@@ -1,13 +1,14 @@
-// Intro variant "drop" v3: GRAVITY (dev/intro-variants-v3.md; score: intro-score.mjs dropScore). Things fall and LAND, one
-// after another, and the hold is the settling: a tall panel (a pillar leaning right) falls onto the right half while the
-// left fills with the variant's own dark field (falling streaks the whole show); a yellow LEDGE drops across the lower
-// left; the character falls out of the sky into the pillar and lands on the hit (dust: cracks and a ring at his feet,
-// squash and spring-back); then the NAME rains onto the ledge letter by letter (each falls, squashes, settles: read left
-// to right, never turned, judge D9), the title plate drops on its left end, the balloon drops on a cord from the top of
-// the screen and swings to rest. The hold: AFTERSHOCKS at growing gaps with shrinking force (the score's `shocks` /
-// `amps`): rubble falls out of the sky onto the ledge and piles up there, dust puffs, the stage jolts, a ripple runs
-// through the letters from where it hit, the balloon swings on its cord; with the pose the sound words fall into the
-// field and LAND on the shocks. The exit is the floor giving way: the cord snaps, the letters tumble off one by one, the
+// Intro variant "drop" v5: GRAVITY (dev/intro-variants-v5.md; v3: dev/intro-variants-v3.md; score: intro-score.mjs
+// dropScore). Things fall and LAND, one after another, and the hold is the settling. v5 mirrors the v3 picture (judge v4: it
+// settled into cut-in's): a tall panel (a pillar leaning LEFT) falls onto the left half while the right fills with the
+// variant's own dark field (falling streaks the whole show); the character falls out of the sky into the pillar and lands
+// on the hit together with a black steel GIRDER jutting from the pillar into the field (lower right); the NAME rains onto
+// the girder letter by letter at once (yellow on the steel; each falls, squashes, settles: read left to right, never
+// turned), the title plate drops on its left end, the balloon drops on a cord right after the hit and swings to rest. The
+// hold: AFTERSHOCKS (the score's `shocks` / `amps` / `big`, the gaps capped: it keeps settling to the end): ROCKS fall out
+// of the sky onto the girder and pile up there (inked stones, a big one every third shock), dust puffs, the stage jolts, a
+// ripple runs through the letters from where it hit, the figure gives on a big one, the balloon swings on its cord; the
+// sound words (with the pose; without it a debris word on a big rock) fall into the field and LAND on the shocks. The exit is the floor giving way: the cord snaps, the letters tumble off one by one, the
 // plate, the ledge with its rubble, the figure, then the pillar and the field drop out of the bottom (the figure always
 // ahead of its panel: no cut edge, judge D11).
 // Motion, one track per layer: dim = opacity; field / pillar = the fall in and the fall out; streaks = a loop each; figIn
@@ -17,17 +18,30 @@
 // tilt up the figure.
 import { lengthShare } from "./vs-layout.mjs";
 import { wordDrift, GRAVITY } from "./intro-score.mjs";
-import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
+import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon, INK,
   balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, halftone, dotPitch, mouthOf, layerEl, driftAt } from "./intro-kit.mjs";
 
 const FALL = "cubic-bezier(.55,0,.9,.45)";   // accelerating: a fall, not a slide
 const BOUNCE = "cubic-bezier(.2,.8,.3,1)";
 
-/** The field's picture: dark with the panel's dots, faint (a surface baked in the lead, like the panel). */
+/** The field's picture: dark with the panel's dots, faint (a surface baked in the lead, like the panel); v5: right of the
+ *  pillar, from x0 (its left edge at the top, where the pillar's right edge is nearest) to the window's right edge. */
 function fieldSpec(W, H, pal, comp) {
-  const w = Math.ceil(comp.field(0) + 4), pitch = dotPitch(W, H);
-  return { key: `dropfield|${W}x${H}|${pal.dark}${pal.base}`, w, h: H, stripes: 4,
+  const x0 = Math.max(0, Math.floor(comp.field(0) - 4)), w = Math.ceil(W - x0), pitch = dotPitch(W, H);
+  return { key: `dropfield|${W}x${H}|${x0}|${pal.dark}${pal.base}`, w, h: H, x0, stripes: 4,
     painters: [(x, w, h) => { x.fillStyle = pal.dark; x.fillRect(0, 0, w, h); }, (x, w, h) => { x.globalAlpha = 0.55; halftone(x, w, h, pal.base, pitch); x.globalAlpha = 1; }] };
+}
+/** A rock (v5, judge v4: the rubble was plain squares): an irregular inked stone with a lit facet, in a 100 x 100 box. */
+function rockSvg(r, fill) {
+  const n = 6 + Math.floor(r() * 3), pts = [];
+  for (let i = 0; i < n; i++) { const a = ((i + (r() - 0.5) * 0.5) / n) * Math.PI * 2, rr = 34 + 14 * r(); pts.push([50 + Math.cos(a) * rr, 54 + Math.sin(a) * rr * 0.82]); }
+  const P = (q) => q.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const k = Math.floor(r() * n), facet = [[50, 54], pts[k], pts[(k + 1) % n], pts[(k + 2) % n]].map(([x, y], i) => (i ? [50 + (x - 50) * 0.78, 54 + (y - 54) * 0.78] : [x - 4, y - 6]));
+  const svg = svgEl("svg", { class: "mth-in-rock", viewBox: "0 0 100 100", preserveAspectRatio: "none" });
+  svg.append(svgEl("polygon", { points: P(pts), fill, stroke: INK, "stroke-width": "7", "stroke-linejoin": "round" }),
+    svgEl("polygon", { points: P(facet), fill: "#fffdf3", "fill-opacity": "0.32" }),
+    svgEl("polyline", { points: P([pts[(k + 3) % n], [50 + (r() - 0.5) * 10, 58], pts[(k + 5) % n]]), fill: "none", stroke: INK, "stroke-width": "3", "stroke-linecap": "round" }));
+  return svg;
 }
 /** A deterministic random for a show (every seat draws the same streaks and rubble). */
 function rand(seed) {
@@ -51,11 +65,14 @@ const loopDown = (node, H, E, offsetMs, ms) => {
 
 export const dropIn = {
   id: "drop",
-  dupDir: 1,          // the accent duplicate trails right: the figure faces the name on the left
+  dupDir: -1,         // v5 mirrored: the accent duplicate trails left, the figure faces the name on the right
   letters: true,
-  // a landing: cracks in the floor and a ring of dust at his feet (no halftone star, no puffs: those were the shared look)
-  impact: Object.freeze({ kind: "landing", tone: "dust", magnitude: 1.0,
-    frames: [{ type: "cracks", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "cracks", ticks: 3 }] }),
+  // a landing from above: the ground shatters at his feet, cracks run out, the dust settles (v5, judge v4 shared item 2:
+  // its cracks / ring were page's and smash's; no frame type any other variant uses); the blow travels down
+  impact: Object.freeze({ kind: "landing", tone: "dust", magnitude: 1.0, dir: 90,
+    frames: [{ type: "shatter", ticks: 2 }, { type: "cracks", ticks: 3 }, { type: "fade", ticks: 2 }] }),
+  // v5 (judge v4 shared item 4): the sound words are stone: they drop, rattle where they land and fall away
+  wordLook: Object.freeze({ id: "drop", colors: ["#ece6d6", "#bdb19a", "#8a7d66"], in: "drop", holdKind: "rattle", out: "fall", rotation: (i) => (i % 2 ? 3 : -3), size: 1.05 }),
   surfaces: (W, H, pal, comp, g) => [panelSpec(W, H, pal, comp, g), fieldSpec(W, H, pal, comp)],
   mount(ctx, S) {
     const { root, timeline: tl, reduced, offsetMs } = ctx;
@@ -65,14 +82,14 @@ export const dropIn = {
     const gEdge = edgeWidth(W, H);
     const r = rand(`drop:${seed}`);
 
-    // the field: the left of the screen up to the pillar, dark with dots and falling streaks; the sound words' layer
+    // the field: the right of the screen from the pillar, dark with dots and falling streaks; the sound words' layer
     const field = el("div", "mth-in-field"), fclip = el("div", "mth-in-clip is-field");
-    fclip.style.clipPath = poly([[-pad, -pad], [comp.field(-pad), -pad], [comp.field(H + pad), H + pad], [-pad, H + pad]]);
+    fclip.style.clipPath = poly([[comp.field(-pad), -pad], [W + pad, -pad], [W + pad, H + pad], [comp.field(H + pad), H + pad]]);
     const fs = fieldSpec(W, H, pal, comp), fc = surfaceCanvas(fs.key, fs.w, fs.h, fs.painters, fs.stripes);
     fc.className = "mth-in-closeup";
-    Object.assign(fc.style, { left: "0px", top: "0px", width: px(fs.w), height: px(fs.h) });
+    Object.assign(fc.style, { left: px(fs.x0), top: "0px", width: px(fs.w), height: px(fs.h) });
     const far = reduced ? null : streaks(fs.w, H, 30, [pal.ray, pal.dot], [1.5, 3.5], r), near = reduced ? null : streaks(fs.w, H, 16, [pal.accent, "#fffdf3", pal.ray], [3, 7], r);
-    if (far) { far.style.opacity = "0.6"; near.style.opacity = "0.75"; }
+    if (far) { far.style.opacity = "0.6"; near.style.opacity = "0.75"; far.style.left = near.style.left = px(fs.x0); }
     fclip.append(fc, ...(far ? [far, near] : []));
     const words = layerEl();
     field.append(fclip, words);
@@ -99,50 +116,52 @@ export const dropIn = {
     drift.style.transformOrigin = `${px(g.x + g.w / 2)} ${px(H)}`;
     if (g.kind === "frame") clip.append(figIn); else stage.append(figIn);
 
-    // the ledge: the ribbon lying nearly flat across the lower left, the name on it letter by letter
+    // the girder: black steel jutting from the pillar into the field (lower right), the name on it letter by letter
     const span = ribbonSpan(W, rib);
     const els = ribbonEls(main, kicker, { letters: true }), { ribbon, slide, titleEl, kick } = els;
+    ribbon.classList.add("is-girder");
     stage.append(ribbon);
     const chars = [...titleEl.querySelectorAll(".mth-in-ch")];
     const b = quoteWords.length ? balloonEls(quoteWords) : null;
     const cord = b ? el("div", "mth-in-cord") : null;
     if (b) { b.balloon.prepend(cord); stage.append(b.balloon); }
 
-    // the rubble: a few chunks per aftershock, landing on the ledge's top edge (children of the ledge: they pile up on it
-    // and leave with it); a dust puff where each lands
+    // the rubble: rocks per aftershock (a big one on a big shock), landing on the girder's top edge (children of the girder:
+    // they pile up on it and leave with it); a dust puff where each lands
     const rubble = [];
+    const stones = ["#8d8473", "#a99d87", "#6f6758", pal.ray];
     if (!reduced) ex.shocks.forEach((t, j) => {
-      const n = ex.menace.some((m) => Math.abs(m + GRAVITY.wordFall - t) < 2) ? 1 : 2 + (j === 0 ? 1 : 0);
+      const big = !!ex.big?.[j], worded = ex.menace.some((m) => Math.abs(m + GRAVITY.wordFall - t) < 2);
+      const n = big ? 1 : worded ? 1 : 2 + (j === 0 ? 1 : 0);
       for (let i = 0; i < n; i++) {
-        const c = el("div", "mth-in-chunk"), puff = el("div", "mth-in-puff");
-        const size = H * (0.034 + 0.03 * r()) * (j === 0 ? 1.15 : 1);
-        c.style.background = [pal.accent, "#fffdf3", pal.ray][(i + j) % 3];
+        const c = rockSvg(r, stones[(i + j) % stones.length]), puff = el("div", "mth-in-puff");
+        const size = H * (big ? 0.085 + 0.02 * r() : (0.034 + 0.03 * r()) * (j === 0 ? 1.15 : 1));
         slide.append(puff, c);
-        rubble.push({ t: t - i * 45, j, u: r(), size, c, puff, rot: (r() - 0.5) * 70, amp: ex.amps[j] ?? 0.5 });
+        rubble.push({ t: t - i * 45, j, u: r(), size, c, puff, big, rot: (r() - 0.5) * 70, amp: big ? 1 : ex.amps[j] ?? 0.5 });
       }
     });
 
     const face = g.face ?? g.head;
     const bw = ribbonBw(H);
-    const lay = { words: { zones: [comp.menace(g)], parents: [words], near: { x: comp.field(0.55 * H) * 0.5, y: 0.5 * H },
+    const lay = { words: { zones: [comp.menace(g)], parents: [words], near: { x: (comp.field(0.55 * H) + W) * 0.5, y: 0.5 * H },
       motion: (i, rest, at) => driftAt(rest, at, (u) => wordDrift("drop", u, { W, H })) } };
     let geo = null;                                                             // the ledge's local geometry (for the rubble and the ripples)
     const layoutText = () => {
       const t = layRibbon(els, W, H, rib, comp.text(g), span, bw);
       lay.titleBox = t.titleBox; lay.kickBox = t.kickBox;
       const toLocal = (sx) => span / 2 + (sx - rib.cx) / rib.cos;
-      const plateEnd = t.kickBox ? t.kickBox.x + t.kickBox.w : t.titleBox.x;
-      const a = Math.min(Math.max(plateEnd + 0.03 * W, 0.12 * W), 0.82 * W), z = Math.min(0.94 * W, Math.max(a + 0.15 * W, P.left(0.8 * H)));
+      const a = Math.min(P.right(0.8 * H) + 0.03 * W, 0.8 * W), z = 0.965 * W;
       geo = { rh: t.rh, size: t.size, left: t.left, tw: t.titleBox.w / rib.cos, toLocal, a, z };
       for (const q of rubble) {
         const lx = toLocal(a + (z - a) * q.u);
         q.lx = lx;
-        Object.assign(q.c.style, { left: px(lx - q.size / 2), top: px(-q.size + bw * 0.5), width: px(q.size), height: px(q.size * (0.7 + 0.4 * ((q.u * 7) % 1))) });
+        const qh = q.size * (0.75 + 0.3 * ((q.u * 7) % 1));
+        Object.assign(q.c.style, { left: px(lx - q.size / 2), top: px(-qh + bw * 1.5), width: px(q.size), height: px(qh) });
         const ps2 = q.size * 2.2;
         Object.assign(q.puff.style, { left: px(lx - ps2 / 2), top: px(-ps2 * 0.7), width: px(ps2), height: px(ps2) });
       }
       if (!b) return;
-      lay.balloon = layBalloon(b, W, H, face, comp.balloon(g, face), "left", mouthOf(g));
+      lay.balloon = layBalloon(b, W, H, face, comp.balloon(g, face), "right", mouthOf(g));
       // the cord: from the balloon's top up past the top of the screen; the pivot of its swing is up there
       const top = lay.balloon.y + 0.06 * H, cw = Math.max(2, H * 0.0035);
       Object.assign(cord.style, { left: px(lay.balloon.w / 2 - cw / 2), top: px(-top), width: px(cw), height: px(top + lay.balloon.h * 0.12) });
@@ -188,13 +207,14 @@ export const dropIn = {
         { offset: 1, transform: "scale(1, 1)" }
       ], ex.fall0, sq, offsetMs, "linear");
       anim(drift, [{ transform: "none" }, { transform: `translate(${px(-0.008 * W)}, ${px(-0.01 * H)}) scale(1.03)` }], C, Math.max(1, X - C), offsetMs, "linear");
-      // the ledge drops in just before the figure (local y is nearly the screen's: the ledge lies almost flat), falls out
-      // with its rubble after the letters have tumbled off it
+      // the girder falls WITH him and lands on the hit (local y is nearly the screen's: it lies almost flat), falls out with
+      // its rubble after the letters have tumbled off it
+      const gland = Math.max(ex.ledgeAt + 1, C);
       track(slide, E, offsetMs, [
         { t: 0, transform: `translateY(${px(-1.0 * H)})` },
         { t: ex.ledgeAt, transform: `translateY(${px(-1.0 * H)})`, easing: FALL },
-        { t: ex.ledgeAt + 230, transform: `translateY(${px(0.012 * H)})`, easing: EASE_OUT },
-        { t: ex.ledgeAt + 340, transform: "translateY(0px)" },
+        { t: gland, transform: `translateY(${px(0.014 * H)})`, easing: EASE_OUT },
+        { t: gland + 110, transform: "translateY(0px)" },
         ...dropOut(slide, at(0.22), 0.45 * H + 0.4 * H)
       ]);
       // the letters: each falls from above the screen, squashes on the ledge and settles; the aftershocks' ripples run
@@ -202,7 +222,7 @@ export const dropIn = {
       const n = chars.length, step = Math.min(18, 200 / Math.max(1, n));
       const lxOf = (i) => (geo ? geo.left + ((i + 0.5) / Math.max(1, n)) * geo.tw : 0);
       chars.forEach((c, i) => {
-        const t0 = ex.letterAt[Math.min(i, ex.letterAt.length - 1)] ?? C + 70, t1 = t0 + GRAVITY.letterFall;
+        const t0 = ex.letterAt[Math.min(i, ex.letterAt.length - 1)] ?? C - GRAVITY.letterFall + GRAVITY.firstLand, t1 = t0 + GRAVITY.letterFall;
         const keys = [
           { t: 0, transform: `translateY(${px(-1.15 * H)}) scale(0.9, 1.15)`, opacity: 1 },
           { t: t0, transform: `translateY(${px(-1.15 * H)}) scale(0.9, 1.15)`, opacity: 1, easing: FALL },
@@ -214,8 +234,9 @@ export const dropIn = {
         for (const q of rubble.filter((q) => q.lx != null)) {
           const d = (Math.abs(lxOf(i) - q.lx) / (1.6 * W)) * 1000, h0 = q.t + d;
           if (h0 < t1 + 200 || h0 + 200 > out0 - 10 || keys.some((k) => Math.abs(k.t - h0) < 230 && k.hop)) continue;
+        const hop = q.big ? 0.42 : 0.2 * q.amp;
           keys.push({ t: h0, transform: "translateY(0px) scale(1, 1)", opacity: 1, hop: 1 },
-            { t: h0 + 80, transform: `translateY(${(-0.2 * q.amp).toFixed(3)}em) scale(1, 1)`, opacity: 1, easing: "cubic-bezier(.5,0,.7,.4)" },
+            { t: h0 + 80, transform: `translateY(${(-hop).toFixed(3)}em) scale(1, 1)`, opacity: 1, easing: "cubic-bezier(.5,0,.7,.4)" },
             { t: h0 + 200, transform: "translateY(0px) scale(1, 1)", opacity: 1 });
         }
         const spin = (i % 2 ? 1 : -1) * (14 + ((i * 37) % 23));
@@ -240,14 +261,19 @@ export const dropIn = {
       for (const q of rubble) {
         track(q.c, E, offsetMs, [
           { t: 0, transform: `translateY(${px(-1.0 * H)}) rotate(${q.rot.toFixed(1)}deg)` },
-          { t: q.t - 260, transform: `translateY(${px(-1.0 * H)}) rotate(${q.rot.toFixed(1)}deg)`, easing: FALL },
+          { t: q.t - (q.big ? 340 : 260), transform: `translateY(${px(-1.0 * H)}) rotate(${q.rot.toFixed(1)}deg)`, easing: FALL },
           { t: q.t, transform: `translateY(0px) rotate(${(q.rot * 0.3).toFixed(1)}deg)`, easing: "cubic-bezier(.2,.7,.4,1)" },
           { t: q.t + 110, transform: `translateY(${px(-0.035 * H * q.amp)}) rotate(${(q.rot * 0.3 + 14).toFixed(1)}deg)`, easing: "cubic-bezier(.5,0,.8,.5)" },
           { t: q.t + 220, transform: `translateY(0px) rotate(${(q.rot * 0.3 + 18).toFixed(1)}deg)` },
           { t: E, transform: `translateY(0px) rotate(${(q.rot * 0.3 + 18).toFixed(1)}deg)` }
         ]);
-        anim(q.puff, [{ transform: "scale(0.3)", opacity: 0 }, { transform: "scale(0.35)", opacity: 0.95, offset: 0.05 }, { transform: "scale(1.3) translateY(-12%)", opacity: 0 }], q.t, 380, offsetMs, "cubic-bezier(.2,.7,.4,1)");
+        anim(q.puff, [{ transform: "scale(0.3)", opacity: 0 }, { transform: "scale(0.35)", opacity: 0.95, offset: 0.05 }, { transform: `scale(${q.big ? 1.8 : 1.3}) translateY(-12%)`, opacity: 0 }], q.t, q.big ? 520 : 380, offsetMs, "cubic-bezier(.2,.7,.4,1)");
       }
+      // the figure gives under a big rock's landing (a squash from his feet, then he straightens)
+      ex.shocks.forEach((t, j) => {
+        if (!ex.big?.[j] || t < C + 400 || t + 360 > X) return;
+        once(figEl, [{ transform: "scale(1, 1)" }, { transform: "scale(1.035, 0.955)", offset: 0.25 }, { transform: "scale(0.99, 1.012)", offset: 0.6 }, { transform: "scale(1, 1)" }], t, 360, offsetMs, "cubic-bezier(.3,0,.4,1)");
+      });
       // the balloon: drops on its cord, swings to rest (a damped swing round the pivot above the screen), every aftershock
       // swings it again (smaller each time); the cord snaps at the exit and it falls
       if (b) {
@@ -289,7 +315,7 @@ export const dropIn = {
         { t: t + ms, transform: "translate(0px, 0px)", easing: "linear" }
       ];
       const sk = [{ t: 0, transform: "translate(0px, 0px)" }, ...jolt(land, 0.7, 170), ...jolt(C, 1, 260)];
-      ex.shocks.forEach((t, j) => sk.push(...jolt(t, 1.1 * (ex.amps[j] ?? 0.5), 230)));
+      ex.shocks.forEach((t, j) => sk.push(...jolt(t, (ex.big?.[j] ? 1.6 : 1.1) * (ex.amps[j] ?? 0.5), ex.big?.[j] ? 300 : 230)));
       sk.push({ t: E, transform: "translate(0px, 0px)" });
       track(stage, E, offsetMs, sk.sort((a, b) => a.t - b.t));
       // the camera: a slow tilt up the figure (the content sinks), longer intros a little further

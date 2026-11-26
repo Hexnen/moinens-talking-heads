@@ -255,11 +255,12 @@ export function ribbonAt(W, H, r) {
   return { ...(r.len ? { span: (r.len * W) / Math.cos(Math.atan(s)) } : {}), slope: s * dir, deg: -(dir * Math.atan(s) * 180) / Math.PI, cos: Math.cos(Math.atan(s)), cx, cy, y: (x) => cy + (cx - x) * s * dir };
 }
 
-/** The drop's pillar: a tall panel leaning right, its left / right edge x at y (px). */
+/** The drop's pillar: a tall panel leaning right, its left / right edge x at y (px). mirror (v5, judge v4 shared item 1:
+ *  drop settled into cut-in's picture): the pillar on the LEFT, leaning left (x -> W - x). */
 export const PILLAR = Object.freeze({ top: [0.555, 0.975], bottom: [0.455, 0.875] });
-export function pillarGeom(W, H, pad = 0) {
+export function pillarGeom(W, H, pad = 0, mirror = false) {
   const at = (i) => (y) => (PILLAR.top[i] + (PILLAR.bottom[i] - PILLAR.top[i]) * (y / Math.max(1, H))) * W;
-  const left = at(0), right = at(1), y0 = -pad, y1 = H + pad;
+  const left = mirror ? (y) => W - at(1)(y) : at(0), right = mirror ? (y) => W - at(0)(y) : at(1), y0 = -pad, y1 = H + pad;
   return { left, right, poly: [[left(y0), y0], [right(y0), y0], [right(y1), y1], [left(y1), y1]] };
 }
 
@@ -276,7 +277,8 @@ const viewOf = (box, W, H, smax) => ({ s: clamp(Math.min(W / Math.max(1, box.w),
 export function pageViews(W, H, P, g) {
   const f = g?.face ?? g?.head ?? { x: 0.7 * W, y: 0.25 * H };
   const p1h = P.gy ? Math.max(P.gy(0), P.meet.y) : 0.44 * H, p1y = P.gy ? 0 : clamp(0.36 * H - 0.22 * H, 0, H - p1h);
-  const p2x = P.gx(0.86 * H) - 0.04 * W, p2y = clamp(f.y - 0.16 * H, 0, 0.3 * H);
+  // v5: P2's view takes the page's top (the name's title box is there: judge v4 D10, a long name was cut by the crop)
+  const p2x = P.gx(0.86 * H) - 0.04 * W, p2y = 0;
   return {
     p1: viewOf({ x: 0, y: p1y, w: P.gx(0), h: p1h }, W, H, 2.3),
     p2: viewOf({ x: p2x, y: p2y, w: W - p2x, h: Math.min(H, 0.97 * H) - p2y }, W, H, 1.3),
@@ -314,20 +316,23 @@ export function pageGeom(W, H, quote = true, pad = 0) {
  */
 export function introComposition(id, W, H, { quote = true } = {}) {
   if (id === "drop") {
-    // v3 (judge D9: the name read top to bottom on a spine): the NAME lies on a LEDGE across the lower left, nearly flat,
-    // its letters falling onto it one by one; the left of the screen is the variant's own dark field with falling streaks;
-    // the balloon hangs on a cord in the field left of the face; the sound words fall into the field above the ledge.
-    const P = pillarGeom(W, H);
-    const ledgeTo = Math.min(P.left(0.8 * H) + 0.12 * W, 0.64 * W);
+    // v5 (judge v4 shared item 1: drop settled into cut-in's picture, figure right, name lower left, balloon top left):
+    // MIRRORED. The pillar stands on the LEFT (leaning left), the figure in it; the right of the screen is the variant's own
+    // dark field with falling streaks; the NAME is lettered on a black steel GIRDER jutting out of the pillar into the field
+    // (lower right, its letters falling onto it one by one, yellow on the steel); the balloon hangs on a cord in the field
+    // right of the face; the sound words fall into the field above the girder.
+    const P = pillarGeom(W, H, 0, true);
+    const gy = 0.83, ga = P.right(gy * H) - 0.02 * W, gb = 1.06 * W;
+    const from = Math.max(P.right(gy * H) + 0.025 * W, 0.49 * W);
     return {
-      id, pillar: P, fig: { cx: 0.705, top: 0.055, h: 1.0, maxW: 0.5, floor: () => 1.02 * H },
-      frame: { x: P.left(H), y: 0, w: P.right(0) - P.left(H), h: 0.94 * H, fade: "bottom", head: [0.5, 0.3] },
+      id, pillar: P, panel: "fall", fig: { cx: 0.295, top: 0.055, h: 1.0, maxW: 0.5, floor: () => 1.02 * H },
+      frame: { x: P.left(0), y: 0, w: P.right(H) - P.left(0), h: 0.94 * H, fade: "bottom", head: [0.5, 0.3] },
       focus: (h) => ({ x: clamp(h.x, P.left(h.y) + 0.06 * W, P.right(h.y) - 0.06 * W), y: Math.max(0.12 * H, h.y) }),
-      ribbon: { x: 0.3, y: 0.82, deg: 2, rise: 0.05, dir: 1 },
-      text: () => ({ from: 0.06 * W, to: ledgeTo, align: "left", scale: 1.4 }),             // the name is the ledge's sign: bigger
-      balloon: (g, head) => ({ side: "left", left: 0.035 * W, right: Math.min(head.x - 0.035 * W, 0.6 * W), top: 0.05 * H, bottom: () => 0.5 * H }),
-      field: (y) => P.left(y),                                          // the field's right edge (the pillar's left edge)
-      menace: () => ({ left: 0.03 * W, right: P.left(0.6 * H) - 0.01 * W, top: 0.3 * H, bottom: 0.7 * H }),
+      ribbon: { x: (ga + gb) / 2 / W, y: gy, deg: 2, rise: 0.04, dir: -1, len: (gb - ga) / W },
+      text: () => ({ from, to: 0.955 * W, align: "left", scale: 1.2 }),       // the girder's sign: bigger than a ribbon's name
+      balloon: (g, head) => ({ side: "right", left: Math.max(head.x + 0.04 * W, 0.42 * W), right: 0.965 * W, top: 0.05 * H, bottom: () => 0.52 * H }),
+      field: (y) => P.right(y),                                         // the field's LEFT edge (the pillar's right edge)
+      menace: () => ({ left: P.right(0.6 * H) + 0.02 * W, right: 0.97 * W, top: 0.3 * H, bottom: 0.72 * H }),
       hit: (g) => ({ x: g.x + g.w / 2, y: 0.84 * H })                    // the landing: at the figure's feet
     };
   }
@@ -337,7 +342,7 @@ export function introComposition(id, W, H, { quote = true } = {}) {
     // balloon hangs on the upper bar beside the head (its tail down to the mouth)
     const LB = LETTERBOX * H;
     return {
-      id, letterbox: LB, fig: { cx: 0.5, top: LETTERBOX + 0.015, h: 0.98, maxW: 0.56, floor: () => 1.01 * H },
+      id, letterbox: LB, panel: "rays", fig: { cx: 0.5, top: LETTERBOX + 0.015, h: 0.98, maxW: 0.56, floor: () => 1.01 * H },
       frame: { x: 0.22 * W, y: LB, w: 0.56 * W, h: H - 2 * LB, fade: "sides", head: [0.5, 0.3] },
       focus: (h) => ({ x: h.x, y: Math.max(LB + 0.08 * H, h.y) }),
       ribbon: { x: 0.5, y: 1 - LETTERBOX / 2, deg: 0, rise: 0, dir: 1, len: 1 },
@@ -356,17 +361,19 @@ export function introComposition(id, W, H, { quote = true } = {}) {
   if (id === "page") {
     const P = pageGeom(W, H, quote);
     const x0 = P.gx(0);
+    // v5 (judge v4 D10: the long name ran off the right edge in P3's crop and under the figure's leg): the NAME is P2's
+    // TITLE BOX at the top of the panel (a comic panel's title, read before the figure), the figure stands lower under it
+    const ty = 0.085;
     return {
-      id, page: P, fig: { cx: 0.71, top: 0.05, h: 1.0, maxW: 0.5, floor: () => 1.02 * H },
-      frame: { x: P.gx(H), y: 0, w: W - P.gx(H), h: H, fade: "none", head: [0.5, 0.3] },
+      id, page: P, panel: "print", fig: { cx: 0.71, top: 0.19, h: 1.0, maxW: 0.48, floor: () => 1.02 * H },
+      frame: { x: P.gx(H), y: 0.16 * H, w: W - P.gx(H), h: 0.84 * H, fade: "none", head: [0.5, 0.3] },
       focus: (h) => ({ x: Math.max(x0 + 0.08 * W, h.x), y: Math.max(0.1 * H, h.y) }),
-      // v3: the ribbon is P2's content (a banner across P2's foot, over the gutter): the hit and the name are the reveal panel's
-      ribbon: (() => { const a = P.gx(0.86 * H) - 0.04 * W, b = 1.06 * W; return { x: (a + b) / 2 / W, y: 0.86, deg: 4, rise: 0.08, dir: 1, len: (b - a) / W }; })(),
-      text: () => ({ from: P.gx(0.86 * H) + 0.02 * W, to: 0.965 * W, align: "left" }),
+      ribbon: (() => { const a = P.gx(ty * H) - 0.03 * W, b = 1.06 * W; return { x: (a + b) / 2 / W, y: ty, deg: 2, rise: 0.04, dir: 1, len: (b - a) / W }; })(),
+      text: () => ({ from: P.gx(ty * H) + 0.035 * W, to: 0.965 * W, align: "left" }),
       // the balloon sits in P3 (below the row gutter, left of the column gutter); no quote = no P3
       balloon: () => ({ side: "right", left: 0.035 * W, right: P.gx(0.6 * H) - 0.035 * W, top: (P.gy ? P.gy(0) : 0) + 0.06 * H, inPanel: true }),
       // the rumble words in the figure's panel, left of the figure (the figure fills the right edge: no room there)
-      menace: () => ({ left: P.gx(0) + 0.015 * W, right: 0.985 * W, top: 0.04 * H, bottom: 0.78 * H }),
+      menace: () => ({ left: P.gx(0) + 0.015 * W, right: 0.985 * W, top: 0.2 * H, bottom: 0.82 * H }),
       menace3: () => (P.p3 ? { left: 0.03 * W, right: P.gx(0.8 * H) - 0.03 * W, top: P.meet.y + 0.03 * H, bottom: 0.8 * H } : null),
       // in P2, where the camera is at the hit: the page point mapped through the camera's P2 view (the anchor is in window px)
       hit: (g) => viewPoint(pageViews(W, H, P, g).p2, { x: Math.max(P.gx(0.45 * H) + 0.12 * W, (g.face ?? g.head).x - 0.12 * W), y: 0.5 * H }, W, H)
@@ -377,13 +384,14 @@ export function introComposition(id, W, H, { quote = true } = {}) {
   // path behind him (right-aligned: the name ends at him), the balloon OUTSIDE the path over the map, top left
   const band = flightBandGeom(W, H), rspec = streamerSpec(W, H), rib = ribbonAt(W, H, rspec);
   return {
-    id: "cut-in", band, fig: { cx: 0.7, top: 0.04, h: 1.0, maxW: 0.42, floor: (cx) => band.bottom(cx) + 0.03 * H },
+    id: "cut-in", band, panel: "speed", slope: band.slope, fig: { cx: 0.7, top: 0.04, h: 1.0, maxW: 0.42, floor: (cx) => band.bottom(cx) + 0.03 * H },
     // a portrait: the path's right part (overhanging the window and the path: it surges along the path)
     frame: (() => { const x = 0.46 * W, y = band.top(W) - 0.04 * H; return { x, y, w: 1.04 * W - x, h: band.bottom(x) + 0.04 * H - y, fade: "left", head: [0.53, 0.3] }; })(),
     focus: (h) => ({ x: h.x, y: Math.max(band.top(h.x) + 0.1 * H, h.y) }),
     ribbon: rspec,
-    // the name ends where the figure's box starts (a pose's cape or arm reaches out over its left part: never over the name)
-    text: (g) => ({ from: 0.08 * W, to: Math.min(0.6 * W, Math.max(0.34 * W, g.x + 0.01 * W)), align: "right" }),
+    // the name ends CLEAR of the figure's box (v5, judge v4 D4: its last letter slid under his hand and cape as he banked:
+    // the bank swings his lower half about 3 % of the width left)
+    text: (g) => ({ from: 0.06 * W, to: Math.min(0.6 * W, Math.max(0.34 * W, g.x - 0.035 * W)), align: "right" }),
     // over the map above the path, left of the head; the path's upper edge is its slanted floor
     balloon: (g, head) => {
       const right = Math.max(0.3 * W, Math.min(head.x - 0.05 * W, 0.62 * W)), top = 0.035 * H, bottom = (x) => band.top(x) - 0.03 * H;

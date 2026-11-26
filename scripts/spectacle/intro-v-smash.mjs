@@ -35,7 +35,8 @@ export function barWord(L, seed, H, tl) {
   const key = `bar:${seed}`;
   try {
     const w = L.word("rumble", { lang: "en", seed: key, loud: 0.65, long: 0.5 });
-    return { key, w, t, opts: { lang: "en", seed: key, magnitude: 0.7, space: "screen", size: H * 0.07, fit: "exact", keepInView: false, flash: false, alt: " ", rotation: 0, hold: Math.max(200, fly - t - 200) } };
+    // v5 (judge v4 D9: the growl was cut by the bar as it opened): it has left before the bars fly
+    return { key, w, t, opts: { lang: "en", seed: key, magnitude: 0.7, space: "screen", size: H * 0.07, fit: "exact", keepInView: false, flash: false, alt: " ", rotation: 0, hold: Math.max(200, fly - t - 420) } };
   } catch { return null; }
 }
 
@@ -82,9 +83,12 @@ export const smash = {
   id: "smash",
   dupDir: -1,
   letters: false,
-  // the release: focus lines and a chromatic split round the face (a big subject box keeps the face itself clear: D7)
+  // the release: a black-and-white panel round the face, then two shock rings (v5, judge v4 shared item 2: the lines and
+  // the colour split were cut-in's; a heart's hit is a beat going out; a big subject box keeps the face itself clear: D7)
   impact: Object.freeze({ kind: "shock", tone: "volt", magnitude: 1.05,
-    frames: [{ type: "lines", ticks: 2 }, { type: "chroma", ticks: 2 }, { type: "lines", ticks: 3 }] }),
+    frames: [{ type: "ink", ticks: 1 }, { type: "ring", ticks: 3 }, { type: "ring", ticks: 3 }] }),
+  // v5 (judge v4 shared item 4): the heart's words throb in hot yellow-orange, popping out on the beat, square to the frame
+  wordLook: Object.freeze({ id: "smash", colors: ["#fff27a", "#ffc23a", "#ff8a1e"], in: "pop", holdKind: "throb", out: "dissolve", rotation: () => 0, size: 1.1 }),
   hitBox: { side: 0.3, mx: 0.2, my: 0.2 },
   /** Words prepare measures ahead (the bar's growl). */
   extraWords: (L, seed, H, tl) => { const v = barWord(L, seed, H, tl); return v ? [{ text: v.w.text, opts: { ...v.w.play, ...v.opts } }] : []; },
@@ -108,10 +112,11 @@ export const smash = {
     const speeds = el("div", "mth-in-speeds");
     if (lines.length) { speeds.append(...lines); stage.append(speeds); }
     // the heart's rings: paper rings pulsing out from the chest behind the figure (three, taking turns)
-    const chest = { x: face.x, y: Math.min(H - LB - 0.1 * H, face.y + (g.kind === "frame" ? 0.25 : 0.17) * g.h) }, D = 0.5 * H;
+    // v5 (judge v4: the rings were too subtle at table distance): bigger, thicker, opaque
+    const chest = { x: face.x, y: Math.min(H - LB - 0.1 * H, face.y + (g.kind === "frame" ? 0.25 : 0.17) * g.h) }, D = 0.62 * H;
     const rings = reduced || !ex.pulses.length ? [] : [0, 1, 2].map(() => {
       const n = el("div", "mth-in-ring");
-      Object.assign(n.style, { left: px(chest.x - D / 2), top: px(chest.y - D / 2), width: px(D), height: px(D), borderWidth: px(Math.max(3, 0.007 * H)) });
+      Object.assign(n.style, { left: px(chest.x - D / 2), top: px(chest.y - D / 2), width: px(D), height: px(D), borderWidth: px(Math.max(5, 0.014 * H)) });
       return n;
     });
     stage.append(...rings);
@@ -144,7 +149,8 @@ export const smash = {
     titleEl.style.transformOrigin = "50% 55%";
     nameLayer.append(ribbon);
     // the heart's trace in the upper bar, near its inner edge: a strip scrolling left under a fixed write head
-    const amp = 0.05 * H, v = (0.3 * W) / 1000, traceY = half - 0.075 * H;     // bar px (the bar's own top is 0)
+    // v5 (judge v4: the trace was too subtle at table distance): the trace fills its bar (a higher swing, a thicker line)
+    const amp = 0.058 * H, v = (0.3 * W) / 1000, traceY = half - 0.075 * H;     // bar px (the bar's own top is 0)
     const ecg = el("div", "mth-in-ecg"), strip = el("div", "mth-in-ecgstrip"), headDot = el("div", "mth-in-ecgdot");
     const gleam = el("div", "mth-in-gleam");
     Object.assign(gleam.style, { width: px(0.1 * W), height: px(H), transform: `translateX(${px(-0.4 * W)}) skewX(-20deg)` });
@@ -176,17 +182,17 @@ export const smash = {
     layoutText();
     onFonts(H, root, layoutText);
     {
-      const w0 = ecgBox.x1 - ecgBox.x0, h0 = amp * 2.5;
+      const w0 = ecgBox.x1 - ecgBox.x0, h0 = Math.min(amp * 2.5, LB - 0.004 * H);
       Object.assign(ecg.style, { left: px(ecgBox.x0), top: px(traceY - h0 / 2), width: px(w0), height: px(h0) });
       const beats = reduced ? [] : [...ex.heart.map((t, i) => [t, 0.55 + 0.35 * (i + 1) / Math.max(1, ex.heart.length)]), [C - 70, 1.25],
-        ...ex.pulses.flatMap((t, i) => [[t, 1], [t + ex.dubs[i], 0.5]]), ...ex.inserts.map((s) => [s.t, 1])];
-      const sw = Math.max(3, 0.0055 * H), len = w0 + E * v + 10;
+        ...ex.pulses.flatMap((t, i) => [[t, 1], [t + ex.dubs[i], 0.5]]), ...ex.inserts.map((s) => [s.t, 1]), [X + (E - X) * 0.42, 0.7]];
+      const sw = Math.max(4, 0.0085 * H), len = w0 + E * v + 10;
       const svg = svgEl("svg", { class: "mth-in-ecgsvg", width: len.toFixed(0), height: h0.toFixed(0), viewBox: `0 0 ${len.toFixed(0)} ${h0.toFixed(0)}` });
       const d = tracePath(beats, E, v, w0, h0 / 2 + amp * 0.2, amp);
       svg.append(svgEl("path", { d, fill: "none", stroke: pal.accent, "stroke-width": (sw * 1.6).toFixed(1), "stroke-linejoin": "round", transform: "translate(2 2)" }),
         svgEl("path", { d, fill: "none", stroke: "#fffdf3", "stroke-width": sw.toFixed(1), "stroke-linejoin": "round" }));
       strip.append(svg);
-      const ds = Math.max(8, 0.016 * H);
+      const ds = Math.max(10, 0.022 * H);
       Object.assign(headDot.style, { left: px(w0 - ds / 2), top: px(h0 / 2 + amp * 0.2 - ds / 2), width: px(ds), height: px(ds) });
       ecg.append(strip, headDot);
       top.append(ecg);
@@ -195,7 +201,10 @@ export const smash = {
     if (!reduced) {
       const slit = SLIT * H, out = half - LB, sq = out - 0.016 * H;               // the letterbox and a squeeze (bar travel)
       const fly = Math.max(1, C - 70);
-      const ret = X + (E - X) * 0.36, last = X + (E - X) * 0.55, shutAt = X + (E - X) * 0.72;   // the exit: back on the eyes, a last beat, shut
+      // v5 exit (judge v4 D7: it repeated the insert): the END CARD. The bars close from the letterbox to black with the
+      // camera pulling back; the name stays lettered on the black, the trace beats once more and goes flat; it all fades
+      // out by E - 60 (judge v4: the name ghosted over the map after the fade)
+      const shutAt = X + (E - X) * 0.4, last = X + (E - X) * 0.42, fadeAt = X + (E - X) * 0.72, gone = Math.max(fadeAt + 1, E - 60);
       const open = Math.min(170, fly - 1);
       const heart = ex.heart.filter((t) => t > open + 20 && t < fly - 20);
       // the room after a lub before the next thing (the next lub, an insert's snap, the exit)
@@ -226,17 +235,20 @@ export const smash = {
           { t: s.t, transform: y(0.5), opacity: 1, easing: "linear" },
           { t: s.t + s.ms - 40, transform: y(0.42), opacity: 1, easing: SMASH },
           { t: s.t + s.ms + 170, transform: at(out), opacity: 1 });
-        keys.push({ t: X, transform: at(out), opacity: 1, easing: EASE_IN },
-          { t: ret, transform: y(0.5), opacity: 1, easing: "linear" },
-          { t: last, transform: y(0.44), opacity: 1, easing: "cubic-bezier(.6,0,.9,.5)" },
+        keys.push({ t: X, transform: at(out), opacity: 1, easing: "cubic-bezier(.6,0,.3,1)" },
           { t: shutAt, transform: y(0), opacity: 1, easing: "linear" },
-          { t: shutAt + Math.min(40, (E - shutAt) * 0.3), transform: y(0), opacity: 1, easing: "cubic-bezier(.4,0,.6,1)" },
+          { t: fadeAt, transform: y(0), opacity: 1, easing: "cubic-bezier(.4,0,.6,1)" },
+          { t: gone, transform: y(0), opacity: 0, easing: "linear" },
           { t: E, transform: y(0), opacity: 0 });
         track(bar, E, offsetMs, keys.sort((p, q) => p.t - q.t));
       }
       // the trace scrolls under its write head the whole show; the head flashes on every beat
       anim(strip, [{ transform: "translateX(0px)" }, { transform: `translateX(${px(-E * v)})` }], 0, E, offsetMs, "linear");
       const flashes = [...heart, C - 70, ...ex.pulses, ...ex.inserts.map((s) => s.t), last].sort((p, q) => p - q);
+      // between the beats the figure breathes (judge v4 D3: a frozen screen between the late, slow beats)
+      const breath = 1300, nb = Math.floor((X - C - 300) / breath);
+      figEl.style.transformOrigin = "50% 100%";
+      if (nb >= 1) figEl.animate([{ transform: "scale(1, 1)" }, { transform: "scale(1.012, 1.018)" }], { duration: breath, delay: C + 300 - offsetMs, iterations: nb, direction: "alternate", easing: "cubic-bezier(.45,0,.55,1)" });
       flashes.forEach((t, i) => { const gap = (flashes[i + 1] ?? E) - t; if (gap > 40) once(headDot, [{ transform: "scale(2.2)", opacity: 1 }, { transform: "scale(1)", opacity: 0.55 }], t, Math.min(260, gap - 20), offsetMs, "cubic-bezier(.2,.7,.3,1)"); });
       // the gleam: a glint sweeps across the slit before the last heartbeats
       once(gleam, [{ transform: `translateX(${px(-0.15 * W)}) skewX(-20deg)`, opacity: 0.9 }, { transform: `translateX(${px(1.1 * W)}) skewX(-20deg)`, opacity: 0.9 }], Math.max(open, fly - 420), 260, offsetMs, "cubic-bezier(.5,0,.5,1)");
@@ -281,29 +293,28 @@ export const smash = {
         { t: s.t, transform: close(Z * 1.08, pan * 0.5), opacity: 1, easing: "linear" },
         { t: s.t + s.ms - 40, transform: close(Z * 1.2, -pan * 0.5), opacity: 1, easing: SMASH },
         { t: s.t + s.ms + 160, transform: ct(wide(s.t + s.ms + 160)), opacity: 1, easing: "linear" });
-      ck.push({ t: X, transform: ct(wide(X)), opacity: 1, easing: "cubic-bezier(.6,0,.9,.4)" },
-        { t: ret, transform: close(Z, 0), opacity: 1, easing: "cubic-bezier(.2,.8,.3,1)" },
-        { t: ret + (last - ret) * 0.4, transform: close(Z * 1.05, 0), opacity: 1, easing: "cubic-bezier(.4,0,.6,1)" },
-        { t: shutAt, transform: close(Z * 1.02, 0), opacity: 1, easing: "steps(1, end)" },
-        { t: Math.min(E, shutAt + 20), transform: close(Z * 1.02, 0), opacity: 0 },
-        { t: E, transform: close(Z * 1.02, 0), opacity: 0 });
+      ck.push({ t: X, transform: ct(wide(X)), opacity: 1, easing: "cubic-bezier(.3,0,.4,1)" },
+        { t: shutAt, transform: ct(wide(X) * 0.93), opacity: 1, easing: "steps(1, end)" },
+        { t: Math.min(E, shutAt + 20), transform: ct(wide(X) * 0.93), opacity: 0 },
+        { t: E, transform: ct(wide(X) * 0.93), opacity: 0 });
       track(cam, E, offsetMs, ck.sort((p, q) => p.t - q.t));
       anim(push, [{ transform: "scale(1)" }, { transform: "scale(1.1)" }], 0, E, offsetMs, "linear");
       // the rings: one per lub from the chest, taking turns
       ex.pulses.forEach((p, i) => {
         if (p < C + 290) return;
         const n = rings[i % rings.length], nextSame = ex.pulses[i + rings.length] ?? E, ms = Math.min(820, nextSame - p - 20, E - p);
-        if (n && ms > 200) once(n, [{ transform: "scale(0.22)", opacity: 0.9 }, { transform: "scale(0.9)", opacity: 0.55, offset: 0.4 }, { transform: "scale(1.7)", opacity: 0 }], p, ms, offsetMs, "cubic-bezier(.15,.7,.3,1)");
+        if (n && ms > 200) once(n, [{ transform: "scale(0.22)", opacity: 1 }, { transform: "scale(0.9)", opacity: 0.85, offset: 0.4 }, { transform: "scale(1.8)", opacity: 0 }], p, ms, offsetMs, "cubic-bezier(.15,.7,.3,1)");
       });
-      // the balloon and the sound words: hidden while the camera is on the eyes (the inserts, the return)
-      const hideKeys = () => {
+      // the sound words: hidden while the camera is on the eyes (the inserts); the balloon STAYS over the slit through an
+      // insert (v5, judge v4 D2: the insert took the quote away as it completed); both go as the end card closes
+      const hideKeys = (inserts) => {
         const keys = [{ t: 0, opacity: 1 }];
-        for (const s of ex.inserts) keys.push({ t: s.t - 90, opacity: 1, easing: "steps(1, end)" }, { t: s.t - 80, opacity: 0 }, { t: s.t + s.ms + 60, opacity: 0, easing: "linear" }, { t: s.t + s.ms + 200, opacity: 1 });
-        keys.push({ t: X, opacity: 1, easing: "linear" }, { t: Math.min(E, X + 90), opacity: 0 }, { t: E, opacity: 0 });
+        if (inserts) for (const s of ex.inserts) keys.push({ t: s.t - 90, opacity: 1, easing: "steps(1, end)" }, { t: s.t - 80, opacity: 0 }, { t: s.t + s.ms + 60, opacity: 0, easing: "linear" }, { t: s.t + s.ms + 200, opacity: 1 });
+        keys.push({ t: X, opacity: 1, easing: "linear" }, { t: Math.min(E, X + 120), opacity: 0 }, { t: E, opacity: 0 });
         return keys;
       };
-      if (b) track(b.balloon, E, offsetMs, hideKeys());
-      track(words, E, offsetMs, hideKeys());
+      if (b) track(b.balloon, E, offsetMs, hideKeys(false));
+      track(words, E, offsetMs, hideKeys(true));
       // the focus lines: shown from the smash, one set per pulse (a new set on every lub), flaring on the lub
       if (lines.length) {
         const cuts = [C + 160, ...ex.pulses.filter((p) => p > C + 170), X];
@@ -322,11 +333,13 @@ export const smash = {
       // the focus lines turn slowly round the face the whole hold (never a still frame between the beats)
       if (lines.length) { speeds.style.transformOrigin = `${px(face.x)} ${px(face.y)}`; anim(speeds, [{ transform: "rotate(0deg)" }, { transform: `rotate(${(4 + 0.8 * (E - C) / 1000).toFixed(2)}deg)` }], C, Math.max(1, E - C), offsetMs, "linear"); }
       // the name crashes into the bar from huge; a bump on every lub; the plate stamps up over the bar's edge
-      anim(titleEl, [{ transform: "scale(3.2)", opacity: 0 }, { transform: "scale(0.93)", opacity: 1, offset: 0.55 }, { transform: "scale(1)", opacity: 1 }], C - 30, 300, offsetMs, "cubic-bezier(.2,.9,.25,1)");
-      if (kick) anim(kick, [{ transform: "translateY(60%) scale(1.5)", opacity: 0 }, { transform: "translateY(-6%) scale(0.95)", opacity: 1, offset: 0.55 }, { transform: "translateY(0%) scale(1)", opacity: 1 }], C + 190, 240, offsetMs);
+      // v5 (judge v4 D9: buried under the hit's lines): the name crashes in once the impact has gone
+      const crash = C + 230;
+      anim(titleEl, [{ transform: "scale(3.2)", opacity: 0 }, { transform: "scale(0.93)", opacity: 1, offset: 0.55 }, { transform: "scale(1)", opacity: 1 }], crash, 300, offsetMs, "cubic-bezier(.2,.9,.25,1)");
+      if (kick) anim(kick, [{ transform: "translateY(60%) scale(1.5)", opacity: 0 }, { transform: "translateY(-6%) scale(0.95)", opacity: 1, offset: 0.55 }, { transform: "translateY(0%) scale(1)", opacity: 1 }], crash + 200, 240, offsetMs);
       for (const p of ex.pulses) {
         const room = roomAfter(p);
-        if (p >= C + 290 && room >= 140) once(titleEl, [{ transform: "scale(1)" }, { transform: "scale(1.05)", offset: 0.3 }, { transform: "scale(1)", offset: 0.55 }, { transform: "scale(1.025)", offset: 0.72 }, { transform: "scale(1)" }], p + 20, Math.min(330, room - 40), offsetMs);
+        if (p >= crash + 320 && room >= 140) once(titleEl, [{ transform: "scale(1)" }, { transform: "scale(1.05)", offset: 0.3 }, { transform: "scale(1)", offset: 0.55 }, { transform: "scale(1.025)", offset: 0.72 }, { transform: "scale(1)" }], p + 20, Math.min(330, room - 40), offsetMs);
       }
       if (b) {
         const at = Math.max(ex.balloonAt, C + 280);

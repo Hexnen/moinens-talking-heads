@@ -62,7 +62,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
   const ex = scoreFor(V, tl, p, !!posePic);
   const comp = introComposition(V.id, W, H, { quote: quoteWords.length > 0 });
   const g = figureGeom(pic, W, H, comp);
-  const S = { W, H, dpr, pal, comp, g, pic, posed: !!posePic, main, kicker, quoteWords, ex, rib: ribbonAt(W, H, comp.ribbon), seed, layers: { root, dim, cam, stage, over, fx, letters } };
+  const S = { W, H, dpr, pal, comp, g, pic, posed: !!posePic, main, kicker, quoteWords, ex, rib: ribbonAt(W, H, comp.ribbon), seed, look: V.wordLook ?? null, layers: { root, dim, cam, stage, over, fx, letters } };
   const lay = V.mount(ctx, S) ?? {};
   const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE) : null;
   return [...(hit ? [hit] : []), ...rumble(ctx, S, lay, seed), ...(lay.handles ?? [])];
@@ -79,7 +79,8 @@ function rumble(ctx, S, lay, seed) {
   const { W, H, g, pic, ex } = S;
   const L = ctx.letters, wl = lay.words;
   if (!wl || ctx.reduced || !ex.menace.length || !L?.word) return [];
-  const boxes = wordBoxes(L, seed, ex, H), n = boxes.length;
+  const look = S.look ?? null;
+  const boxes = wordBoxes(L, seed, ex, H, look), n = boxes.length;
   if (!n) return [];
   const grow = (r, kx, ky) => r && { x: r.x - kx, y: r.y - ky, w: r.w + 2 * kx, h: r.h + 2 * ky };
   const keepOff = [faceZone(g, H), grow(lay.titleBox, W * 0.02, H * 0.03), grow(lay.kickBox, W * 0.01, H * 0.02), grow(lay.balloon, W * 0.01, H * 0.015), ...(lay.keepOff ?? [])];
@@ -110,7 +111,7 @@ function rumble(ctx, S, lay, seed) {
     if (got) busy.set(got[0], ex.menaceEnd[i] ?? ex.menace[i] + 1000);
   }
   lay.spots = spots;
-  return menace(ctx, H, seed, ex, spots, parents, wl.motion ?? null);
+  return menace(ctx, H, seed, ex, spots, parents, wl.motion ?? null, look);
 }
 
 /** Bake ahead during the lead (never into the start): fonts, the picture, the variant's surfaces (one stripe per idle
@@ -140,17 +141,18 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
     if (V.warm && !reduced) { await idle(); if (late()) return; V.warm(fig, pal); }   // a variant's own copies of the figure (cut-in: the afterimages)
   }
   const tl = normalizeTimeline(variantBeats(V.id, tableMs, reduced), tableMs, reduced);
-  // the pose's rumble words: planned once here (the engine's settle memo serves the mount's play), one per idle slot
-  if (posePic && !reduced && L?.word && L?.measure && showId != null) {
-    const ex = scoreFor(V, tl, payload, true);
+  // the sound words (the pose's, and v5 the variant's own without a pose: a boost's boom, a debris rock, a heartbeat):
+  // planned once here (the engine's settle memo serves the mount's play), one per idle slot
+  const ex = scoreFor(V, tl, payload, !!posePic), look = V.wordLook ?? null;
+  if (ex.menace.length && !reduced && L?.word && L?.measure && showId != null) {
     let words = [];
-    try { words = rumbleWords(L, String(showId), ex.menace.length); } catch { /* the mount plans them */ }
+    try { words = rumbleWords(L, String(showId), ex.menace.length, ex.menaceKinds); } catch { /* the mount plans them */ }
     for (const [i, v] of words.entries()) {
       await idle();
       if (late()) return;
-      try { L.measure(v.w.text, { ...v.w.play, ...menaceOpts(H, v.key, i, ex.menace[i], ex.menaceEnd[i]) }); } catch { /* the mount plans it */ }
+      try { L.measure(v.w.text, { ...v.w.play, ...menaceOpts(H, v.key, i, ex.menace[i], ex.menaceEnd[i], look) }); } catch { /* the mount plans it */ }
     }
-    try { wordBox(L, String(showId), ex, H); } catch { /* the mount measures */ }    // the spot search's box, kept for the mount
+    try { wordBox(L, String(showId), ex, H, look); } catch { /* the mount measures */ }    // the spot search's box, kept for the mount
   }
   // a variant's own words (smash: the growl in the bar), planned the same way
   if (!reduced && L?.word && L?.measure && showId != null && V.extraWords) {
