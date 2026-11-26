@@ -14,7 +14,7 @@ import { normalizeArt, SET } from "./art.mjs";
 import { GENERATED_KEYS, KEY_COLORS, DEFAULT_LEVEL, cleanKeyId } from "./catalog.mjs";
 import { planJobs, inFlightRows, overCap } from "./gen-plan.mjs";
 import { STRIP_DEFAULTS } from "./strip.mjs";
-import { POSE_DEFAULTS, poseRefPaths } from "./pose.mjs";
+import { POSE_DEFAULTS, poseRefPaths, fileLabel } from "./pose.mjs";
 import { DEPTH_CHOICES, cleanDepthEngine, cleanDepthMode, APPROVE_SLACK } from "./depth-plan.mjs";
 import { kindBatchFailures } from "./strip.mjs";
 import {
@@ -147,11 +147,14 @@ async function planPart(actor, recipe, column) {
   if (!["missing", "stale", "error"].includes(cell.state)) return [];
   const p = prefsFor(recipe);
   const opts = column === "strip" ? stripOpts(p) : poseOpts(p);
-  const e = column === "strip" ? estimateStrip(opts) : estimatePose(opts, poseRefPaths(poseRefFor(actor, p.keyColor)).length || 1);
+  const poseRef = column === "pose" ? poseRefFor(actor, p.keyColor) : null;
+  const e = column === "strip" ? estimateStrip(opts) : estimatePose(opts, poseRefPaths(poseRef).length || 1);
   if (!e.ok || !Number.isFinite(e.cost)) throw new Error(e.error || L("Err.price"));
   const fromAnchor = !!art.sets[SET].anchor || wantsPart(recipe, "anchor") || (recipe?.id === CUSTOM_ID);
+  // the GM's pose reference is model input: the plan line names it (and its price counts it as one more reference)
+  const lk = poseRef?.pose ? "poseRef" : column, file = poseRef?.pose ? fileLabel(poseRef.pose) : undefined;
   return [{
-    column, label: L(`Plan.${column}`, { q: qText(e.quality) }), labelKey: `MTH.Ready.Plan.${column}`, labelData: { q: qRef(e.quality) }, count: 1, mode: e.mode === "batch" ? "batch" : "fast", tier: tierOf(recipe, column),
+    column, label: L(`Plan.${lk}`, { q: qText(e.quality), file }), labelKey: `MTH.Ready.Plan.${lk}`, labelData: { q: qRef(e.quality), ...(file ? { file } : {}) }, count: 1, mode: e.mode === "batch" ? "batch" : "fast", tier: tierOf(recipe, column),
     deps: fromAnchor ? ["anchor"] : ["portrait"], est: { cost: r6(e.cost), low: r6(e.cost), source: "learned", n: 1 },
     params: { prefs: p }
   }];
@@ -312,7 +315,7 @@ function columns() {
     {
       key: "pose", order: 140, icon: "fa-solid fa-person", deps: ["anchor"],
       label: () => L("Col.pose"),
-      status: status((actor, art) => poseCell(art, { pend: pendOf(actor, art), anchorStale: anchorStale(actor, art) })),
+      status: (actor) => { const art = artOf(actor); return withPoseRef(art, statusText(poseCell(art, { pend: pendOf(actor, art), anchorStale: anchorStale(actor, art) }))); },
       open: open("pose"), plan: (actor, recipe) => planPart(actor, recipe, "pose"), run: runSpecs, recipe: { tiers: true }
     },
     {
@@ -322,6 +325,12 @@ function columns() {
       open: (actor) => import("../spectacle/intro-config.mjs").then((m) => m.openIntroConfig(actor))
     }
   ].map((c) => ({ ...c, module: TH_ID }));
+}
+
+/** The pose cell's tooltip names the GM's pose reference when one is set (it is model input: the GM sees it everywhere). */
+function withPoseRef(art, cell) {
+  if (!art.introPoseRef) return cell;
+  return { ...cell, title: [cell.title, L("PoseRefTip", { file: fileLabel(art.introPoseRef) })].filter(Boolean).join(" · ") };
 }
 
 let vsPictureFn = null;

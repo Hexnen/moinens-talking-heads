@@ -18,7 +18,7 @@ import {
   STRIP_KEY, STRIP_GEN, STRIP_DIR, DEFAULT_CROP, REF_BG, REF_MAX_EDGE, stripPrompt, stripRect, refSize, stripStems, stripErrorCode, stripRefOf,
   stripBatchFailures, cleanCrop
 } from "./strip.mjs";
-import { POSE_KEY, POSE_GEN, POSE_DIR, POSE_REF_MAX_EDGE, posePrompt, poseRefOf, poseRefPaths, poseStems, poseCost, poseBatchFailures } from "./pose.mjs";
+import { POSE_KEY, POSE_GEN, POSE_DIR, POSE_REF_MAX_EDGE, posePrompt, posePromptOpts, poseRefOf, poseRefPaths, poseStems, poseCost, poseBatchFailures } from "./pose.mjs";
 import { chromaCutout, alphaCutout } from "./chroma.mjs";
 import { batchKindLabel, failuresByActor, countParts } from "./batch-ui.mjs";
 import { registerJobSource } from "./jobs-source.mjs";
@@ -1167,7 +1167,7 @@ async function onBatchResult({ path, payload, cost, batch, secret }) {
     try { await processStrip({ actor, rawPath: path, crop: p.crop, model: p.model, quality: p.quality, cost }); }
     catch (e) { console.warn(`${MODULE_ID} | strip of ${actor.name} (raw: ${path})`, e); setProgress(actor.uuid, STRIP_KEY, null); throw e; }
   } else if (p.kind === POSE_KEY) {
-    try { await processPose({ actor, rawPath: path, keyColor: p.keyColor, model: p.model, quality: p.quality, cost }); }
+    try { await processPose({ actor, rawPath: path, keyColor: p.keyColor, poseRef: typeof p.poseRef === "string" ? p.poseRef : "", model: p.model, quality: p.quality, cost }); }
     catch (e) { console.warn(`${MODULE_ID} | pose of ${actor.name} (raw: ${path})`, e); setProgress(actor.uuid, POSE_KEY, null); throw e; }
   } else if (p.kind === "depth") {
     await onDepthResult({ path, payload: p });
@@ -1378,10 +1378,13 @@ export async function stripBatchItem(actor, opts) {
 // becomes art.introPose and the previous one goes to the history. A refusal (moderation) is remembered in
 // art.introPoseGen.error and told to the GM: the intro then keeps showing the portrait.
 
-/** The references of an actor's pose: {path, source, keyColor, sheet?} (pose.mjs poseRefOf; sheet = art.refSheet) or null. */
+/**
+ * The references of an actor's pose: {path, source, keyColor, sheet?, pose?} (pose.mjs poseRefOf; sheet = art.refSheet,
+ * pose = art.introPoseRef, the GM's pose reference) or null.
+ */
 export function poseRefFor(actor, prefKey) {
   const art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
-  return poseRefOf(art.sets[SET], sourceOf(actor), prefKey, art.refSheet ?? "");
+  return poseRefOf(art.sets[SET], sourceOf(actor), prefKey, art.refSheet ?? "", art.introPoseRef ?? "");
 }
 
 /**
@@ -1412,7 +1415,8 @@ async function cutPose(actor, rawPath, keyId) {
     ctx.drawImage(bmp, 0, 0);
     rgba = ctx.getImageData(0, 0, w, h).data;
   } finally { bmp.close?.(); }
-  // a pose sent with two references (the reference sheet) can come back already transparent: its own alpha is used
+  // a pose sent with two or more references (the reference sheet, the pose reference) can come back already transparent:
+  // its own alpha is used (alphaCutout is tried first whatever the number of references)
   const key = keyColor(cleanKeyId(keyId)).rgb;
   const nat = alphaCutout(rgba, w, h, { key });
   if (nat) console.info(`${MODULE_ID} | ${actor.name} / pose: ${rawPath} came back transparent; its own alpha is used`);
@@ -1423,7 +1427,7 @@ async function cutPose(actor, rawPath, keyId) {
 }
 
 /** A pose picture arrived (Now or Batch): cut it out, write art.introPose (+ the raw picture, the old pose to the history). */
-export async function processPose({ actor, rawPath, keyColor: keyId, model, quality, cost }) {
+export async function processPose({ actor, rawPath, keyColor: keyId, poseRef = "", model, quality, cost }) {
   // a replayed batch result must not push the same picture into the history and drop a real older one (wave-2 L4)
   const art = normalizeArt(actor.getFlag(MODULE_ID, "art"));
   if (rawPath && [art.introPoseGen, ...(art.introPoseGen?.history ?? [])].some((e) => e?.raw === rawPath)) {
@@ -1434,7 +1438,7 @@ export async function processPose({ actor, rawPath, keyColor: keyId, model, qual
   try {
     const kc = cleanKeyId(keyId);
     const img = await cutPose(actor, rawPath, kc);
-    await writeArt(actor, (a) => putPose(a, { img, raw: rawPath, keyColor: kc, model, quality, cost: Number(cost) || 0, at: Date.now() }));
+    await writeArt(actor, (a) => putPose(a, { img, raw: rawPath, keyColor: kc, poseRef, model, quality, cost: Number(cost) || 0, at: Date.now() }));
     setProgress(actor.uuid, POSE_KEY, null);
     return img;
   } catch (e) {
@@ -1465,7 +1469,7 @@ export async function runPoseNow(actor, opts, { signal } = {}) {
   let res;
   try {
     res = await aigen().generateImage({
-      typeKey: TYPE_KEY, description: posePrompt(ref.keyColor, { sheet: !!ref.sheet }), name: st.raw, editImage: await stripRefBlob(ref.path, POSE_REF_MAX_EDGE),
+      typeKey: TYPE_KEY, description: posePrompt(ref.keyColor, posePromptOpts(ref)), name: st.raw, editImage: await stripRefBlob(ref.path, POSE_REF_MAX_EDGE),
       refs: poseRefPaths(ref).slice(1), width: POSE_GEN.w, height: POSE_GEN.h, provider: opts.provider, model: opts.model, quality: opts.quality,
       saveTo: { dir: POSE_DIR, name: st.raw, exactName: true }, output: { passthrough: true }, caller: MODULE_ID, signal
     });
@@ -1481,7 +1485,7 @@ export async function runPoseNow(actor, opts, { signal } = {}) {
     else { console.warn(`${MODULE_ID} | pose`, e); return { ok: false, cost: 0, code: await poseFailed(actor, e) }; }
   }
   try {
-    await processPose({ actor, rawPath: res.path, keyColor: ref.keyColor, model: opts.model, quality: opts.quality, cost: res.cost });
+    await processPose({ actor, rawPath: res.path, keyColor: ref.keyColor, poseRef: ref.pose ?? "", model: opts.model, quality: opts.quality, cost: res.cost });
     return { ok: true, cost: Number(res.cost) || 0 };
   } catch (e) {
     console.error(`${MODULE_ID} | pose cut`, e);
@@ -1501,9 +1505,9 @@ export async function poseBatchItem(actor, opts) {
   const r = rnd();
   const st = poseStems(stripBase(actor), r);
   return {
-    id: itemId(POSE_KEY, r), description: posePrompt(ref.keyColor, { sheet: !!ref.sheet }), name: st.raw, editImage: await stripRefBlob(ref.path, POSE_REF_MAX_EDGE),
+    id: itemId(POSE_KEY, r), description: posePrompt(ref.keyColor, posePromptOpts(ref)), name: st.raw, editImage: await stripRefBlob(ref.path, POSE_REF_MAX_EDGE),
     refs: poseRefPaths(ref).slice(1), width: POSE_GEN.w, height: POSE_GEN.h, saveTo: { dir: POSE_DIR, name: st.raw },
-    payload: { kind: POSE_KEY, actorUuid: actor.uuid, r, keyColor: ref.keyColor, model: opts.model, quality: opts.quality, ref: ref.source, sheet: !!ref.sheet }
+    payload: { kind: POSE_KEY, actorUuid: actor.uuid, r, keyColor: ref.keyColor, model: opts.model, quality: opts.quality, ref: ref.source, sheet: !!ref.sheet, ...(ref.pose ? { poseRef: ref.pose } : {}) }
   };
 }
 

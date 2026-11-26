@@ -3,14 +3,14 @@
 // previous version, depth again, and "show on stage". Entry points: the actor directory's context menu and
 // api.openWorkshop(actor). Without moinens-ai-gen the window still lists the set (nothing to generate with).
 import { MODULE_ID } from "../constants.mjs";
-import { normalizeArt, revertExpression, expressionStatus, revertStrip, pickPose, clearPose, setEyes, SET } from "./art.mjs";
+import { normalizeArt, revertExpression, expressionStatus, revertStrip, pickPose, clearPose, setPoseRef, setEyes, SET } from "./art.mjs";
 import { EYES_RATIO, fromShares, toShares, fitInside, dragFrame, moveFrame, scaleFrame, suggestFrame } from "./eyes.mjs";
 import { recordOf } from "../spectacle/adapter.mjs";
 import { pictureOf } from "../spectacle/cast-pure.mjs";
 import { faceBand, EYE_GUIDE } from "../spectacle/vs-layout.mjs";
 import { profile } from "../spectacle/look-vs.mjs";
 import { STRIP_KEY, STRIP_DEFAULTS, STRIP_GEN, stripStatus, cleanCrop, cropRange } from "./strip.mjs";
-import { POSE_KEY, POSE_DEFAULTS, poseStatus, poseRefPaths } from "./pose.mjs";
+import { POSE_KEY, POSE_DEFAULTS, poseStatus, poseRefPaths, fileLabel } from "./pose.mjs";
 import { CATALOG, GENERATED_KEYS, LEVELS, DEFAULT_LEVEL, KEY_COLORS, DEFAULT_KEY, cleanLevel, cleanKeyId } from "./catalog.mjs";
 import { planJobs, overCap, defaultSelection, missingSelection, pendingInJobs, pendingKeys, inFlightRows, runCostOf } from "./gen-plan.mjs";
 import {
@@ -136,6 +136,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
       poseRegen: ExpressionWorkshop.#onPoseRegen,
       posePick: ExpressionWorkshop.#onPosePick,
       poseClear: ExpressionWorkshop.#onPoseClear,
+      poseRefPick: ExpressionWorkshop.#onPoseRefPick,
+      poseRefView: ExpressionWorkshop.#onPoseRefView,
+      poseRefClear: ExpressionWorkshop.#onPoseRefClear,
       eyesSave: ExpressionWorkshop.#onEyesSave,
       eyesClear: ExpressionWorkshop.#onEyesClear,
       eyesSuggest: ExpressionWorkshop.#onEyesSuggest,
@@ -410,10 +413,17 @@ export class ExpressionWorkshop extends ApplicationV2 {
   #poseContext(art, prog, pendKeys, est) {
     const g = art.introPoseGen ?? null;
     const status = prog.get(POSE_KEY) ?? pendKeys.get(POSE_KEY) ?? poseStatus(art);
+    const ref = poseRefFor(this.actor, this.prefs.keyColor);
+    // the honest price of the pose reference: one more reference picture (the estimate with it minus without it)
+    let refPrice = NaN;
+    if (est?.ok && ref) {
+      const n = poseRefPaths(ref).length, other = estimatePose(this.#poseOpts(), ref.pose ? n - 1 : n + 1);
+      if (other.ok) refPrice = Math.abs(est.cost - other.cost);
+    }
     return {
       img: art.introPose ?? "", raw: g?.raw ?? "", status, selected: this.selected.has(POSE_KEY), history: g?.history ?? [],
-      error: g?.error ?? null, ref: poseRefFor(this.actor, this.prefs.keyColor), est,
-      info: g?.raw && art.introPose ? [g.model, g.quality, g.cost ? usd(g.cost) : ""].filter(Boolean).join(" · ") : ""
+      error: g?.error ?? null, ref, est, poseRef: art.introPoseRef ?? "", refPrice,
+      info: g?.raw && art.introPose ? [g.model, g.quality, g.cost ? usd(g.cost) : "", g.poseRef ? t("PoseRef.Used", { file: fileLabel(g.poseRef) }) : ""].filter(Boolean).join(" · ") : ""
     };
   }
 
@@ -827,10 +837,10 @@ export class ExpressionWorkshop extends ApplicationV2 {
   #poseHTML(c) {
     const s = c.pose, dis = c.busy ? " disabled" : "";
     const err = s.error ? `<p class="notification ${s.error.code === "moderation" ? "warning" : "error"} mth-ws-strip-err">${esc(t(s.error.code === "moderation" ? "Pose.RefusedNote" : "Pose.FailedNote", { error: s.error.text }))}</p>` : "";
-    const ref = s.ref ? `${t(`Strip.Ref.${s.ref.source}`)}${s.ref.sheet ? ` + ${t("Pose.Sheet")}` : ""}, ${t(`Key.${s.ref.keyColor}`)}` : t("Strip.Ref.none");
+    const ref = s.ref ? `${t(`Strip.Ref.${s.ref.source}`)}${s.ref.sheet ? ` + ${t("Pose.Sheet")}` : ""}${s.ref.pose ? ` + ${t("PoseRef.Short")}` : ""}, ${t(`Key.${s.ref.keyColor}`)}` : t("Strip.Ref.none");
     const hist = s.history.length ? `
       <div class="mth-ws-pose-hist"><span class="hint">${esc(t("Pose.History"))}</span>
-        ${s.history.map((h, i) => `<button type="button" class="mth-ws-pose-old" data-action="posePick" data-index="${i}" data-tooltip="${esc(t("Pose.PickOld", { info: [h.model, h.quality].filter(Boolean).join(" ") || t("Status.manual") }))}"${dis}><img src="${esc(h.img)}" alt="" loading="lazy"></button>`).join("")}
+        ${s.history.map((h, i) => `<button type="button" class="mth-ws-pose-old" data-action="posePick" data-index="${i}" data-tooltip="${esc(t("Pose.PickOld", { info: [[h.model, h.quality].filter(Boolean).join(" ") || t("Status.manual"), h.poseRef ? t("PoseRef.Used", { file: fileLabel(h.poseRef) }) : ""].filter(Boolean).join(" · ") }))}"${dis}><img src="${esc(h.img)}" alt="" loading="lazy">${h.poseRef ? `<i class="fa-solid fa-person-walking mth-ws-pose-mark" aria-hidden="true"></i>` : ""}</button>`).join("")}
       </div>` : "";
     return `
       <fieldset class="mth-ws-strip mth-ws-pose is-${esc(s.status)}${s.selected ? " is-selected" : ""}"><legend>${esc(t("Pose.Title"))}</legend>
@@ -847,12 +857,41 @@ export class ExpressionWorkshop extends ApplicationV2 {
           </span>
         </div>
         <p class="hint">${esc(t("Pose.About"))}</p>
+        ${this.#poseRefHTML(c)}
         ${err}
         <div class="mth-ws-pose-body">
           <div class="mth-ws-pose-now">${s.img ? `<img src="${esc(s.img)}" alt="">` : `<span class="hint">${esc(t("Pose.None"))}</span>`}</div>
           ${hist}
         </div>
       </fieldset>`;
+  }
+
+  /** The GM's pose reference inside the pose panel: the picture itself (model input, always shown), choose / remove. */
+  #poseRefHTML(c) {
+    const s = c.pose, dis = c.busy ? " disabled" : "";
+    const price = Number.isFinite(s.refPrice) && s.refPrice > 0 ? ` ${t("PoseRef.Price", { cost: usd(s.refPrice) })}` : "";
+    const pic = s.poseRef
+      ? `<button type="button" class="mth-ws-poseref-pic" data-action="poseRefView" data-tooltip="${esc(t("PoseRef.View"))}" aria-label="${esc(t("PoseRef.View"))}"><img src="${esc(s.poseRef)}" alt=""></button>`
+      : `<span class="mth-ws-poseref-pic is-empty" aria-hidden="true"><i class="fa-solid fa-person-walking"></i></span>`;
+    const text = s.poseRef
+      ? `<span class="mth-ws-poseref-name">${esc(fileLabel(s.poseRef))}</span><span class="hint">${esc(t("PoseRef.On") + price)}</span>`
+      : `<span class="hint">${esc(t("PoseRef.Off") + price)}</span>`;
+    return `
+        <div class="mth-ws-poseref${s.poseRef ? " is-set" : ""}">
+          ${pic}
+          <div class="mth-ws-poseref-text"><strong>${esc(t("PoseRef.Title"))}</strong>${text}</div>
+          <span class="mth-ws-row">
+            <button type="button" class="mth-ws-wide" data-action="poseRefPick"${dis}><i class="fa-solid fa-folder-open"></i> ${esc(t(s.poseRef ? "PoseRef.Change" : "PoseRef.Choose"))}</button>
+            ${s.poseRef ? `<button type="button" data-action="poseRefClear" data-tooltip="${esc(t("PoseRef.Clear"))}" aria-label="${esc(t("PoseRef.Clear"))}"${dis}><i class="fa-solid fa-xmark"></i></button>` : ""}
+          </span>
+        </div>`;
+  }
+
+  /** The pose line of the run's confirmation: price, references, and the pose reference picture itself when one is sent. */
+  #poseConfirmLine(e, ref, refText, after) {
+    const refs = refText(ref?.source, ref?.sheet) + (ref?.pose ? ` + ${t("PoseRef.Short")}` : "");
+    const pic = ref?.pose ? `<div class="mth-ws-poseref-confirm"><img src="${esc(ref.pose)}" alt=""><small>${esc(t("PoseRef.Confirm", { file: fileLabel(ref.pose) }))}</small></div>` : "";
+    return `<li>${esc(t("Pose.Short"))} (${esc(`${e.modelLabel} ${e.quality}`)}, ${esc(t(e.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(e.cost)}<br><small>${esc(t("Strip.RefLine", { ref: refs }) + after)}</small>${pic}</li>`;
   }
 
   _replaceHTML(result, content) {
@@ -997,7 +1036,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       jobs.items.length ? `<li>${jobs.items.length} × ${esc(t("Expression"))} (${esc(p.quality)}): ${usd(est.expressions)}<br><small>${esc(jobs.items.map((i) => t("Confirm.Item", { name: keyName(i.key), level: t(`Level.${i.level}`) })).join(", "))} · ${canvas.w}×${canvas.h}</small></li>` : "",
       est.depth ? `<li>${esc(t("DepthCostLine", { n: est.depth.n, cost: usd(est.depth.perMap), total: usd(est.depth.total) }))}<br><small>${esc(`${genDepth.modelLabel} ${genDepth.quality} · ${t(genDepth.mode === "batch" ? "DepthEngine.batch" : "DepthEngine.now")}`)} · ${esc(t("DepthStyleLine", { anchor: this.#styleText(genDepth.styleAnchor), expr: this.#styleText(genDepth.styleExpr) }))}</small></li>` : "",
       est.strip ? `<li>${esc(t("Strip.Short"))} (${esc(`${est.strip.modelLabel} ${est.strip.quality}`)}, ${esc(t(est.strip.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.strip.cost)}<br><small>${esc(t("Strip.RefLine", { ref: refText(stripRefFor(this.actor)?.source) }) + after)}</small></li>` : "",
-      est.pose ? `<li>${esc(t("Pose.Short"))} (${esc(`${est.pose.modelLabel} ${est.pose.quality}`)}, ${esc(t(est.pose.mode === "batch" ? "Mode.batch" : "Mode.now"))}): ${usd(est.pose.cost)}<br><small>${esc(t("Strip.RefLine", { ref: refText(poseRefFor(this.actor, po.keyColor)?.source, poseRefFor(this.actor, po.keyColor)?.sheet) }) + after)}</small></li>` : "",
+      est.pose ? this.#poseConfirmLine(est.pose, poseRefFor(this.actor, po.keyColor), refText, after) : "",
     ].join("");
     // a strip / pose alone may go Now although the mode is Batch (its model has no Batch API, e.g. 2.6 Sunburst)
     const extras = [est.strip, est.pose].filter(Boolean);
@@ -1097,6 +1136,35 @@ export class ExpressionWorkshop extends ApplicationV2 {
   static async #onPoseClear() {
     if (this.busy) return;
     await writeArt(this.actor, (a) => clearPose(a));
+  }
+
+  /** Choose the pose reference: Foundry's file picker (world files, uploads); free, used by the next pose. */
+  static async #onPoseRefPick() {
+    if (this.busy || !game.user.isGM) return;
+    const FP = foundry.applications.apps.FilePicker.implementation;
+    const cur = normalizeArt(this.actor.getFlag(MODULE_ID, "art")).introPoseRef ?? "";
+    const fp = new FP({
+      type: "image", current: cur,
+      callback: async (path) => {
+        if (!path) return;
+        const next = await writeArt(this.actor, (a) => setPoseRef(a, path));
+        if (next === null) ui.notifications.warn(t("PoseRef.Bad"));
+      }
+    });
+    await fp.render({ force: true });
+  }
+
+  /** The pose reference at full size (Foundry's image viewer, this client only). */
+  static #onPoseRefView() {
+    const src = normalizeArt(this.actor.getFlag(MODULE_ID, "art")).introPoseRef;
+    if (!src) return;
+    const IP = foundry.applications.apps.ImagePopout;
+    new IP({ src, window: { title: t("PoseRef.Title") } }).render({ force: true });
+  }
+
+  static async #onPoseRefClear() {
+    if (this.busy || !game.user.isGM) return;
+    await writeArt(this.actor, (a) => setPoseRef(a, null));
   }
 
   static async #onStripRegen() { await this.#run({ anchor: false, anchorPrompt: "", items: [], strip: true }); }

@@ -3,11 +3,13 @@
 import assert from "node:assert/strict";
 import {
   POSE_KEY, POSE_GEN, POSE_DIR, POSE_DEFAULTS, POSE_HISTORY, POSE_MEASURED, POSE_REF_MAX_EDGE, POSE_OUTFIT_CLAUSE, POSE_SHEET_CLAUSE, POSE_FRAMING_CLAUSE,
-  posePrompt, poseCost, poseRefOf, poseRefPaths, poseStems, poseStatus, poseBatchFailures
+  posePrompt, poseCost, poseRefOf, poseRefPaths, poseStems, poseStatus, poseBatchFailures,
+  POSE_OUTFIT_CLAUSE_REF, POSE_MEASURED_26, poseRefClause, posePromptOpts, pose26Cost, extraRefsUsd, fileLabel
 } from "../scripts/expr/pose.mjs";
 import { stripBatchFailures, STRIP_KEY } from "../scripts/expr/strip.mjs";
 import { keyFooter } from "../scripts/expr/catalog.mjs";
-import { normalizeArt, putPose, pickPose, clearPose, setPoseError } from "../scripts/expr/art.mjs";
+import { normalizeArt, putPose, pickPose, clearPose, setPoseError, setPoseRef } from "../scripts/expr/art.mjs";
+import { alphaCutout } from "../scripts/expr/chroma.mjs";
 
 const RAW = "moinens-talking-heads/poses/omni-1.aaaaaa_raw.png";
 const CUT = "moinens-talking-heads/poses/omni-1.aaaaaa.png";
@@ -200,6 +202,137 @@ test("setPoseError + poseStatus: a refusal is remembered, an existing pose stays
   assert.equal(setPoseError(refusedAfter, null).introPoseGen.error, undefined);
   assert.equal(poseStatus(normalizeArt({ introPose: "worlds/x/hand.webp" })), "manual");
   assert.equal(putPose(refusedAfter, gen({ img: "p/n.png" })).introPoseGen.error, undefined, "a new pose clears the error");
+});
+
+// ------------------------------------------------------------------------------------------------ pose reference (art.introPoseRef)
+
+test("pose reference: no pose reference = the prompt is exactly the built-in one (with and without a sheet)", () => {
+  for (const k of ["cyan", "green"]) {
+    assert.equal(posePrompt(k, { pose: false }), posePrompt(k));
+    assert.equal(posePrompt(k, { sheet: true, pose: false }), posePrompt(k, { sheet: true }));
+    assert.equal(posePrompt(k, posePromptOpts(poseRefOf({}, "p.webp", k))), posePrompt(k));
+  }
+  assert.match(posePrompt("cyan"), /JoJo pose/);
+});
+
+test("pose reference prompt (two pictures): copy ONLY the body pose from the second, everything else from the character", () => {
+  const p = posePrompt("green", { pose: true });
+  assert.match(p, /^Using the reference images, draw this SAME character in EXACTLY the body pose of the pose reference/);
+  assert.ok(p.includes(poseRefClause({ sheet: false })));
+  assert.match(p, /There are TWO reference images\. The FIRST is the character/);
+  assert.match(p, /The SECOND is the POSE REFERENCE: copy ONLY the body pose from it/);
+  assert.match(p, /stance.*arms, hands, legs and feet.*camera angle and foreshortening/);
+  assert.match(p, /Take NOTHING else from the pose reference: not its face, identity, body type, hair, clothing, colours/);
+  assert.match(p, /never in the pose reference's style/);
+  assert.ok(!/JoJo/.test(p), "the built-in dramatic pose is replaced");
+  assert.ok(!p.includes(POSE_SHEET_CLAUSE), "no sheet clause without a sheet");
+  assert.ok(p.includes(POSE_OUTFIT_CLAUSE_REF), "outfit + anatomy clause, outfit from the character");
+  assert.match(POSE_OUTFIT_CLAUSE_REF, /as designed in the character's own reference \(never from the pose reference\):/);
+  assert.match(POSE_OUTFIT_CLAUSE_REF, /exactly two arms and two legs/);
+  assert.ok(p.includes(POSE_FRAMING_CLAUSE), "whole figure, head to feet");
+  assert.match(p, /ignore anything held in the pose reference/);
+  assert.match(p, /flat pure green \(#00FF00\)/);
+  assert.ok(p.endsWith(keyFooter("green")), "the key-colour guard is still last");
+});
+
+test("pose reference prompt (three pictures): character, then the sheet (outfit), then the pose reference", () => {
+  const p = posePrompt("cyan", { sheet: true, pose: true });
+  assert.match(p, /There are THREE reference images\. The FIRST is the character/);
+  assert.match(p, /The SECOND is the character's full-body reference sheet: take the COMPLETE outfit/);
+  assert.match(p, /The THIRD is the POSE REFERENCE: copy ONLY the body pose/);
+  assert.ok(!/There are TWO/.test(p), "the two-picture sheet clause is not mixed in");
+  assert.ok(p.indexOf("SECOND is the character's full-body") < p.indexOf("THIRD is the POSE REFERENCE"));
+  assert.ok(p.endsWith(keyFooter("cyan")));
+});
+
+test("poseRefOf + poseRefPaths: the pose reference is always the LAST reference; never sent twice", () => {
+  const set = { anchor: { img: "s/a.png", keyed: "s/a_key.png", keyColor: "magenta" } };
+  const r1 = poseRefOf(set, "p.webp", "cyan", "", "refs/jojo.webp");
+  assert.deepEqual(r1, { path: "s/a_key.png", source: "anchor", keyColor: "magenta", pose: "refs/jojo.webp" });
+  assert.deepEqual(poseRefPaths(r1), ["s/a_key.png", "refs/jojo.webp"]);
+  assert.deepEqual(posePromptOpts(r1), { sheet: false, pose: true });
+  const r3 = poseRefOf(set, "p.webp", "cyan", "sheets/sz.png", "refs/jojo.webp");
+  assert.deepEqual(poseRefPaths(r3), ["s/a_key.png", "sheets/sz.png", "refs/jojo.webp"], "three references: character, sheet, pose");
+  assert.deepEqual(posePromptOpts(r3), { sheet: true, pose: true });
+  assert.deepEqual(poseRefPaths(poseRefOf({}, "p.webp", "cyan", "", "refs/x.png")), ["p.webp", "refs/x.png"], "portrait + pose reference");
+  assert.equal(poseRefOf(set, "p.webp", "cyan", "", "s/a_key.png").pose, undefined, "the main picture is not a pose reference");
+  assert.equal(poseRefOf(set, "p.webp", "cyan", "sh.png", "sh.png").pose, undefined, "the sheet is not a pose reference");
+  assert.equal(poseRefOf({}, "", "cyan", "", "refs/x.png"), null, "a pose reference alone is not enough");
+  for (const bad of [7, null, {}]) assert.equal(poseRefOf(set, "p.webp", "cyan", "", bad).pose, undefined);
+  assert.deepEqual(posePromptOpts(null), { sheet: false, pose: false });
+});
+
+test("cost: a pose reference is one more reference picture (2.6 tokens; 2.5 measured + the same input rate; batch half)", () => {
+  const one = 576 * 8 / 1e6;   // one reference at the 512 tier, image input $8 / M tokens (sync)
+  assert.equal(extraRefsUsd(1), 0);
+  assert.ok(Math.abs(extraRefsUsd(2) - one) < 1e-9);
+  assert.ok(Math.abs(extraRefsUsd(3) - 2 * one) < 1e-9);
+  for (const q of ["low", "medium"]) {
+    const c1 = pose26Cost(q, { refs: 1 }), c2 = pose26Cost(q, { refs: 2 }), c3 = pose26Cost(q, { refs: 3 });
+    assert.ok(Math.abs(c1 - POSE_MEASURED_26[q]) < 1e-6, "one reference = the measured figure");
+    assert.ok(Math.abs(c2 - c1 - one) < 2e-6 && Math.abs(c3 - c2 - one) < 2e-6, `${q}: +1 reference each`);
+    const b2 = pose26Cost(q, { refs: 2, mode: "batch" });
+    assert.ok(Math.abs(b2 - c2 / 2) < 2e-6);
+    const via = poseCost(0.9, { model: "gpt-image-2.6-sunburst", quality: q, mode: "now", refs: 2 });
+    assert.deepEqual(via, { cost: c2, source: "measured" });
+  }
+  const m1 = poseCost(0.5, { model: "gpt-image-2.5-sunburst", quality: "medium", mode: "now", refs: 1 }).cost;
+  const m2 = poseCost(0.5, { model: "gpt-image-2.5-sunburst", quality: "medium", mode: "now", refs: 2 }).cost;
+  const m3b = poseCost(0.5, { model: "gpt-image-2.5-sunburst", quality: "medium", mode: "batch", refs: 3 }).cost;
+  assert.equal(m1, POSE_MEASURED.medium);
+  assert.ok(Math.abs(m2 - (POSE_MEASURED.medium + one)) < 2e-6);
+  assert.ok(Math.abs(m3b - (POSE_MEASURED.medium + 2 * one) / 2) < 2e-6);
+  // ai-gen's own (learned) figure is not touched
+  assert.deepEqual(poseCost(0.03, { model: "gpt-image-2.6-sunburst", quality: "medium", source: "learned", refs: 3 }), { cost: 0.03, source: "learned" });
+});
+
+test("art flag: introPoseRef is stored, cleaned, set and cleared; poses made so far keep theirs", () => {
+  assert.equal(normalizeArt({ v: 2, sets: {}, introPoseRef: "worlds/x/poses/jojo.webp" }).introPoseRef, "worlds/x/poses/jojo.webp");
+  for (const bad of ["javascript:x", "data:image/png;base64,AA", "", 3, null, { a: 1 }, "a\"><img src=x>"]) {
+    assert.equal(normalizeArt({ introPoseRef: bad }).introPoseRef, undefined, String(bad));
+  }
+  let a = setPoseRef(normalizeArt({}), "refs/jojo.webp");
+  assert.equal(a.introPoseRef, "refs/jojo.webp");
+  assert.equal(setPoseRef(a, "javascript:alert(1)"), null, "a bad path is refused (null = nothing written)");
+  a = putPose(a, gen({ poseRef: "refs/jojo.webp" }));
+  assert.equal(a.introPoseRef, "refs/jojo.webp", "the setting survives a new pose");
+  assert.equal(a.introPoseGen.poseRef, "refs/jojo.webp", "the version remembers the pose reference it used");
+  a = setPoseRef(a, null);
+  assert.equal(a.introPoseRef, undefined);
+  assert.equal(a.introPoseGen.poseRef, "refs/jojo.webp", "clearing the setting does not rewrite history");
+  assert.equal(setPoseRef(a, "").introPoseRef, undefined);
+  a = putPose(a, gen({ img: "p/n.png", raw: "p/n_raw.png" }));
+  assert.equal(a.introPoseGen.poseRef, undefined, "made without a pose reference");
+  assert.equal(a.introPoseGen.history[0].poseRef, "refs/jojo.webp", "the older version keeps its pose reference in the history");
+  const back = pickPose(a, 0);
+  assert.equal(back.introPoseGen.poseRef, "refs/jojo.webp", "picking it back restores it");
+  assert.equal(back.introPoseGen.history[0].poseRef, undefined);
+  assert.equal(normalizeArt({ introPoseGen: { poseRef: "refs/x.png" } }).introPoseGen, undefined, "no poseRef without a raw picture");
+});
+
+test("fileLabel: the GM sees the file name, decoded", () => {
+  assert.equal(fileLabel("worlds/x/poses/jojo%20run.webp"), "jojo run.webp");
+  assert.equal(fileLabel("https://h/a/b.png?x=1"), "b.png");
+  assert.equal(fileLabel(""), "");
+  assert.equal(fileLabel("bad%zz.png"), "bad%zz.png");
+});
+
+test("native alpha: a pose sent with 2 or 3 references comes back transparent -> its own alpha is used, not chroma", () => {
+  // a 2.6 edit with several references returns RGBA already transparent (looks black in RGB): figure in the middle
+  const w = 60, h = 90, src = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = (y * w + x) * 4, fig = x >= 20 && x < 40 && y >= 15 && y < 80;
+    src[o] = fig ? 200 : 0; src[o + 1] = fig ? 120 : 0; src[o + 2] = fig ? 40 : 0; src[o + 3] = fig ? 255 : 0;
+  }
+  const cut = alphaCutout(src, w, h, { key: [0, 255, 0] });
+  assert.ok(cut && cut.stats.native, "taken as already cut out");
+  assert.equal(cut.rgba[(50 * w + 30) * 4 + 3], 255);
+  assert.equal(cut.rgba[(2 * w + 2) * 4 + 3], 0);
+  assert.deepEqual([...cut.keyed.slice((2 * w + 2) * 4, (2 * w + 2) * 4 + 4)], [0, 255, 0, 255], "keyed picture on the key colour");
+  // the usual flat key colour (one reference) is NOT native alpha: chroma handles it
+  const flat = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) { flat[i * 4 + 1] = 255; flat[i * 4 + 3] = 255; }
+  assert.equal(alphaCutout(flat, w, h), null);
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);

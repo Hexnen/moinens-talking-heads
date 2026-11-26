@@ -5,6 +5,10 @@
 // result is cut out by chroma (chroma.mjs) into a lossless RGBA PNG. The raw picture (provider bytes) is kept.
 // Optional second reference: the CHARACTER REFERENCE SHEET (art.refSheet, a full-body sheet; nothing makes it yet): when
 // set, the prompt takes the whole outfit from it (a bust-only portrait makes the model invent the lower half).
+// Optional POSE REFERENCE (art.introPoseRef, a picture the GM picks in the workshop, per actor): when set it is sent as
+// the LAST reference and the prompt copies only the body pose from it (stance, limbs, camera angle) instead of the
+// built-in dramatic pose; face, identity, outfit, colours and art style still come from the character's references.
+// With two or more references OpenAI returns an already transparent RGBA PNG: chroma.mjs alphaCutout takes it as it is.
 //
 // Known model flaw (user 2026-11-25): some poses get an extra limb (Szara got three legs at every quality). Not solved
 // here on purpose: regeneration is one click and the history keeps the last versions, so the GM picks a good one.
@@ -44,13 +48,16 @@ export const POSE_26_INPUT = Object.freeze({ refTokens: 576, textTokens: 420 });
 const RATES = Object.freeze({ sync: { textIn: 5, imageIn: 8, imageOut: 30 }, batch: { textIn: 2.5, imageIn: 4, imageOut: 15 } });
 const growth = (w, h) => { const px = (Number(w) || 0) * (Number(h) || 0); return px > 2_400_000 ? 1 + 0.9 * Math.min(1, (px - 2_400_000) / (3840 * 2160 - 2_400_000)) : 1; };
 
+/** Sync USD of the references beyond the first (each at the 512 tier, like the measured one). */
+export const extraRefsUsd = (refs) => Math.max(0, Math.round(Number(refs) || 1) - 1) * POSE_26_INPUT.refTokens * RATES.sync.imageIn / 1e6;
+
 /** 2.6 Sunburst pose cost from the measured tokens: `refs` references, `width` x `height`, mode "batch" | sync. */
 export function pose26Cost(quality, { refs = 1, mode = "sync", width = POSE_GEN.w, height = POSE_GEN.h } = {}) {
   const total = POSE_MEASURED_26[quality];
   if (!total) return null;
   const s = RATES.sync, inUsd = (POSE_26_INPUT.refTokens * s.imageIn + POSE_26_INPUT.textTokens * s.textIn) / 1e6;
   const outUsd = total - inUsd;
-  const sync = inUsd + Math.max(0, Math.round(refs) - 1) * POSE_26_INPUT.refTokens * s.imageIn / 1e6 + outUsd * growth(width, height);
+  const sync = inUsd + extraRefsUsd(refs) + outUsd * growth(width, height);
   return Math.round((mode === "batch" ? sync / 2 : sync) * 1e6) / 1e6;
 }
 
@@ -61,7 +68,11 @@ export function pose26Cost(quality, { refs = 1, mode = "sync", width = POSE_GEN.
  */
 export function poseCost(tableCost, { model = "", quality, mode = "batch", source = "table", refs = 1 } = {}, fallback = null) {
   const m = POSE_MEASURED[quality];
-  if (source === "table" && m && /gpt-image-2\.5-sunburst/i.test(String(model))) return { cost: mode === "batch" ? m / 2 : m, source: "measured" };
+  if (source === "table" && m && /gpt-image-2\.5-sunburst/i.test(String(model))) {
+    // measured with ONE reference; each further one (sheet, pose reference) adds its image tokens (2.5 = 2.6 token rates)
+    const sync = m + extraRefsUsd(refs);
+    return { cost: Math.round((mode === "batch" ? sync / 2 : sync) * 1e6) / 1e6, source: "measured" };
+  }
   if (source === "table" && /gpt-image-2\.6-sunburst/i.test(String(model))) {
     const c = pose26Cost(quality, { refs, mode: mode === "batch" ? "batch" : "sync" });
     if (c !== null) return { cost: c, source: "measured" };
@@ -89,12 +100,44 @@ export const POSE_SHEET_CLAUSE = "There are TWO reference images. The FIRST is t
   "footwear); never invent any part of the outfit. ";
 
 /**
- * The pose prompt: the prototype's text for key colour `keyId`, with the user's whole-figure framing and outfit + anatomy
- * clauses (2026-11-25); `sheet` = a
- * character reference sheet is sent as the second reference (POSE_SHEET_CLAUSE before the outfit clause).
+ * With a POSE REFERENCE (art.introPoseRef, sent as the LAST reference): which picture gives what; only the body pose is
+ * copied from the last one. `sheet` = the reference sheet is the middle one (three pictures).
  */
-export function posePrompt(keyId, { sheet = false } = {}) {
+export function poseRefClause({ sheet = false } = {}) {
+  return `There are ${sheet ? "THREE" : "TWO"} reference images. The FIRST is the character as drawn for this game: take the face, ` +
+    "the identity, the body type, the hairstyle, the outfit, the colours and the art style from it. " +
+    (sheet ? "The SECOND is the character's full-body reference sheet: take the COMPLETE outfit from it, from head to toe, including " +
+      "everything the first image does not show (the lower half of the outfit, legs and footwear); never invent any part of the outfit. " : "") +
+    `The ${sheet ? "THIRD" : "SECOND"} is the POSE REFERENCE: copy ONLY the body pose from it - the stance, the angle of the torso, ` +
+    "head and hips, the position of the arms, hands, legs and feet, the weight and balance, and the camera angle and " +
+    "foreshortening. Take NOTHING else from the pose reference: not its face, identity, body type, hair, clothing, colours, " +
+    "props, background, lighting or drawing style; whoever it shows is only a pose model. If it shows several figures, use the " +
+    "most prominent one; if it does not show the whole body, continue the pose naturally for the parts it hides. ";
+}
+
+/** The outfit + anatomy clause when a pose reference is sent: the outfit comes from the character, never from the pose. */
+export const POSE_OUTFIT_CLAUSE_REF = POSE_OUTFIT_CLAUSE.replace("as designed in the reference:",
+  "as designed in the character's own reference (never from the pose reference):");
+
+/**
+ * The pose prompt: the prototype's text for key colour `keyId`, with the user's whole-figure framing and outfit + anatomy
+ * clauses (2026-11-25); `sheet` = a character reference sheet is sent as the second reference (POSE_SHEET_CLAUSE before
+ * the outfit clause); `pose` = a POSE REFERENCE is sent as the last reference: its body pose replaces the built-in
+ * dramatic pose, everything else stays the character's (poseRefClause). Without `pose` the text is exactly as before.
+ */
+export function posePrompt(keyId, { sheet = false, pose = false } = {}) {
   const k = keyColor(keyId);
+  if (pose) {
+    return "Using the reference images, draw this SAME character in EXACTLY the body pose of the pose reference, as the " +
+      "opening splash page of their comic introduction. " + poseRefClause({ sheet }) +
+      "Draw it in the first reference's OWN comic art style (the same line work, colouring, shading and rendering), never in " +
+      "the pose reference's style. Keep the same face, identity, age, body type, hairstyle, outfit and colours as the " +
+      "character's own reference. " + POSE_OUTFIT_CLAUSE_REF +
+      POSE_FRAMING_CLAUSE + "No text, no speech bubbles, no motion lines, no effects, no props that are not in the " +
+      "character's own reference (ignore anything held in the pose reference), no floor, no cast shadow. " +
+      `BACKGROUND: a single completely uniform flat pure ${k.name} (${k.hex}) filling the entire background edge-to-edge, ` +
+      "no gradients, no texture, no shading, no vignettes; clean even lighting." + keyFooter(keyId);
+  }
   return "Using the reference image, draw this SAME character striking a dramatic, flamboyant pose for the opening splash " +
     "page of their comic introduction: an exaggerated, theatrical, twisted stance in the posing tradition of a 'JoJo pose' - " +
     "torso contorted and turned against the hips, sharp angular limbs, one hand raised in front of the face with spread " +
@@ -112,18 +155,29 @@ export function posePrompt(keyId, { sheet = false } = {}) {
 /**
  * The references and key colour of a pose: the anchor's KEYED picture (opaque, already on the character's key colour, as in
  * the prototype) with the anchor's key colour; else the portrait with the workshop's key colour. null without either.
- * `sheet` (art.refSheet, the character reference sheet, optional) rides along as the second reference.
- * {path, source: "anchor"|"portrait", keyColor, sheet?}
+ * `sheet` (art.refSheet, the character reference sheet, optional) rides along as the second reference; `pose`
+ * (art.introPoseRef, the GM's pose reference, optional) as the last one.
+ * {path, source: "anchor"|"portrait", keyColor, sheet?, pose?}
  */
-export function poseRefOf(set, portrait, prefKey, sheet = "") {
+export function poseRefOf(set, portrait, prefKey, sheet = "", pose = "") {
   const main = set?.anchor?.keyed ? { path: set.anchor.keyed, source: "anchor", keyColor: cleanKeyId(set.anchor.keyColor) }
     : portrait ? { path: portrait, source: "portrait", keyColor: cleanKeyId(prefKey) } : null;
   if (main && typeof sheet === "string" && sheet && sheet !== main.path) main.sheet = sheet;
+  if (main && typeof pose === "string" && pose && pose !== main.path && pose !== main.sheet) main.pose = pose;
   return main;
 }
 
-/** The references sent with a pose: [the main one, the reference sheet when there is one]. */
-export const poseRefPaths = (ref) => (ref ? [ref.path, ...(ref.sheet ? [ref.sheet] : [])] : []);
+/** The references sent with a pose, in this order: [the main one, the reference sheet?, the pose reference?]. */
+export const poseRefPaths = (ref) => (ref ? [ref.path, ...(ref.sheet ? [ref.sheet] : []), ...(ref.pose ? [ref.pose] : [])] : []);
+
+/** The prompt options of a resolved reference (poseRefOf): {sheet, pose}. */
+export const posePromptOpts = (ref) => ({ sheet: !!ref?.sheet, pose: !!ref?.pose });
+
+/** A short name of a picture path for the GM ("…/poses/jojo%20run.webp" -> "jojo run.webp"). */
+export function fileLabel(path) {
+  const s = String(path ?? "").split(/[?#]/)[0].split("/").pop() ?? "";
+  try { return decodeURIComponent(s); } catch { return s; }
+}
 
 /** File stems: raw `<base>.<r>_raw` (provider bytes), cutout `<base>.<r>` (lossless RGBA PNG). */
 export function poseStems(base, r) {

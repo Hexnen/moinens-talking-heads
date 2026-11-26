@@ -24,6 +24,8 @@
 //   picture on the key colour is kept; history = the last POSE_HISTORY versions, the GM picks a good one)
 //   refSheet?: path of the CHARACTER REFERENCE SHEET (a full-body sheet of the character, optional; nothing in the module
 //   makes it yet). When set, the intro pose is generated with it as the second reference and takes the whole outfit from it.
+//   introPoseRef?: path of the GM's POSE REFERENCE (optional, set in the workshop): when set, the intro pose copies only
+//   the body pose from it (sent as the last reference); introPoseGen.poseRef / history[].poseRef = the one a version used.
 // Phase 2: the anchor = one paid repaint of the portrait on a flat key colour at the portrait's exact size (user §14 Q1);
 // it IS the neutral expression. Every other expression is a whole-image edit of the anchor's keyed picture (`keyed`,
 // portrait size, lossless), cut out by chroma (`img`, PNG with alpha) with its own depth map (`depth`). `raw` = the
@@ -199,10 +201,12 @@ function cleanPoseEntry(raw) {
   const e = genFields(raw, {});
   delete e.keyed; delete e.level; delete e.anchorAt;
   if (e.raw && KEY_IDS.includes(raw.keyColor)) e.keyColor = raw.keyColor;
+  const poseRef = e.raw ? cleanPath(raw.poseRef) : "";
+  if (poseRef) e.poseRef = poseRef;
   if (Number.isFinite(raw.at)) e.at = raw.at;
   return e;
 }
-/** art.introPoseGen: {raw?, keyColor?, model?, quality?, cost?, at?, error?: {code, text, at}, history?: [{img, raw, ...}]}. */
+/** art.introPoseGen: {raw?, keyColor?, poseRef?, model?, quality?, cost?, at?, error?: {code, text, at}, history?: [{img, raw, ...}]}. */
 function cleanPoseGen(raw) {
   if (!isObj(raw)) return null;
   const g = cleanPoseEntry(raw);
@@ -247,6 +251,9 @@ export function normalizeArt(raw) {
   // the character reference sheet (full body; made elsewhere later): the pose takes the whole outfit from it
   const sheet = cleanPath(raw.refSheet);
   if (sheet) art.refSheet = sheet;
+  // the GM's pose reference (the pose copies only the body pose from it)
+  const poseRef = cleanPath(raw.introPoseRef);
+  if (poseRef) art.introPoseRef = poseRef;
   if (raw.v === ART_VERSION && isObj(raw.sets)) {
     art.sets[SET] = cleanSet(own(raw.sets, SET));
     return art;
@@ -532,12 +539,12 @@ const poseEntry = ({ history, error, ...rest }) => rest;
 const currentPose = (a) => (a.introPose ? poseEntry({ img: a.introPose, ...(a.introPoseGen ?? {}) }) : null);
 
 /** A generated pose arrived: art.introPose = its cutout, the previous pose (if any) goes to the front of the history. */
-export function putPose(art, { img, raw, keyColor, model, quality, cost, at }) {
+export function putPose(art, { img, raw, keyColor, poseRef, model, quality, cost, at }) {
   const a = clone(normalizeArt(art));
   const prev = currentPose(a);
   const history = [...(prev ? [prev] : []), ...(a.introPoseGen?.history ?? [])].slice(0, POSE_HISTORY);
   a.introPose = img;
-  a.introPoseGen = { raw, keyColor, model, quality, cost, at, ...(history.length ? { history } : {}) };
+  a.introPoseGen = { raw, keyColor, poseRef, model, quality, cost, at, ...(history.length ? { history } : {}) };
   return normalizeArt(a);
 }
 
@@ -575,5 +582,15 @@ export function setPoseError(art, error) {
   if (error) g.error = { code: error.code === "moderation" ? "moderation" : "failed", text: String(error.text ?? ""), at: error.at ?? 0 };
   else delete g.error;
   a.introPoseGen = g;
+  return normalizeArt(a);
+}
+
+/** Set (a path) or clear ("" / null) the GM's pose reference; the poses made so far keep theirs. null when a path is not valid. */
+export function setPoseRef(art, path) {
+  const a = clone(normalizeArt(art));
+  if (path == null || path === "") { delete a.introPoseRef; return normalizeArt(a); }
+  const p = cleanPath(path);
+  if (!p) return null;
+  a.introPoseRef = p;
   return normalizeArt(a);
 }

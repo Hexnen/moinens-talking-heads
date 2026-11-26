@@ -231,6 +231,22 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-pose-hist .hint { flex: 0 0 100%; }
 .mth-workshop button.mth-ws-pose-old { width: 64px; height: auto; padding: 0; border: 1px solid var(--color-border, #0006); }
 .mth-workshop button.mth-ws-pose-old:hover:not(:disabled) { outline: 2px solid var(--color-warm-2, #ee9b3a); }
+/* The GM's pose reference (model input: always shown where it is used): the picture, its name, choose / remove */
+.mth-workshop .mth-ws-poseref { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px; border: 1px dashed var(--color-border, #7a7971); border-radius: 6px; }
+.mth-workshop .mth-ws-poseref.is-set { border-style: solid; border-color: var(--color-warm-2, #ee9b3a); }
+.mth-workshop .mth-ws-poseref-pic { flex: 0 0 auto; width: 56px; height: 84px; padding: 0; display: grid; place-items: center; overflow: hidden; border-radius: 4px;
+  border: 1px solid var(--color-border, #0006); background: #0004; }
+.mth-workshop .mth-ws-poseref-pic img { width: 100%; height: 100%; object-fit: contain; border: none; }
+.mth-workshop .mth-ws-poseref-pic.is-empty { opacity: 0.6; font-size: 1.6em; }
+.mth-workshop button.mth-ws-poseref-pic:hover, .mth-workshop button.mth-ws-poseref-pic:focus-visible { outline: 2px solid var(--color-warm-2, #ee9b3a); }
+.mth-workshop .mth-ws-poseref-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mth-workshop .mth-ws-poseref-name { overflow-wrap: anywhere; }
+.mth-workshop .mth-ws-poseref .mth-ws-row { display: flex; gap: 4px; margin-left: auto; }
+.mth-workshop .mth-ws-poseref .mth-ws-row button { flex: 0 0 auto; }
+.mth-workshop button.mth-ws-pose-old { position: relative; }
+.mth-workshop .mth-ws-pose-mark { position: absolute; right: 2px; bottom: 2px; padding: 2px; border-radius: 3px; font-size: 10px; background: #000a; color: var(--color-warm-2, #ee9b3a); }
+.mth-ws-poseref-confirm { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.mth-ws-poseref-confirm img { width: 48px; height: 72px; object-fit: contain; border: 1px solid var(--color-border, #0006); border-radius: 4px; background: #0004; }
 
 /* VS manual eye frame (workshop, expr/eyes.mjs): the VS picture, a 4 : 1 frame dragged over the eyes with the strip's
    eye marks, and the band it gives */
