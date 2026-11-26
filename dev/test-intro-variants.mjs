@@ -115,7 +115,7 @@ function mount(payload, tableMs, { offsetMs = 0, reduced = false, pic = "cut", W
   const box = (n) => n && { x: parseFloat(n.style.left), y: parseFloat(n.style.top), w: parseFloat(n.style.width), h: parseFloat(n.style.height) };
   const out = { tl, anims: anims.slice(), plays: plays.slice(), root, variant: root.dataset.variant,
     title: root.querySelector(".mth-in-title"), kick: root.querySelector(".mth-in-kicker"), tbox: root.querySelector(".mth-in-tbox"),
-    balloon: box(root.querySelector(".mth-in-balloon")), hit: box(root.querySelector(".mth-in-anchor")), impacts: impacts.slice() };
+    balloon: box(root.querySelector(".mth-in-balloon") ?? root.querySelector(".mth-in-caption")), hit: box(root.querySelector(".mth-in-anchor")), impacts: impacts.slice() };
   h.destroy?.();
   root.remove();
   return out;
@@ -229,9 +229,15 @@ await test("mount: every variant x picture kind x length: plays its variant, mor
     }
     assert.ok(holdMotion(long) > holdMotion(short), `${v}/${pic}: 8 s ${holdMotion(long)} vs 2.5 s ${holdMotion(short)}`);
     // rumble words with the pose only (the cut-out stands for a pose here: payload.pose is set)
-    const rumble = def.plays.filter((p) => p.text === "GRRMM");
+    const rumble = def.plays.filter((p) => p.text === "GRRMM" && !String(p.o.seed).startsWith("bar:"));
+    // smash: the growl in the lower bar before the hit (any picture), gone with the bar
+    for (const p of def.plays.filter((q) => String(q.o.seed).startsWith("bar:"))) assert.ok(v === "smash" && p.o.startAt - 1000 + p.o.hold < def.tl.clashMs, `${v}: the bar word before the hit`);
     if (pic === "sil") assert.equal(rumble.length, 0, `${v}: no picture, no pose`);
     for (const p of rumble) assert.ok(p.o.startAt - 1000 + p.o.hold <= def.tl.exitMs, `${v}: a rumble word leaves by the exit`);
+    // two words at one spot never stand at once (no word on a word); every spot clear of the window's edges (the push)
+    for (const [i, p] of rumble.entries()) for (const q of rumble.slice(i + 1)) {
+      if (Math.hypot(p.o.at.x - q.o.at.x, p.o.at.y - q.o.at.y) < 1) assert.ok(p.o.startAt + p.o.hold + 260 <= q.o.startAt + 1, `${v}/${pic}: two rumble words at one spot at once ${JSON.stringify(rumble.map((r) => [r.o.at, r.o.startAt, r.o.hold, r.o.seed]))}`);
+    }
   }
 });
 

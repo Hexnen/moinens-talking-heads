@@ -22,8 +22,8 @@
 import { normalizeTimeline } from "./timeline.mjs";
 import { introExtras, introPalette, introText, introComposition, ribbonAt, variantBeats } from "./intro-layout.mjs";
 import { playable } from "./intro-variants.mjs";
-import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey,
-  ahead, menace, menaceOpts, menaceWord, fontSpecs, idle, drop } from "./intro-kit.mjs";
+import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
+  ahead, menace, menaceOpts, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
 import { dropIn } from "./intro-v-drop.mjs";
@@ -58,10 +58,53 @@ function mountIntro(ctx, W, H, dpr, seed) {
   const g = figureGeom(pic, W, H, comp);
   const S = { W, H, dpr, pal, comp, g, pic, posed: !!posePic, main, kicker, quoteWords, ex, rib: ribbonAt(W, H, comp.ribbon), seed, layers: { root, dim, cam, stage, over, fx, letters } };
   const lay = V.mount(ctx, S) ?? {};
-  const hit = lay.titleBox ? titleHit(ctx, fx, lay.titleBox, seed, W, H) : null;
-  const face = g.face && { x: g.face.x - H * 0.09, y: g.face.y - H * 0.1, w: H * 0.18, h: H * 0.2 };   // never a word on the face
-  const keepOff = [face, lay.titleBox, lay.kickBox, lay.balloon, ...(lay.keepOff ?? []), lay.titleBox && { x: lay.titleBox.x - W * 0.04, y: lay.titleBox.y - H * 0.08, w: lay.titleBox.w + W * 0.08, h: lay.titleBox.h + H * 0.1 }];
-  return [...(hit ? [hit] : []), ...menace(ctx, letters, g, W, H, seed, ex, keepOff, comp.menace(g)), ...(lay.handles ?? [])];
+  const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE) : null;
+  return [...(hit ? [hit] : []), ...rumble(ctx, S, lay, seed), ...(lay.handles ?? [])];
+}
+/** The impact's anchor: a small box at the variant's point (comp.hit), held inside the window's middle. */
+const hitBox = (V, comp, g, titleBox, W, H) => { const p = comp.hit ? comp.hit(g, titleBox) : { x: titleBox.x + titleBox.w / 2, y: titleBox.y + titleBox.h / 2 }; return hitPoint(p.x, p.y, W, H, V.hitBox); };
+/** The rumble words (with the pose): two spots in the variant's word zones (lay.words { zones, parents, near, near2 }), in
+ *  free space: off the figure's pixels, its face and neck, the balloon, the name, the plate and the variant's own
+ *  keep-offs, away from the window's edges by what the camera's push adds. The words alternate between the spots (the old
+ *  one leaves while the new one lands); each spot is searched for the biggest word that will stand there (L.measure's
+ *  standing ink), a word too big for any spot is left out, and where only one spot is found a word never lands on the one
+ *  still leaving. */
+function rumble(ctx, S, lay, seed) {
+  const { W, H, g, pic, ex } = S;
+  const L = ctx.letters, wl = lay.words;
+  if (!wl || ctx.reduced || !ex.menace.length || !L?.word) return [];
+  const boxes = wordBoxes(L, seed, ex, H), n = boxes.length;
+  if (!n) return [];
+  const grow = (r, kx, ky) => r && { x: r.x - kx, y: r.y - ky, w: r.w + 2 * kx, h: r.h + 2 * ky };
+  const keepOff = [faceZone(g, H), grow(lay.titleBox, W * 0.02, H * 0.03), grow(lay.kickBox, W * 0.01, H * 0.02), grow(lay.balloon, W * 0.01, H * 0.015), ...(lay.keepOff ?? [])];
+  const cover = (r) => figureCover(pic, g, r, Math.max(4, g.h * 0.022));
+  const near = wl.near ?? { x: g.x + g.w / 2, y: g.y + g.h * 0.55 };
+  const mx = Math.max(6, W * 0.07), my = Math.max(6, H * 0.05);
+  const [z0, z1] = wl.zones;
+  // one spot for the words of one parity: tried at the biggest of them, then smaller (the bigger ones dropped)
+  const spotFor = (zone, idx, extra, nr) => {
+    const sizes = [...new Set(idx.map((i) => i))].sort((a, b) => boxes[b].w * boxes[b].h - boxes[a].w * boxes[a].h);
+    for (const i of sizes) {
+      const fit = idx.filter((j) => boxes[j].w <= boxes[i].w + 0.5 && boxes[j].h <= boxes[i].h + 0.5);
+      const r = wordSpots({ W, H, zone, wordW: boxes[i].w, wordH: boxes[i].h, keepOff: [...keepOff, ...extra], cover, near: nr, mx, my })[0];
+      if (r) return { r, fit: new Set(fit) };
+    }
+    return null;
+  };
+  const even = boxes.map((_, i) => i).filter((i) => i % 2 === 0), odd = boxes.map((_, i) => i).filter((i) => i % 2 === 1);
+  const A = z0 ? spotFor(z0, even, [], near) : null;
+  const B = odd.length ? spotFor(z1 ?? z0, odd, A ? [A.r] : [], z1 ? (wl.near2 ?? near) : near) : null;
+  const pA = wl.parents[0], pB = z1 ? (wl.parents[1] ?? wl.parents[0]) : wl.parents[0];
+  const spots = [], parents = [], busy = new Map();                         // spot -> the time its last word has left
+  const fits = (sp, i) => sp && (sp.fit.has(i) || (boxes[i].w <= sp.r.w + 0.5 && boxes[i].h <= sp.r.h + 0.5));
+  for (let i = 0; i < n; i++) {
+    const pref = i % 2 ? [[B, pB], [A, pA]] : [[A, pA], [B, pB]];                 // its own spot first, else the other one
+    const got = pref.find(([sp]) => fits(sp, i) && ex.menace[i] >= (busy.get(sp) ?? -Infinity));
+    spots.push(got ? got[0].r : null); parents.push(got ? got[1] : pA);
+    if (got) busy.set(got[0], ex.menaceEnd[i] ?? ex.menace[i] + 1000);
+  }
+  lay.spots = spots;
+  return menace(ctx, H, seed, ex, spots, parents);
 }
 
 /** Bake ahead during the lead (never into the start): fonts, the picture, the variant's surfaces (one stripe per idle
@@ -80,6 +123,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const pic = posePic ?? (await load(payload.img));
   const comp = introComposition(V.id, W, H, { quote: wordsOf(payload).length > 0 });
   const g = figureGeom(pic, W, H, comp), pal = introPalette(payload.color);
+  if (posePic) alphaOf(posePic);                                                // the rumble words' free-space mask
   for (const s of V.surfaces(W, H, pal, comp, g, pic)) {
     for (let done = false; !done;) { await idle(); if (late()) return; done = surfaceStep(s.key, s.w, s.h, s.painters, s.stripes); claimSurface(s.key, showId); }
   }
@@ -92,10 +136,23 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   // the pose's rumble words: planned once here (the engine's settle memo serves the mount's play), one per idle slot
   if (posePic && !reduced && L?.word && L?.measure && showId != null) {
     const ex = introExtras(tl, { words: wordsOf(payload).length, pose: true });
-    for (const [i, t] of ex.menace.entries()) {
+    let words = [];
+    try { words = rumbleWords(L, String(showId), ex.menace.length); } catch { /* the mount plans them */ }
+    for (const [i, v] of words.entries()) {
       await idle();
       if (late()) return;
-      try { const w = menaceWord(L, showId, i); L.measure(w.text, { ...w.play, ...menaceOpts(H, showId, i, t, tl.exitMs) }); } catch { /* the mount plans it */ }
+      try { L.measure(v.w.text, { ...v.w.play, ...menaceOpts(H, v.key, i, ex.menace[i], ex.menaceEnd[i]) }); } catch { /* the mount plans it */ }
+    }
+    try { wordBox(L, String(showId), ex, H); } catch { /* the mount measures */ }    // the spot search's box, kept for the mount
+  }
+  // a variant's own words (smash: the growl in the bar), planned the same way
+  if (!reduced && L?.word && L?.measure && showId != null && V.extraWords) {
+    let more = [];
+    try { more = V.extraWords(L, String(showId), H, tl); } catch { /* the mount plans them */ }
+    for (const w of more) {
+      await idle();
+      if (late()) return;
+      try { L.measure(w.text, w.opts); } catch { /* the mount plans it */ }
     }
   }
   const I = L?.impact;
@@ -103,8 +160,8 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   await Promise.all(fonts);
   callBeforeStart(startPage, () => {
     const { main, kicker } = introText(payload);
-    const box = titleBoxAhead(W, H, ribbonAt(W, H, comp.ribbon), comp.text(g), main, kicker, { letters: V.letters });
-    ahead.call(showId, I, { ...hitSpec(String(showId)), subject: box }, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
+    const box = hitBox(V, comp, g, titleBoxAhead(W, H, ribbonAt(W, H, comp.ribbon), comp.text(g), main, kicker, { letters: V.letters }), W, H);
+    ahead.call(showId, I, { ...hitSpec(String(showId), V.impact ?? HIT_HOUSE), subject: box }, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
   });
 }
 

@@ -2,18 +2,24 @@
 // scene still visible above and below it; the character cuts in from the left and stands in it, cut by its lower edge
 // and breaking out over its upper edge (a full-frame portrait stays inside the band, soft toward the rays); a yellow
 // ribbon with the NAME slams across at the clash (the "title hit"), the title on a small black plate over its left end;
-// the catchphrase follows as a speech balloon, its tail at the head.
+// the catchphrase follows as a speech balloon inside the band, its tail at the mouth.
+//
+// v2 (judge 2026-11-26): the build before the hit (the figure lands, gives back a little: anticipation, snaps forward on
+// the hit), the rays SPIN slowly round the head through the whole show with a jump at the hit and at every beat, the
+// NAME scrolls huge and hollow behind the figure (two rows, opposite ways: the band's empty field is designed, and moves),
+// the balloon's tail aims at the mouth (face finder), the rumble words ride the band (they leave with it).
 //
 // Motion, one kind per layer, all WAAPI on the shared timeline: dim = opacity; band, figure layer and front edge = one
-// horizontal travel (in from the left, out to the right after a wind-up); figure = its own cut-in inside the band and a
-// slow push through the hold; panel rays = a slow zoom; ribbon = a slam along its own axis at the clash and out the other
-// way; name / title plate = a stamp (scale); balloon = a pop from its tail; stage = the clash shake; cam = a slow push
-// toward the head with a kick at each beat, the name re-stamping. Static: the finished composition, no motion.
+// horizontal travel (in from the left, out to the right after a wind-up); figure = its own cut-in (land, give, snap) and a
+// slow push through the hold; rays (push) = the spin; ghost rows = a scroll each; ribbon = a slam along its own axis at
+// the clash and out the other way; name / title plate = a stamp (scale); balloon = a pop from its tail; stage = the clash
+// shake; cam = a slow push toward the head with a kick at each beat, the name re-stamping. Static: the finished
+// composition, no motion.
 import { bandGeom } from "./intro-layout.mjs";
 import { INTRO_HOLD } from "./intro-layout.mjs";
 import { lengthShare } from "./vs-layout.mjs";
 import { el, px, poly, anim, track, once, smooth, EASE_OUT, EASE_IN, edgeSvg, edgeWidth, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec } from "./intro-kit.mjs";
+  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostRows } from "./intro-kit.mjs";
 
 export const cutIn = {
   id: "cut-in",
@@ -27,16 +33,26 @@ export const cutIn = {
     const C = tl.clashMs, X = tl.exitMs, E = tl.endMs;
     const band = bandGeom(W, H, 40);
     const gEdge = edgeWidth(W, H);
+    const focus = comp.focus(g.head);
 
-    // band: panel colour, rays from the head, halftone; the portrait (frame) inside it; the upper edge
+    // band: panel colour, rays from the head, halftone; the ghost name; the portrait (frame) inside it; the upper edge
     const bandEl = el("div", "mth-in-band");
     const clip = el("div", "mth-in-clip");
     clip.style.clipPath = poly(band.poly);
     const push = el("div", "mth-in-push"), bg = el("div", "mth-in-bg");
-    push.style.transformOrigin = `${px(g.head.x)} ${px(g.head.y)}`;
+    push.style.transformOrigin = `${px(focus.x)} ${px(focus.y)}`;
     const ps = panelSpec(W, H, pal, comp, g);
     bg.append(surfaceCanvas(ps.key, ps.w, ps.h, ps.painters));
     push.append(bg); clip.append(push); bandEl.append(clip);
+    // the ghost name: two hollow rows along the band, behind the figure, scrolling opposite ways
+    const ghostSize = 0.2 * H, copyW = Math.max(4, main.length) * ghostSize * 0.5 + ghostSize;
+    const rows = ghostRows(main, 2, ghostSize, pal.dot, Math.ceil((2.4 * W) / copyW) + 1);
+    const ghost = el("div", "mth-in-ghosts");
+    const bandDeg = (Math.atan2(band.top(W) - band.top(0), W) * 180) / Math.PI;
+    ghost.style.transform = `rotate(${bandDeg.toFixed(3)}deg)`;
+    ghost.style.transformOrigin = `${px(W / 2)} ${px(band.top(W / 2))}`;
+    rows.forEach((r, i) => { r.style.left = "0px"; r.style.top = px(band.top(W / 2) + 0.035 * H + i * ghostSize * 1.12); ghost.append(r); });
+    clip.append(ghost);
     const fig = figureCanvas(pic, g, pal.accent, dpr, new Set(), this.dupDir);
     const figIn = el("div", "mth-in-figin"), drift = el("div", "mth-in-drift"), figEl = el("div", `mth-in-fig is-${g.kind}`);
     Object.assign(figEl.style, { left: px(fig.x), top: px(fig.y), width: px(fig.w), height: px(fig.h) });
@@ -54,6 +70,8 @@ export const cutIn = {
     }
     const front = el("div", "mth-in-front");
     front.append(edgeSvg(W, H, [botLine], gEdge));
+    const words = layerEl();                                                    // the rumble words ride the band
+    front.append(words);
     stage.append(bandEl);
     if (cast) stage.append(cast);
     stage.append(front);
@@ -66,14 +84,16 @@ export const cutIn = {
     if (b) stage.append(b.balloon);
 
     // text layout (measured; again once the fonts have loaded if they had not)
-    const bw = ribbonBw(H), lay = {};
+    const face = g.face ?? g.head;
+    const bw = ribbonBw(H), lay = { words: { zones: [comp.menace(g)], parents: [words], near: { x: g.x + g.w * 0.85, y: g.y + g.h * 0.5 } } };
     const layoutText = () => {
       const t = layRibbon(els, W, H, rib, comp.text(g), span, bw);
       lay.titleBox = t.titleBox; lay.kickBox = t.kickBox;
       if (!b) return;
-      // balloon: right of the head, above the ribbon (and its title plate)
-      const gap = 0.025 * H + t.kh * 0.9, r = comp.balloon(g, g.head);
-      lay.balloon = layBalloon(b, W, H, g.head, { ...r, bottom: (x) => rib.y(x) - t.rh / 2 / rib.cos - gap }, r.side);
+      // balloon: right of the face, inside the band (never across its edge), above the ribbon and its plate
+      const gap = 0.025 * H + t.kh * 0.9, r = comp.balloon(g, face);
+      const bottom = (x) => Math.min(rib.y(x) - t.rh / 2 / rib.cos - gap, band.bottom(x) - 0.04 * H);
+      lay.balloon = layBalloon(b, W, H, face, { ...r, bottom }, r.side, mouthOf(g));
     };
     layoutText();
     onFonts(H, root, layoutText);
@@ -93,15 +113,38 @@ export const cutIn = {
           { t: E, transform: `translateX(${px(1.12 * W)})` }
         ]);
       }
-      anim(push, [{ transform: "scale(1)" }, { transform: "scale(1.08)" }], 0, E, offsetMs, "cubic-bezier(.25,.1,.25,1)");
-      // the figure's own cut-in (lands just before the hit) and the push through the hold
+      anim(words, [{ opacity: 1 }, { opacity: 0 }], X, Math.max(1, Math.min(160, E - X)), offsetMs, "linear");
+      // the rays spin round the head: a slow build to the hit, a jump at the hit, then a steady turn through the hold
+      // (never a still frame) with a jump at every beat; scaled so the band never shows the panel's corner
+      const spin = 0.9, jump = 0.7;                                              // deg / s through the hold, deg per beat
+      const rotAt = (t) => -2.4 - (spin * Math.max(0, t - C)) / 1000 - jump * ex.beats.filter((bt) => bt + 140 <= t).length;
+      const sAt = (t) => 1.24 + 0.05 * Math.min(1, Math.max(0, (t - C) / Math.max(1, E - C)));
+      const rt = (r, s) => `rotate(${r.toFixed(3)}deg) scale(${s.toFixed(4)})`;
+      const rk = [
+        { t: 0, transform: rt(2.2, 1.2), easing: "cubic-bezier(.5,0,.9,.5)" },
+        { t: Math.max(1, C - 20), transform: rt(-0.6, 1.25), easing: EASE_OUT },
+        { t: C + 120, transform: rt(rotAt(C + 120), sAt(C + 120)), easing: "linear" }
+      ];
+      for (const bt of ex.beats) {
+        rk.push({ t: bt, transform: rt(rotAt(bt), sAt(bt)), easing: "cubic-bezier(.2,.8,.3,1)" }, { t: bt + 140, transform: rt(rotAt(bt + 140), sAt(bt + 140)), easing: "linear" });
+      }
+      rk.push({ t: E, transform: rt(rotAt(E), sAt(E)) });
+      track(push, E, offsetMs, rk);
+      // the ghost rows scroll opposite ways the whole show
+      const rowGo = Math.max(0.25 * W, Math.min(0.6 * W, E * 0.09));
+      anim(rows[0], [{ transform: `translateX(${px(-0.1 * W)})` }, { transform: `translateX(${px(-0.1 * W - rowGo)})` }], 0, E, offsetMs, "linear");
+      anim(rows[1], [{ transform: `translateX(${px(-0.6 * W - rowGo)})` }, { transform: `translateX(${px(-0.6 * W)})` }], 0, E, offsetMs, "linear");
+      // the figure's own cut-in: lands, gives back a little (the build: anticipation), snaps forward on the hit
+      const arrive = Math.min(land + 50, C - 140), give = Math.max(arrive + 60, C - 80);
       track(figIn, E, offsetMs, [
         { t: 0, transform: `translateX(${px(-0.36 * W)})`, easing: EASE_OUT },
-        { t: Math.max(land + 60, C - 70), transform: `translateX(${px(0.008 * W)})`, easing: "ease-out" },
-        { t: C + 110, transform: "translateX(0px)" },
+        { t: arrive, transform: `translateX(${px(0.004 * W)})`, easing: "cubic-bezier(.4,0,.6,1)" },
+        { t: give, transform: `translateX(${px(-0.014 * W)}) scaleX(0.985)`, easing: "cubic-bezier(.6,0,.9,.4)" },
+        { t: C, transform: `translateX(${px(0.012 * W)}) scaleX(1.02)`, easing: EASE_OUT },
+        { t: C + 150, transform: "translateX(0px)" },
         { t: E, transform: "translateX(0px)" }
       ]);
-      anim(drift, [{ transform: "none" }, { transform: `translate(${px(0.014 * W)}, ${px(-0.006 * H)}) scale(1.03)` }], C, Math.max(1, X - C), offsetMs, "cubic-bezier(.3,.05,.6,1)");
+      anim(drift, [{ transform: "none" }, { transform: `translate(${px(0.016 * W)}, ${px(-0.007 * H)}) scale(1.035)` }], C, Math.max(1, E - C), offsetMs, "linear");
       // ribbon: waits off the right, slams in along its axis at the clash, leaves to the left
       track(slide, E, offsetMs, [
         { t: 0, transform: `translateX(${px(span)})` },

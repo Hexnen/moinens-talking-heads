@@ -311,15 +311,25 @@ export function edgeSvg(W, H, lines, g) {
 export const edgeWidth = (W, H) => Math.max(7, Math.min(W, H) * 0.012);
 
 /* ---------------- the title hit ---------------- */
-export const hitSpec = (seed) => ({ kind: "hit", magnitude: 1.0, seed: `intro:${seed}`, tone: "hero",
-  frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }],
-  hitstop: false, punch: false, figures: false });
-/** The early call's key: the window and the title's rest box rounded to 2 px (fonts that came late move it: no match). */
+// Every variant has its own impact language (judge 2026-11-26: one shared burst package made the four feel the same from
+// the hit on): its own LETR frames, kind and tone, fired round its own anchor. The anchor is a SMALL box at a point the
+// variant chooses (the engine moves the hit point to the subject's rim along the blow: a wide name box put the star at the
+// screen's left edge), held inside the middle of the window so the star stays on screen.
+export const HIT_HOUSE = Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0,
+  frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }] });
+export const hitSpec = (seed, impact = HIT_HOUSE) => ({ kind: impact.kind ?? "hit", magnitude: impact.magnitude ?? 1.0, seed: `intro:${seed}`, tone: impact.tone ?? "hero",
+  frames: impact.frames.map((f) => ({ ...f })), hitstop: false, punch: false, figures: false });
+/** The impact's anchor: a square of side `side` x H round (x, y), its middle held inside [mx, 1 - mx] x [my, 1 - my] of the window. */
+export function hitPoint(x, y, W, H, { side = 0.11, mx = 0.2, my = 0.24 } = {}) {
+  const s = side * H, cx = Math.min(W * (1 - mx), Math.max(W * mx, x)), cy = Math.min(H * (1 - my), Math.max(H * my, y));
+  return { x: cx - s / 2, y: cy - s / 2, w: s, h: s };
+}
+/** The early call's key: the window and the anchor box rounded to 2 px (fonts that came late move it: no match). */
 export const hitKey = (W, H, box) => `${W}x${H}|${[box.x, box.y, box.w, box.h].map((v) => Math.round(v / 2)).join(",")}`;
 export const ahead = impactAhead();
-/** The impact frame at the title hit (LETR, non-scene frames only: plan §3.5 pt 3) round the name's rest box; the one
+/** The impact frame at the title hit (LETR, non-scene frames only: plan §3.5 pt 3) round the variant's anchor box; the one
  *  prepare() called in the lead when it matches (wave 1 perf P4, impact-ahead.mjs), else a fresh one. */
-export function titleHit(ctx, fx, box, seed, W, H) {
+export function titleHit(ctx, fx, box, seed, W, H, impact = HIT_HOUSE) {
   const { timeline: tl, reduced, offsetMs, startPage } = ctx;
   const I = ctx.letters?.impact;
   const pre = ahead.take(ctx.root?.dataset?.show, hitKey(W, H, box), startPage + tl.clashMs);
@@ -329,7 +339,7 @@ export function titleHit(ctx, fx, box, seed, W, H) {
   Object.assign(anchor.style, { left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h) });
   fx.append(anchor);
   try {
-    return I.play({ ...hitSpec(seed), subject: anchor, parent: fx, blowAt: startPage + tl.clashMs }) ?? null;
+    return I.play({ ...hitSpec(seed, impact), subject: anchor, parent: fx, blowAt: startPage + tl.clashMs }) ?? null;
   } catch (e) { console.warn(`${MODULE_ID} | intro impact`, e); return null; }
 }
 
@@ -354,7 +364,7 @@ export function ribbonEls(main, kicker, { letters = false } = {}) {
   slide.append(dupEl, face); ribbon.append(slide);
   return { ribbon, slide, dupEl, face, tbox, titleEl, kick };
 }
-export const ribbonSpan = (W, rib) => (2 * Math.max(rib.cx, W - rib.cx) + 0.3 * W) / rib.cos;
+export const ribbonSpan = (W, rib) => rib.span ?? (2 * Math.max(rib.cx, W - rib.cx) + 0.3 * W) / rib.cos;
 export const ribbonBw = (H) => Math.max(3, H * 0.0055);
 /** The ribbon's text, laid out on its elements (mount, and prepare on a hidden copy): titleEl = the name (the big text,
  *  fitTitle down to its floor, then two lines) placed on `stretch` { from, to, align } (screen x), kick = the title plate
@@ -437,8 +447,9 @@ export function layBalloon(b, W, H, head, room, side = "right", tailAt = null) {
   measure(q.size);
   const tw2 = quoteEl.offsetWidth, th2 = quoteEl.offsetHeight;
   const w = tw2 + 2 * padK.x * q.size, h = th2 + 2 * padK.y * q.size;
-  const aim = tailAt ?? { x: head.x + (side === "left" ? -0.03 : 0.03) * H, y: head.y };
-  const bl = placeBalloonSide(w, h, aim, room, side);
+  // placed beside the head (the face), its tail aimed at tailAt (the mouth) when given
+  const bl = placeBalloonSide(w, h, { x: head.x + (side === "left" ? -0.03 : 0.03) * H, y: head.y }, room, side);
+  if (tailAt) bl.tail = { x: tailAt.x, y: tailAt.y };
   Object.assign(balloon.style, { left: px(bl.x), top: px(bl.y), width: px(w), height: px(h) });
   Object.assign(quoteEl.style, { left: px(padK.x * q.size), top: px(padK.y * q.size) });
   const tx = bl.tail.x - bl.x, ty = bl.tail.y - bl.y;
@@ -468,60 +479,186 @@ export function onFonts(H, root, relayout) {
 }
 export const fontSpecs = (H) => [`${Math.round(INTRO.title.size * H)}px Titles`, `${Math.round(INTRO.quote.size * H)}px Comic`, "bold 20px Comic"];
 
-/* ---------------- the pose's menace: rumble words beside the figure ---------------- */
-/** The LETR options of the i-th rumble word (without parent / startAt / at): prepare and mount ask the same. */
-export function menaceOpts(H, seed, i, t, X) {
-  return { lang: "en", seed: `menace:${seed}:${i}`, magnitude: 0.55 + 0.12 * i, space: "screen", size: H * (0.062 + 0.008 * i), fit: "exact",
-    keepInView: false, flash: false, alt: " ", rotation: i % 2 ? 7 : -6, hold: Math.max(300, X - t - 120) };
+/* ---------------- the speaker's mouth, the figure's own pixels ---------------- */
+/** Where the balloon's tail aims: the mouth, a little under the face the face finder found (the eyes' height); a full-frame
+ *  portrait's face is bigger in its frame. */
+export function mouthOf(g) {
+  const f = g.face ?? g.head;
+  return { x: f.x, y: f.y + (g.kind === "frame" ? 0.07 : g.kind === "sil" ? 0.06 : 0.034) * g.h };
 }
-export const menaceWord = (L, seed, i) => L.word("rumble", { lang: "en", seed: `menace:${seed}:${i}`, loud: 0.55 + 0.12 * i, long: 0.35 });
-/** Where the rumble words stand (window px): a rising zigzag beside the figure, on the side with room inside `zone`
- *  { left, right }, clear of the balloon and the title ribbon (rects { x, y, w, h }); a spot that cannot be cleared is
- *  left out. */
-export function menaceSpots(n, g, W, H, wordW, wordH, keepOff, zone = { left: 0, right: W * 0.68 }) {
-  const hit = (r) => keepOff.some((o) => o && r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h);
-  const out = [];
-  // one side only, the one with room (live check: a word sent round to the other side sat on the face, cut by the window)
-  const roomR = zone.right - (g.x + g.w), roomL = g.x - zone.left;
-  const sides = roomR >= roomL ? [1] : [-1];
+const alphas = new WeakMap();   // bitmap -> { nw, nh, a } | null: the cut-out's opaque pixels on a <= 96 px copy
+export function alphaOf(pic) {
+  if (!pic?.bitmap) return null;
+  if (alphas.has(pic.bitmap)) return alphas.get(pic.bitmap);
+  let m = null;
+  try {
+    const k = 96 / Math.max(pic.w, pic.h), nw = Math.max(2, Math.round(pic.w * k)), nh = Math.max(2, Math.round(pic.h * k));
+    const c = new OffscreenCanvas(nw, nh), x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(pic.bitmap, 0, 0, nw, nh);
+    const d = x.getImageData(0, 0, nw, nh).data, a = new Uint8Array(nw * nh);
+    for (let i = 0; i < nw * nh; i++) a[i] = d[i * 4 + 3] > 90 ? 1 : 0;
+    m = { nw, nh, a };
+  } catch { m = null; }
+  alphas.set(pic.bitmap, m);
+  return m;
+}
+export const overlapArea = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+/** The share of rect r (window px) the figure covers, its outline and accent duplicate included (pad px around it):
+ *  a cut-out by its own pixels, a portrait or a silhouette by its box. */
+export function figureCover(pic, g, r, pad = 0) {
+  const box = { x: g.x - pad, y: g.y - pad, w: g.w + 2 * pad, h: g.h + 2 * pad };
+  const m = g.kind === "cut" ? alphaOf(pic) : null;
+  if (!m) return overlapArea(r, box) / Math.max(1, r.w * r.h);
+  const at = (x, y) => {
+    const u = (g.sx + ((x - g.x) / g.w) * g.sw) / pic.w, v = (g.sy + ((y - g.y) / g.h) * g.sh) / pic.h;
+    return u >= 0 && u < 1 && v >= 0 && v < 1 && m.a[Math.floor(v * m.nh) * m.nw + Math.floor(u * m.nw)] === 1;
+  };
+  const step = Math.max(6, Math.min(r.w, r.h) / 7);
+  let n = 0, hit = 0;
+  for (let y = r.y + step / 2; y < r.y + r.h; y += step) for (let x = r.x + step / 2; x < r.x + r.w; x += step) {
+    n++;
+    if (at(x, y) || at(x + pad, y) || at(x - pad, y) || at(x, y + pad) || at(x, y - pad)) hit++;
+  }
+  return hit / Math.max(1, n);
+}
+/** The face and everything under it to the neck (rumble words never stand there, judge: a word on the jaw). */
+export const faceZone = (g, H) => { const f = g.face ?? g.head; return { x: f.x - H * 0.1, y: f.y - H * 0.11, w: H * 0.2, h: H * 0.27 }; };
+
+/* ---------------- the pose's menace: rumble words ---------------- */
+// Judge 2026-11-26: the same word twice (an echo), words on words, words on the cape / the arm / the jaw, words left over the
+// map after the exit. Now: different words (a repeat of the same sound is re-seeded), each word REPLACES the one before
+// (they alternate between two spots: the old one leaves while the new one lands, never more than two up), the spots are
+// looked for in free space (off the figure's own pixels, its face and neck, the balloon, the name and the plate), every
+// word grows a little over the one before (escalation), and the words live in a layer of the variant's composition (they
+// leave with it; the variant hides the layer the moment its composition has gone).
+const norm = (t) => String(t ?? "").toUpperCase().replace(/[^A-Z]/g, "").replace(/(.)\1+/g, "$1");
+/** The rumble words of a show: n different sounds (deterministic for the seed, so prepare and the mount ask the same). */
+export function rumbleWords(L, seed, n) {
+  const out = [], seen = new Set();
   for (let i = 0; i < n; i++) {
     let got = null;
-    for (const sd of sides) {
-      const x0 = sd > 0 ? Math.min(zone.right - wordW / 2, g.x + g.w * 0.9 + wordW * 0.55) : Math.max(zone.left + wordW / 2 + 8, g.x + g.w * 0.1 - wordW * 0.55);
-      for (const dy of [0, -0.5, 0.5, -1, -1.5, -2, -2.5, -3, -3.5, -4]) {
-        const cx = x0 + sd * (i % 2 ? wordW * 0.32 : 0), cy = g.y + g.h * (0.6 - 0.17 * i) + dy * wordH;
-        const r = { x: cx - wordW / 2, y: cy - wordH / 2, w: wordW, h: wordH };
-        if (r.y < 4 || r.y + r.h > H - 4 || r.x < 4 || r.x + r.w > W - 4 || hit(r)) continue;
-        if (out.some((o) => r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h)) continue;
-        got = r; break;
-      }
-      if (got) break;
+    for (let k = 0; k < 6 && !got; k++) {
+      const key = `menace:${seed}:${i}:${k}`;
+      try { const w = L.word("rumble", { lang: "en", seed: key, loud: 0.5 + 0.12 * i, long: 0.35 }); if (!seen.has(norm(w.text)) || k === 5) got = { key, w }; } catch { /* next seed */ }
     }
-    if (got) out.push({ ...got, i });
+    if (got) { seen.add(norm(got.w.text)); out.push(got); }
   }
   return out;
 }
+export const rumbleSize = (H, i) => H * (0.056 + 0.008 * Math.min(i, 3));
+/** The LETR options of the i-th rumble word (without parent / startAt / at): prepare and mount ask the same. */
+export function menaceOpts(H, key, i, t, end) {
+  return { lang: "en", seed: key, magnitude: 0.55 + 0.12 * i, space: "screen", size: rumbleSize(H, i), fit: "exact",
+    keepInView: false, flash: false, alt: " ", rotation: i % 2 ? 6 : -5, hold: Math.max(300, end - t - 260) };
+}
+/** Two spots for the words in `zone` { left, right, top, bottom } (window px), word boxes wordW x wordH: inside the
+ *  window, clear of keepOff rects, the figure covering at most 4 % of the word (cover(rect) -> share), the first as near
+ *  `near` as it can be, the second the next nearest that does not touch the first. -> [rect, rect?] */
+export function wordSpots({ W, H, zone, wordW, wordH, keepOff = [], cover = () => 0, near, mx = 6, my = 6 }) {
+  const bad = (r) => r.x < mx || r.y < my || r.x + r.w > W - mx || r.y + r.h > H - my || keepOff.some((o) => o && overlapArea(r, { x: o.x - 6, y: o.y - 6, w: o.w + 12, h: o.h + 12 }) > 0);
+  const cands = [];
+  const sx = Math.max(8, wordW * 0.2), sy = Math.max(8, wordH * 0.3);
+  for (let cy = zone.top + wordH / 2; cy <= zone.bottom - wordH / 2 + 0.1; cy += sy) for (let cx = zone.left + wordW / 2; cx <= zone.right - wordW / 2 + 0.1; cx += sx) {
+    const r = { x: cx - wordW / 2, y: cy - wordH / 2, w: wordW, h: wordH };
+    if (!bad(r)) cands.push({ r, d: Math.hypot(cx - near.x, (cy - near.y) * 1.3) });
+  }
+  cands.sort((a, b) => a.d - b.d);
+  const pick = (lim, not) => cands.find((c) => cover(c.r) <= lim && (!not || overlapArea({ x: c.r.x, y: c.r.y - wordH * 0.15, w: c.r.w, h: c.r.h * 1.3 }, not) === 0))?.r ?? null;
+  const a = pick(0.04) ?? pick(0.12);
+  if (!a) return [];
+  const b = pick(0.04, a) ?? pick(0.12, a);
+  return b ? [a, b] : [a];
+}
 /** The rumble words of a posed intro: LETR words started on the shared clock (a late joiner joins them mid-life), none in
- *  the static version or without LETR. Returns handles. */
-export function menace(ctx, letters, g, W, H, seed, ex, keepOff, zone) {
-  const { timeline: tl, reduced, offsetMs, startPage } = ctx;
+ *  the static version or without LETR. spots: [rect, rect?] (the words alternate between them); parents: the layer each
+ *  spot's word goes into (one per spot, or one for both). Returns handles. */
+export function menace(ctx, H, seed, ex, spots, parents) {
+  const { reduced, offsetMs, startPage } = ctx;
   const L = ctx.letters;
-  if (reduced || !L?.word || !L?.play || !ex.menace.length) return [];
+  if (reduced || !L?.word || !L?.play || !ex.menace.length || !spots.length) return [];
   const handles = [];
-  const words = ex.menace.map((t, i) => { try { return { t, i, w: menaceWord(L, seed, i) }; } catch { return null; } }).filter(Boolean);
-  if (!words.length) return [];
-  const size = H * 0.078, wordW = Math.max(...words.map((v) => v.w.text.length)) * size * 0.62, wordH = size * 1.8;   // LETR draws a word taller than its size (outline, rim, the settle): rows apart (live 2026-11-26: two words overlapped)
-  const spots = menaceSpots(words.length, g, W, H, wordW, wordH, keepOff, zone);
-  for (const sp of spots) {
-    const v = words[sp.i];
-    const o = menaceOpts(H, seed, v.i, v.t, tl.exitMs);
-    if (offsetMs > v.t + o.hold) continue;                                    // a late joiner past its life
+  const words = rumbleWords(L, seed, ex.menace.length);
+  words.forEach((v, i) => {
+    const k = spots.length === words.length ? i : i % spots.length;             // a spot per word (null: no room), else alternating
+    const t = ex.menace[i], end = ex.menaceEnd[i] ?? t + 1000, sp = spots[k], parent = parents[k] ?? parents[0];
+    if (!sp) return;
+    const o = menaceOpts(H, v.key, i, t, end);
+    if (offsetMs > t + o.hold) return;                                          // a late joiner past its life
     try {
-      const h = L.play(v.w.text, { ...v.w.play, ...o, at: { x: sp.x + sp.w / 2, y: sp.y + sp.h / 2 }, parent: letters, startAt: startPage + v.t });
+      const h = L.play(v.w.text, { ...v.w.play, ...o, at: { x: sp.x + sp.w / 2, y: sp.y + sp.h / 2 }, parent, startAt: startPage + t });
       if (h) handles.push(h);
     } catch (e) { console.warn(`${MODULE_ID} | intro menace`, e); }
-  }
+  });
   return handles;
+}
+/** The words' box for the spot search: the biggest standing ink of the show's words, as LETR itself measures it (the hold
+ *  poses, the life of the held word, keyline, duplicate block: L.measure's standBox, unturned so the box holds the word at
+ *  either tilt), else an estimate (LETR draws a word wider and taller than its size). */
+const WORD_BOX = new Map();                                                      // seed:H:n:menace -> boxes (prepare measures, the mount reuses)
+export function wordBoxes(L, seed, ex, H) {
+  const n = ex.menace.length;
+  if (!n || !L?.word) return [];
+  const memo = `${seed}:${Math.round(H)}:${n}:${ex.menace.map(Math.round).join(",")}`;
+  if (WORD_BOX.has(memo)) return WORD_BOX.get(memo);
+  const words = rumbleWords(L, seed, n);
+  const out = words.map((v, i) => {
+    const size = rumbleSize(H, i);
+    let w = Math.max(v.w.text.length, 4) * size * 0.75, h = size * 2.2;               // the estimate (LETR draws past its size)
+    if (L.measure) try {
+      const o = menaceOpts(H, v.key, i, ex.menace[i], ex.menaceEnd[i] ?? ex.menace[i] + 1000);
+      const m = L.measure(v.w.text, { ...v.w.play, ...o }), b = m?.standBox ?? m?.box;
+      if (b && Number.isFinite(b.x1 - b.x0) && b.x1 > b.x0) { w = b.x1 - b.x0; h = b.y1 - b.y0; }
+    } catch { /* the estimate */ }
+    return { w, h };
+  });
+  if (WORD_BOX.size > 24) WORD_BOX.clear();
+  WORD_BOX.set(memo, out);
+  return out;
+}
+export function wordBox(L, seed, ex, H) {
+  const b = wordBoxes(L, seed, ex, H);
+  return b.length ? { w: Math.max(...b.map((x) => x.w)), h: Math.max(...b.map((x) => x.h)) } : null;
+}
+/** A layer for words (and anything else that must ride a composition and leave with it). */
+export const layerEl = (cls = "") => el("div", `mth-in-wlayer ${cls}`.trim());
+
+/* ---------------- the ghost name: the NAME huge and hollow, scrolling behind (a designed field, motion in the hold) ---------------- */
+/** n rows of the name repeated, hollow (an outline in `color`), each row a long strip the look moves. -> [row el] */
+export function ghostRows(main, n, size, color, reps = 6) {
+  const rows = [];
+  const text = Array(Math.max(2, reps)).fill(main).join("  •  ");
+  for (let i = 0; i < n; i++) {
+    const row = el("div", "mth-in-ghost", text);
+    row.style.fontSize = px(size);
+    row.style.setProperty("--in-ghost", color);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/* ---------------- the caption box (the page's narration: the catchphrase in a box, no tail) ---------------- */
+export function captionEls(words) {
+  const caption = el("div", "mth-in-caption"), card = el("div", "mth-in-card"), quoteEl = el("div", "mth-in-cquote"), cover = el("div", "mth-in-ccover");
+  words.forEach((w, i) => { if (i) quoteEl.append(" "); quoteEl.append(el("span", "mth-in-word", w)); });
+  card.append(quoteEl, cover); caption.append(card);
+  return { caption, card, quoteEl, cover };
+}
+/** Fit the caption in room { left, right, top, bottom } (window px), at its top-left. -> { x, y, w, h } */
+export function layCaption(c, W, H, room) {
+  const qBase = Math.max(INTRO.quote.px, INTRO.quote.size * H), qFloor = Math.max(INTRO.quote.px, INTRO.quote.floor * H);
+  const pad = { x: 0.75, y: 0.55 };
+  const measure = (s) => {
+    c.quoteEl.style.fontSize = px(s);
+    c.quoteEl.style.maxWidth = px(Math.max(60, room.right - room.left - 2 * pad.x * s)); c.quoteEl.style.width = "max-content";
+    return { w: c.quoteEl.offsetWidth + 2 * pad.x * s, h: c.quoteEl.offsetHeight + 2 * pad.y * s };
+  };
+  const q = fitQuote(measure, { w: room.right - room.left, h: room.bottom - room.top }, qBase, qFloor);
+  const m = measure(q.size);
+  const x = room.left, y = room.top;
+  Object.assign(c.caption.style, { left: px(x), top: px(y), width: px(m.w), height: px(m.h) });
+  Object.assign(c.quoteEl.style, { left: px(pad.x * q.size), top: px(pad.y * q.size) });
+  c.caption.style.setProperty("--in-cbw", px(Math.max(3, H * 0.004)));
+  return { x, y, w: m.w, h: m.h };
 }
 
 // one bake step per idle slot; while another show is on screen only a slot it leaves free, never forced (wave 2 T8)

@@ -201,8 +201,10 @@ await test("P4: the looks call the same impact spec in prepare and at the mount;
   const intro = ["look-intro.mjs", "intro-kit.mjs"].map((f) => readFileSync(new URL(`../scripts/spectacle/${f}`, import.meta.url), "utf8")).join("\n");
   assert.match(vs, /ahead\.call\(showId, I, \{ \.\.\.vsImpact\(seed\), subject: vsAnchor\(place\) \}/);
   assert.match(vs, /I\.play\(\{ \.\.\.vsImpact\(seed\), subject: anchor, parent: fx, blowAt: startPage \+ C \}\)/);
-  assert.match(intro, /ahead\.call\(showId, I, \{ \.\.\.hitSpec\(String\(showId\)\), subject: box \}/);
-  assert.match(intro, /I\.play\(\{ \.\.\.hitSpec\(seed\), subject: anchor, parent: fx, blowAt: startPage \+ tl\.clashMs \}\)/);
+  // v2: each variant its own impact (V.impact, else the house one), round the same anchor box (hitBox) in prepare and mount
+  assert.match(intro, /ahead\.call\(showId, I, \{ \.\.\.hitSpec\(String\(showId\), V\.impact \?\? HIT_HOUSE\), subject: box \}/);
+  assert.match(intro, /titleHit\(ctx, fx, hitBox\(V, comp, g, lay\.titleBox, W, H\), seed, W, H, V\.impact \?\? HIT_HOUSE\)/);
+  assert.match(intro, /I\.play\(\{ \.\.\.hitSpec\(seed, impact\), subject: anchor, parent: fx, blowAt: startPage \+ tl\.clashMs \}\)/);
   assert.match(vs, /const contact = contactOf\(L, opts\)/);
   assert.match(vs, /contactOf\(L, vsWordOpts\(place, seed, tl, reduced\)\)/, "prepare measures the word with the mount's options");
   const player = readFileSync(new URL("../scripts/spectacle/player.mjs", import.meta.url), "utf8");

@@ -54,26 +54,34 @@ export function introBeats(tableMs, reduced = false) {
 /** The hold's pieces after the title hit, from the normalised timeline (pure; the look plays them):
  *  balloonAt  the speech balloon pops (later in a longer intro, after the title has been read);
  *  wordMs     the catchphrase is lettered word by word, wordMs apart (0 = all at once: short hold or one word);
- *  beats      [ms] title re-stamps with a camera kick, after the balloon has been read (none in a short hold);
- *  menace     [ms] with the JoJo pose: rumble words rising one by one beside the figure (none without the pose).
+ *  beats      [ms] the hold's own beats (each variant plays its own action on them: a re-stamp and a camera kick, a
+ *             ripple through the letters, the panels jolting): scheduled over the hold ON THEIR OWN, never from the
+ *             room left after reading (judge 2026-11-26: at 3.0 / 4.5 s no beat ever fired), so 3.0 s has two, 4.5 s
+ *             three and 8 s six; beatMs = one beat's length;
+ *  menace     [ms] with the JoJo pose: the rumble words, the first right after the hit, the next on every other beat
+ *             (each REPLACES the one before: at most two on screen, the old one leaving while the new one lands);
+ *  menaceEnd  [ms] when each rumble word must have started its exit (the next one's arrival, the last: the exit).
  *  The static version has none of them (everything stands from the start). */
-export const INTRO_HOLD = Object.freeze({ beatMs: 420, beatGap: 1700, menaceGap: 700, menaceSpan: 1900, menaceMax: 3, wordMax: 140, typeShare: 0.3 });
+export const INTRO_HOLD = Object.freeze({ beatMs: 420, after: 750, before: 380, gap: 1000, beatMax: 6, menaceAt: 420, menaceMax: 4, wordMax: 140, typeShare: 0.3 });
+export function holdBeats(tl) {
+  if (!tl || tl.reduced) return [];
+  const C = tl.clashMs, X = tl.exitMs, a = C + INTRO_HOLD.after, b = X - INTRO_HOLD.before;
+  if (b < a) return X - C > 900 ? [Math.round((C + X) / 2)] : [];
+  const n = Math.min(INTRO_HOLD.beatMax, Math.round((b - a) / INTRO_HOLD.gap) + 1);
+  return n === 1 ? [Math.round((a + b) / 2)] : Array.from({ length: n }, (_, i) => Math.round(a + ((b - a) * i) / (n - 1)));
+}
 export function introExtras(tl, { words = 0, pose = false } = {}) {
-  const out = { balloonAt: (tl?.clashMs ?? 0) + 290, wordMs: 0, beats: [], menace: [] };
+  const out = { balloonAt: (tl?.clashMs ?? 0) + 290, wordMs: 0, beats: [], menace: [], menaceEnd: [] };
   if (!tl || tl.reduced) return out;
   const k = lengthShare("intro", tl.endMs), C = tl.clashMs, X = tl.exitMs;
   out.balloonAt = Math.round(C + 290 + 260 * k);
   const typeMs = Math.max(0, Math.min(INTRO_HOLD.wordMax * Math.max(0, words - 1), (X - out.balloonAt) * INTRO_HOLD.typeShare));
   out.wordMs = words > 1 && typeMs >= 60 * (words - 1) ? Math.round(typeMs / (words - 1)) : 0;
-  const read = out.balloonAt + 280 + out.wordMs * Math.max(0, words - 1) + 500;   // the quote has landed and been read
-  const room = X - 450 - INTRO_HOLD.beatMs - read;
-  const n = Math.min(3, Math.max(0, Math.floor((room + INTRO_HOLD.beatMs) / INTRO_HOLD.beatGap)));
-  for (let i = 0; i < n; i++) out.beats.push(Math.round(read + (room * (i + 0.5)) / n));
-  if (pose) {                                         // spread over the hold (a longer hold: further apart, up to menaceSpan)
-    const a = C + 420, last = X - 900;
-    const n2 = last < a ? 0 : Math.min(INTRO_HOLD.menaceMax, Math.floor((last - a) / INTRO_HOLD.menaceGap) + 1);
-    const step = n2 > 1 ? Math.min(INTRO_HOLD.menaceSpan, (last - a) / (n2 - 1)) : 0;
-    for (let i = 0; i < n2; i++) out.menace.push(Math.floor(a + step * i));
+  out.beats = holdBeats(tl);
+  if (pose) {
+    const first = C + INTRO_HOLD.menaceAt;
+    if (first <= X - 700) out.menace = [first, ...out.beats.filter((b, i) => i % 2 === 1 && b > first + 700 && b <= X - 450)].slice(0, INTRO_HOLD.menaceMax);
+    out.menaceEnd = out.menace.map((t, i) => (i + 1 < out.menace.length ? out.menace[i + 1] + 120 : X - 120));
   }
   return out;
 }
@@ -227,6 +235,8 @@ export function variantBeats(id, tableMs, reduced = false) {
 /** The ribbon's centre line for a composition's ribbon spec { x, y, deg, rise, dir } (dir 1 = rising to the right, the
  *  original; -1 = rising to the left): y at x, the angle (deg, negative = rising to the right) and the centre point. */
 export function ribbonAt(W, H, r) {
+  // drop's SPINE: a ribbon standing up the left edge, read top to bottom (its plate on the window side), span = its length
+  if (r.spine) return { slope: 0, deg: r.deg, cos: 1, cx: r.x * W, cy: r.y * H, span: r.len * H, spine: true, y: () => r.y * H };
   const s = slopeOf(r.deg, r.rise, W, H), dir = r.dir === -1 ? -1 : 1;
   const cx = r.x * W, cy = r.y * H;
   return { slope: s * dir, deg: -(dir * Math.atan(s) * 180) / Math.PI, cos: Math.cos(Math.atan(s)), cx, cy, y: (x) => cy + (cx - x) * s * dir };
@@ -243,7 +253,7 @@ export function pillarGeom(W, H, pad = 0) {
 /** The comic page: a slanted vertical gutter between the left column and the big right panel, and (with a quote) a
  *  slanted gutter across the left column: P1 (left top, the close-up), P3 (left bottom, the balloon), P2 (right, the figure).
  *  col: the column gutter's x share at the top / bottom; row: the row gutter's y share at the left edge / at the column. */
-export const PAGE = Object.freeze({ col: [0.43, 0.38], row: [0.43, 0.385] });
+export const PAGE = Object.freeze({ col: [0.43, 0.38], row: [0.34, 0.31] });
 export function pageGeom(W, H, quote = true, pad = 0) {
   const gx = (y) => (PAGE.col[0] + (PAGE.col[1] - PAGE.col[0]) * (y / Math.max(1, H))) * W;    // the column gutter at y
   const xr = gx(PAGE.row[1] * H);                                                             // where the row gutter meets it
@@ -269,15 +279,22 @@ export function pageGeom(W, H, quote = true, pad = 0) {
  */
 export function introComposition(id, W, H, { quote = true } = {}) {
   if (id === "drop") {
-    const P = pillarGeom(W, H);
+    // judge 2026-11-26: the left half was bare map under the lettering. Now the left field is the variant's own (an ink
+    // field with falling streaks), the NAME stands up a SPINE at the left edge parallel to the pillar (read top to bottom,
+    // the title plate at its top on the field side), the balloon hangs in the field left of the face, the rumble words sit
+    // in the field under it.
+    const P = pillarGeom(W, H), lean = (Math.atan2((PILLAR.top[0] - PILLAR.bottom[0]) * W, H) * 180) / Math.PI;
+    const sx = 0.075 * W, spineR = sx + 0.11 * H;
     return {
       id, pillar: P, fig: { cx: 0.705, top: 0.055, h: 1.0, maxW: 0.5, floor: () => 1.02 * H },
       frame: { x: P.left(H), y: 0, w: P.right(0) - P.left(H), h: 0.94 * H, fade: "bottom", head: [0.5, 0.3] },
       focus: (h) => ({ x: clamp(h.x, P.left(h.y) + 0.06 * W, P.right(h.y) - 0.06 * W), y: Math.max(0.12 * H, h.y) }),
-      ribbon: { x: 0.4, y: 0.755, deg: 7, rise: 0.2, dir: -1 },
-      text: (g) => ({ from: 0.045 * W, to: clamp(g.x + g.w * 0.28, 0.44 * W, 0.6 * W), align: "left" }),
-      balloon: (g, head) => ({ side: "left", left: 0.035 * W, right: Math.min(head.x - 0.035 * W, 0.62 * W), top: 0.04 * H }),
-      menace: (g) => ({ left: 0.04 * W, right: Math.max(0.3 * W, g.x + g.w * 0.08) })
+      ribbon: { spine: true, x: sx / W, y: 0.5, deg: 90 + lean, len: 1.6 },
+      text: () => ({ from: sx - 0.38 * H, to: sx + 0.4 * H, align: "center" }),
+      balloon: (g, head) => ({ side: "left", left: spineR + 0.035 * W, right: Math.min(head.x - 0.035 * W, 0.62 * W), top: 0.04 * H, bottom: () => 0.46 * H }),
+      field: (y) => P.left(y),                                          // the field's right edge (the pillar's left edge)
+      menace: (g) => ({ left: spineR + 0.03 * W, right: P.left(0.7 * H) - 0.02 * W, top: 0.3 * H, bottom: 0.95 * H }),
+      hit: (g, box) => ({ x: P.left(0.84 * H), y: 0.84 * H })              // the landing: the pillar's foot
     };
   }
   if (id === "smash") {
@@ -294,7 +311,8 @@ export function introComposition(id, W, H, { quote = true } = {}) {
         return roomR >= roomL ? { side: "right", left: Math.max(head.x + clear, 0.4 * W), right: 0.965 * W, top: 0.04 * H }
           : { side: "left", left: 0.035 * W, right: Math.min(head.x - clear, 0.6 * W), top: 0.04 * H };
       },
-      menace: (g) => ({ left: 0.04 * W, right: Math.max(0.28 * W, g.x + g.w * 0.08) })
+      menace: () => ({ left: 0.03 * W, right: 0.97 * W, top: 0.05 * H, bottom: 0.74 * H }),
+      hit: (g) => ({ x: (g.face ?? g.head).x, y: (g.face ?? g.head).y })   // the hit lands on the eyes the slit showed
     };
   }
   if (id === "page") {
@@ -309,7 +327,9 @@ export function introComposition(id, W, H, { quote = true } = {}) {
       // the balloon sits in P3 (below the row gutter, left of the column gutter); no quote = no P3
       balloon: () => ({ side: "right", left: 0.035 * W, right: P.gx(0.6 * H) - 0.035 * W, top: (P.gy ? P.gy(0) : 0) + 0.06 * H, inPanel: true }),
       // the rumble words in the figure's panel, left of the figure (the figure fills the right edge: no room there)
-      menace: (g) => ({ left: P.gx(0.5 * H) + 0.02 * W, right: Math.max(P.gx(0.5 * H) + 0.2 * W, g.x + g.w * 0.4) })
+      menace: () => ({ left: P.gx(0) + 0.015 * W, right: 0.985 * W, top: 0.04 * H, bottom: 0.78 * H }),
+      menace3: () => (P.p3 ? { left: 0.03 * W, right: P.gx(0.8 * H) - 0.03 * W, top: P.meet.y + 0.03 * H, bottom: 0.8 * H } : null),
+      hit: () => (P.meet ? { x: P.meet.x, y: P.meet.y } : { x: P.gx(0.42 * H), y: 0.42 * H })   // the gutters' junction: the page is struck
     };
   }
   // the original cut-in
@@ -320,8 +340,11 @@ export function introComposition(id, W, H, { quote = true } = {}) {
     focus: (h) => ({ x: h.x, y: Math.max(band.top(h.x) + 0.1 * H, h.y) }),
     ribbon: { x: INTRO.ribbon.x, y: INTRO.ribbon.y, deg: INTRO.ribbon.deg, rise: INTRO.ribbon.rise, dir: 1 },
     text: (g) => ({ from: Math.max(INTRO.text.from * W, Math.min(g.x + g.w * 0.82, 0.55 * W)), to: INTRO.text.to * W, align: "left" }),
-    balloon: (g, head) => ({ side: "right", left: Math.max(head.x + 0.04 * W, 0.4 * W), right: 0.965 * W, top: 0.035 * H }),
-    menace: () => ({ left: 0, right: W * 0.68 })
+    // the balloon inside the band (judge: the portrait's balloon straddled the band's upper edge, half over the map)
+    balloon: (g, head) => { const left = Math.max(head.x + 0.04 * W, 0.4 * W); return { side: "right", left, right: 0.965 * W, top: band.top(left) + 0.03 * H }; },
+    band,
+    menace: (g) => ({ left: g.x + g.w * 0.3, right: 0.97 * W, top: band.top(0.6 * W) + 0.03 * H, bottom: band.bottom(0.9 * W) - 0.02 * H }),
+    hit: (g, box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
   };
 }
 

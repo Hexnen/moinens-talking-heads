@@ -164,23 +164,30 @@ await test("VS beats scale over the range: clash early (<= 1.3 s), entrance and 
   assert.equal(VL.vsSurges(T.normalizeTimeline(VL.vsBeats(10000), 10000)).length, 3);
 });
 
-await test("intro beats scale: title hit early, balloon after the title, the quote word by word, beats after it, menace only with the pose", () => {
+await test("intro beats scale: title hit early, balloon after the title, the quote word by word, hold beats of their own over the hold, menace only with the pose", () => {
   for (let ms = S.LENGTH.intro.min; ms <= S.LENGTH.intro.max; ms += 250) for (const pose of [false, true]) {
     const tl = T.normalizeTimeline(IL.introBeats(ms), ms);
     assert.ok(tl.enterMs <= tl.clashMs && tl.clashMs <= 900 && tl.clashMs <= tl.exitMs && tl.endMs === ms);
     const ex = IL.introExtras(tl, { words: 4, pose });
     assert.ok(ex.balloonAt > tl.clashMs + 200 && ex.balloonAt + 280 + ex.wordMs * 3 < tl.exitMs, JSON.stringify({ ms, ex }));
-    for (const b of ex.beats) assert.ok(b > ex.balloonAt + 280 + ex.wordMs * 3 && b + IL.INTRO_HOLD.beatMs <= tl.exitMs - 400, JSON.stringify({ ms, b }));
+    // v2 (judge 2026-11-26): the beats are the hold's own, never waiting for the reading (they never fired at 3.0 / 4.5 s)
+    assert.ok(ex.beats.length >= 1, JSON.stringify({ ms, ex }));
+    for (const b of ex.beats) assert.ok(b >= tl.clashMs + 600 && b <= tl.exitMs - IL.INTRO_HOLD.before + 1, JSON.stringify({ ms, b }));
+    for (let i = 1; i < ex.beats.length; i++) assert.ok(ex.beats[i] - ex.beats[i - 1] >= IL.INTRO_HOLD.beatMs + 100, JSON.stringify({ ms, beats: ex.beats }));
     if (!pose) assert.deepEqual(ex.menace, []);
-    else { assert.ok(ex.menace.length >= 1); for (const t of ex.menace) assert.ok(t > tl.clashMs && t <= tl.exitMs - 900 + 1e-9); }
+    else {
+      assert.ok(ex.menace.length >= 1 && ex.menace.length === ex.menaceEnd.length);
+      for (const [i, t] of ex.menace.entries()) assert.ok(t > tl.clashMs && t <= tl.exitMs - 450 + 1e-9 && ex.menaceEnd[i] > t + 500 && ex.menaceEnd[i] <= tl.exitMs - 120 + 1e-9, JSON.stringify({ ms, ex }));
+    }
     const st = T.normalizeTimeline(IL.introBeats(ms, true), ms, true);
     assert.equal(st.clashMs, tl.clashMs);
     const sx = IL.introExtras(st, { words: 4, pose });
     assert.deepEqual([sx.wordMs, sx.beats, sx.menace], [0, [], []], "static: none");
   }
   const d = IL.introExtras(T.normalizeTimeline(IL.introBeats(4500), 4500), { words: 4, pose: true });
-  assert.ok(d.wordMs > 0 && d.menace.length === 3, JSON.stringify(d));
-  assert.equal(IL.introExtras(T.normalizeTimeline(IL.introBeats(8000), 8000), { words: 4 }).beats.length, 2);
+  assert.ok(d.wordMs > 0 && d.menace.length === 2 && d.beats.length === 3, JSON.stringify(d));
+  assert.equal(IL.introExtras(T.normalizeTimeline(IL.introBeats(3000), 3000), { words: 8 }).beats.length, 2, "the world's 3.0 s: two beats");
+  assert.equal(IL.introExtras(T.normalizeTimeline(IL.introBeats(8000), 8000), { words: 4 }).beats.length, 6);
 });
 
 /* ---------------- the looks' mount over the range ---------------- */

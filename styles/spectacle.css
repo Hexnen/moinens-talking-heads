@@ -233,5 +233,37 @@
 .mth-in-barline { position: absolute; left: 0; right: 0; background: #fffdf3; }
 .mth-in-bar.is-top .mth-in-barline { bottom: 0; box-shadow: 0 max(3px, .4vh) 0 var(--in-accent); }
 .mth-in-bar.is-bot .mth-in-barline { top: 0; box-shadow: 0 calc(-1 * max(3px, .4vh)) 0 var(--in-accent); }
+/* v2 (dev/intro-variants-v2.md): a layer for the rumble words inside a variant's composition (they leave with it) */
+.mth-in-wlayer { position: absolute; inset: 0; pointer-events: none; }
+/* cut-in: the NAME huge and hollow, scrolling behind the figure in the band */
+.mth-in-ghosts { position: absolute; inset: 0; pointer-events: none; }
+.mth-in-ghost {
+  position: absolute; white-space: nowrap; line-height: 1; text-transform: uppercase; letter-spacing: .02em;
+  font-family: Titles, Comic, "Arial Narrow", sans-serif; color: transparent;
+  -webkit-text-stroke: max(2px, .014em) var(--in-ghost); opacity: .6; will-change: transform;
+}
+/* drop: the dark field left of the pillar, speed streaks falling through it */
+.mth-in-field { position: absolute; inset: 0; will-change: transform; }
+.mth-in-clip.is-field, .mth-in-clip.is-dark { background: var(--in-dark); }
+.mth-in-streaks { position: absolute; left: 0; top: 0; overflow: visible; will-change: transform; }
+/* smash: the glint sweeping across the slit before the hit */
+.mth-in-gleam {
+  position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; will-change: transform, opacity;
+  background: rgb(255 253 243 / .8);
+}
+/* smash: the splash's speed lines (three sets flipped in turn: a boil) */
+.mth-in-speeds { position: absolute; inset: 0; pointer-events: none; opacity: .5; }
+.mth-in-speed { position: absolute; left: 0; top: 0; opacity: 0; will-change: opacity; }
+/* page: the narration caption (a box, no tail), its text wiped on by a cover sliding off to the right */
+.mth-in-caption { position: absolute; pointer-events: none; }
+.mth-in-card {
+  position: absolute; inset: 0; overflow: hidden; background: #fff3b0; border: var(--in-cbw) solid #0b0d16;
+  box-shadow: max(4px, .5vh) max(4px, .5vh) 0 var(--in-accent); transform: rotate(-1.5deg); will-change: transform, opacity;
+}
+.mth-in-cquote {
+  position: absolute; text-align: left; line-height: 1.14; text-transform: uppercase;
+  font-family: Comic, Titles, sans-serif; font-weight: bold; color: #0b0d16; overflow-wrap: anywhere;
+}
+.mth-in-ccover { position: absolute; inset: 0; background: #fff3b0; transform: scaleX(0); transform-origin: 100% 50%; will-change: transform; }
 /* the intro window: the variant row's eye */
 .mth-intro-form .mth-in-vprev { flex: 0 0 auto; width: auto; padding: 0 .6em; }
