@@ -167,22 +167,43 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 /* UX N1: the window has a size bounded by the screen; the body scrolls, the bar (pending, estimate, actions) stays under it */
 .mth-workshop { max-height: calc(100vh - 16px); }
 .mth-workshop .window-content { display: flex; flex-direction: column; gap: 0; min-height: 0; overflow: hidden; padding-bottom: 0.5rem; }
-.mth-workshop .mth-ws-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 4px; }
+.mth-workshop .mth-ws-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 4px;
+  container: mth-ws / inline-size; }
 .mth-workshop .mth-ws-bar { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; padding-top: 6px; margin-top: 4px; border-top: 1px solid var(--color-border, #7a7971); }
 .mth-workshop .mth-ws-bar .form-footer { margin: 0; display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px; }
 .mth-workshop .mth-ws-bar .form-footer button { flex: 1 1 auto; width: auto; }
 .mth-workshop .mth-ws-bar .notification, .mth-workshop .mth-ws-bar .hint { margin: 0; }
+/* layout pass 2026-11-26: the head is the portrait + a column of the recipe line, the depth line and the notes */
 .mth-workshop .mth-ws-head { display: flex; gap: 0.75rem; align-items: flex-start; }
-.mth-workshop .mth-ws-src { flex: 0 0 96px; display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-11, 11px); }
-.mth-workshop .mth-ws-src img { width: 96px; height: auto; border: none; border-radius: 4px; }
-.mth-workshop .mth-ws-about p { margin: 0 0 0.25rem; }
-.mth-workshop .mth-ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.5rem; }
-.mth-workshop .mth-ws-tile { display: flex; flex-direction: column; gap: 3px; padding: 4px; border: 1px solid var(--color-border, #7a7971); border-radius: 6px; }
+.mth-workshop .mth-ws-src { flex: 0 0 64px; display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-11, 11px); line-height: 1.2; }
+.mth-workshop .mth-ws-src img { width: 64px; height: auto; border: none; border-radius: 4px; }
+.mth-workshop .mth-ws-about { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mth-workshop .mth-ws-about p { margin: 0; }
+/* the sections' long explanations sit behind a "?" by their titles */
+.mth-workshop .mth-ws-help { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 2px; vertical-align: -2px; border-radius: 50%;
+  font-size: 13px; font-weight: normal; opacity: 0.7; cursor: help; }
+.mth-workshop .mth-ws-help:hover, .mth-workshop .mth-ws-help:focus-visible { opacity: 1; outline: 2px solid var(--color-warm-2, #ee9b3a); outline-offset: 1px; }
+#tooltip.mth-ws-help-tip, .locked-tooltip.mth-ws-help-tip { max-width: 420px; text-align: start; line-height: 1.4; }
+.mth-workshop fieldset { margin: 0; }
+.mth-workshop .mth-ws-exprs { container: mth-ws-exprs / inline-size; padding: 4px 8px 8px; }
+/* the 9 tiles in one row in a wide window, 5 + 4 in a middle one, 3 x 3 in a narrow one; thumbnails in the set's own shape */
+.mth-workshop .mth-ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+@container mth-ws-exprs (min-width: 560px) and (max-width: 989px) { .mth-workshop .mth-ws-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@container mth-ws-exprs (max-width: 559px) { .mth-workshop .mth-ws-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.mth-workshop .mth-ws-tile { display: flex; flex-direction: column; gap: 3px; padding: 4px; min-width: 0; border: 1px solid var(--color-border, #7a7971); border-radius: 6px; }
+.mth-workshop .mth-ws-tile .mth-ws-pick { gap: 3px; font-size: var(--font-size-13, 13px); }
+.mth-workshop .mth-ws-tile .mth-ws-pick input { flex: 0 0 auto; margin: 0; }
+.mth-workshop .mth-ws-tile .mth-ws-name { min-width: 0; line-height: 1.15; hyphens: manual; }
+.mth-workshop .mth-ws-tile .mth-ws-name em { font-weight: normal; font-size: var(--font-size-11, 11px); }
+.mth-workshop .mth-ws-tile .mth-ws-row select { flex: 1 1 100%; }
+.mth-workshop .mth-ws-tile .mth-ws-row { gap: 2px; }
+.mth-workshop .mth-ws-tile .mth-ws-row button { width: 23px; height: 23px; line-height: 21px; font-size: 11px; }
+.mth-workshop .mth-ws-clip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mth-workshop .mth-ws-tile.is-selected { outline: 2px solid var(--color-warm-2, #ee9b3a); }
 .mth-workshop .mth-ws-tile.is-failed .mth-ws-status, .mth-workshop .mth-ws-warn { color: var(--color-level-error, #c33); }
 .mth-workshop .mth-ws-tile.is-oldAnchor .mth-ws-status, .mth-workshop .mth-ws-tile.is-flat .mth-ws-status { color: var(--color-level-warning, #c80); }
 .mth-workshop .mth-ws-pick { display: flex; align-items: center; gap: 4px; font-weight: bold; }
-.mth-workshop .mth-ws-thumb { aspect-ratio: 9 / 16; display: grid; place-items: center; overflow: hidden; border-radius: 4px;
+.mth-workshop .mth-ws-thumb { aspect-ratio: var(--mth-ar, 0.6667); display: grid; place-items: center; overflow: hidden; border-radius: 4px;
   background: repeating-conic-gradient(#8884 0 25%, #fff2 0 50%) 0 0 / 16px 16px; }
 .mth-workshop .mth-ws-thumb img { width: 100%; height: 100%; object-fit: contain; border: none; }
 .mth-workshop .mth-ws-thumb i { font-size: 2rem; opacity: 0.4; }
@@ -197,6 +218,11 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-est .aiimg-kit-chip { margin: 0 2px; }
 .mth-workshop .mth-ws-wallet { padding: 2px 0; }
 /* ai-gen UX phase 4: the recipe line ("Przepis: X … [Zmień…]"); the old settings fieldset opens under it */
+/* the old settings: two columns when the window is wide */
+.mth-workshop .mth-ws-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px 16px; }
+.mth-workshop .mth-ws-settings > legend { grid-column: 1 / -1; }
+.mth-workshop .mth-ws-settings .form-group { margin: 0; }
+@container mth-ws (min-width: 760px) { .mth-workshop .mth-ws-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mth-workshop .mth-ws-recipe { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 6px; border: 1px solid var(--color-border, #7a7971); border-radius: 6px; }
 .mth-workshop .mth-ws-recipe label { font-weight: bold; flex: 0 0 auto; }
 .mth-workshop .mth-ws-recipe select { flex: 0 1 180px; min-width: 120px; }
@@ -211,21 +237,39 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-strip .hint, .mth-workshop .mth-ws-strip .notification { margin: 0; }
 .mth-workshop .mth-ws-strip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .mth-workshop .mth-ws-strip-head .mth-ws-row { margin-left: auto; }
-.mth-workshop .mth-ws-strip-now { aspect-ratio: 4 / 1; display: grid; place-items: center; overflow: hidden; border-radius: 4px; background: #0006; }
+/* layout pass 2026-11-26: the pick, the status and the buttons on the first line, the info / reference lines under it */
+.mth-workshop .mth-ws-strip-head > .mth-ws-info { order: 2; flex: 1 1 100%; }
+.mth-workshop .mth-ws-strip-head > .mth-ws-row { order: 1; }
+/* the run confirmation: one rhythm instead of the dialog's 16 px gap plus each paragraph's own margins */
+.mth-ws-confirm .dialog-content { gap: 8px; }
+.mth-ws-confirm .dialog-content > p, .mth-ws-confirm .dialog-content > ul { margin: 0; }
+.mth-ws-confirm .dialog-content > ul { padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }
+/* layout pass 2026-11-26: the strip and the pose side by side in a wide window, one under the other in a narrow one */
+.mth-workshop .mth-ws-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; align-items: start; }
+.mth-workshop .mth-ws-col { min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+@container mth-ws (min-width: 900px) { .mth-workshop .mth-ws-pair { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
+.mth-workshop .mth-ws-pair fieldset { min-width: 0; }
+.mth-workshop .mth-ws-strip-body { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.mth-workshop .mth-ws-strip-body > .mth-ws-crop { flex: 0 1 220px; }
+.mth-workshop .mth-ws-strip-side { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mth-workshop .mth-ws-strip-now { aspect-ratio: 4 / 1; width: 100%; max-width: 560px; display: grid; place-items: center; overflow: hidden; border-radius: 4px; background: #0006; }
+.mth-workshop .mth-ws-strip-now.is-empty { aspect-ratio: auto; padding: 6px 8px; place-items: center start; }
 .mth-workshop .mth-ws-strip-now img { width: 100%; height: 100%; object-fit: cover; border: none; }
-.mth-workshop .mth-ws-crop { --c: 0.44; --band: 0.375; position: relative; width: min(100%, 420px); aspect-ratio: 3 / 2; overflow: hidden; border-radius: 4px; }
+.mth-workshop .mth-ws-crop { --c: 0.44; --band: 0.375; position: relative; width: min(100%, 220px); aspect-ratio: 3 / 2; overflow: hidden; border-radius: 4px; }
 .mth-workshop .mth-ws-crop img { display: block; width: 100%; height: 100%; object-fit: fill; border: none; }
 .mth-workshop .mth-ws-band { position: absolute; left: 0; right: 0; top: calc((var(--c) - var(--band) / 2) * 100%); height: calc(var(--band) * 100%);
   outline: 2px solid var(--color-warm-2, #ee9b3a); box-shadow: 0 0 0 999px rgb(0 0 0 / 0.6); pointer-events: none; }
 .mth-workshop .mth-ws-crop-row { align-items: center; gap: 6px; }
-.mth-workshop .mth-ws-crop-row input[type=range] { flex: 1 1 160px; max-width: 320px; }
+.mth-workshop .mth-ws-crop-row input[type=range] { flex: 1 1 120px; max-width: 320px; }
 .mth-workshop .mth-ws-row button.mth-ws-wide { width: auto; padding: 0 8px; }
 /* Character intro pose panel: the current cut-out pose (2 : 3) on a checkerboard, and the history as small buttons */
 .mth-workshop .mth-ws-pose-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
 .mth-workshop .mth-ws-pose-now, .mth-workshop .mth-ws-pose-old {
   aspect-ratio: 2 / 3; display: grid; place-items: center; overflow: hidden; border-radius: 4px;
   background: repeating-conic-gradient(#0005 0 25%, #fff2 0 50%) 0 0 / 16px 16px; }
-.mth-workshop .mth-ws-pose-now { width: min(100%, 200px); }
+.mth-workshop .mth-ws-pose-now { flex: 0 0 auto; width: min(100%, 150px); }
+.mth-workshop .mth-ws-pose-now.is-empty { width: min(100%, 110px); padding: 6px; text-align: center; }
+.mth-workshop .mth-ws-pose-side { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .mth-workshop .mth-ws-pose-now img, .mth-workshop .mth-ws-pose-old img { width: 100%; height: 100%; object-fit: contain; border: none; }
 .mth-workshop .mth-ws-pose-hist { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; max-width: 100%; }
 .mth-workshop .mth-ws-pose-hist .hint { flex: 0 0 100%; }
@@ -250,10 +294,15 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 
 /* VS manual eye frame (workshop, expr/eyes.mjs): the VS picture, a 4 : 1 frame dragged over the eyes with the strip's
    eye marks, and the band it gives */
-.mth-workshop .mth-ws-eyes-box { margin-top: 10px; padding-top: 8px; border-top: 1px solid #fff2; }
-.mth-workshop .mth-ws-eyes-title { margin: 0 0 4px; font-size: 1em; border: none; }
+.mth-workshop .mth-ws-eyes-box { padding: 4px 8px; border: 1px solid var(--color-border, #7a7971); border-radius: 6px; }
+.mth-workshop .mth-ws-eyes-box[open] { padding-bottom: 8px; }
+.mth-workshop .mth-ws-eyes-box > summary { cursor: pointer; padding: 2px 0; }
+.mth-workshop .mth-ws-eyes-box[open] > summary { margin-bottom: 6px; }
+.mth-workshop .mth-ws-eyes-box[open] .mth-ws-eyes-sum { display: none; }
+.mth-workshop .mth-ws-eyes-sum { margin-left: 6px; }
+.mth-workshop .mth-ws-eyes-title { font-weight: bold; }
 .mth-workshop .mth-ws-eyes { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
-.mth-workshop .mth-ws-eyes-view { flex: 0 0 auto; max-width: min(100%, 380px); max-height: 380px; overflow: auto; border-radius: 4px;
+.mth-workshop .mth-ws-eyes-view { flex: 0 0 auto; max-width: min(100%, 320px); max-height: 320px; overflow: auto; border-radius: 4px;
   background: repeating-conic-gradient(#0003 0% 25%, #fff1 0% 50%) 0 0 / 16px 16px; }
 .mth-workshop .mth-ws-eyes-pic { position: relative; width: max-content; line-height: 0; cursor: crosshair; touch-action: none; user-select: none; overflow: hidden; }
 .mth-workshop .mth-ws-eyes-pic img { display: block; max-width: none; max-height: none; border: none; pointer-events: none; }
@@ -261,7 +310,7 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-eyes-pic.is-drawing .mth-ws-eyes-frame { border-style: dashed; }
 .mth-workshop .mth-ws-eyes-line { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed #ffe72acc; }
 .mth-workshop .mth-ws-eyes-mark { position: absolute; box-sizing: border-box; border: 2px solid #4ff4ff; border-radius: 50%; transform: translateY(0); box-shadow: 0 0 0 1px #000a; }
-.mth-workshop .mth-ws-eyes-side { flex: 1 1 220px; display: flex; flex-direction: column; gap: 6px; min-width: 200px; }
+.mth-workshop .mth-ws-eyes-side { flex: 1 1 170px; display: flex; flex-direction: column; gap: 6px; min-width: 170px; }
 .mth-workshop .mth-ws-eyes-prev { width: 100%; max-width: 420px; aspect-ratio: 4 / 1; height: auto; border-radius: 4px; background: #0b1a3a; }
 .mth-workshop .mth-ws-eyes-state { margin: 0; }
 .mth-workshop .mth-ws-eyes-frame b { position: absolute; width: 9px; height: 9px; background: #ffe72a; border: 1px solid #000; box-sizing: border-box; }
@@ -276,3 +325,8 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 /* ai-gen R-14: the pending line is one row (link, hint, a small "check now" at its end), not two */
 .mth-workshop .mth-ws-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .mth-workshop .mth-ws-pending > button[data-action="check"] { flex: 0 0 auto; width: auto; height: 24px; line-height: 22px; padding: 0 8px; margin-left: auto; }
+/* layout pass 2026-11-26, the intro window (scripts/spectacle/intro-config.mjs): the sampler's picture beside its controls, not
+   centred in a wide dark box (kept here, not in spectacle.css, which another workstream owns; same specificity, loads later) */
+.mth-intro-form .mth-ic-sampler { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+.mth-intro-form .mth-ic-sampler .mth-ic-stage { flex: 0 0 auto; min-width: 120px; background: #2b2e36; }
+.mth-intro-form .mth-ic-side { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }

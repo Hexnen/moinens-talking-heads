@@ -30,7 +30,11 @@ const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
 const t = (k, data) => (data ? game.i18n.format(`MTH.Gen.${k}`, data) : game.i18n.localize(`MTH.Gen.${k}`));
 const PREFS = "genPrefs";
+/** The eye frame tool's picture box at 1x (px; styles/module.css .mth-ws-eyes-view has the same number). */
+const EYES_VIEW = 320;
 const usd = (v) => `$${(Number(v) || 0).toFixed(3)}`;
+/** A section's long explanation behind a "?" next to its title (hover or keyboard focus shows it; layout pass 2026-11-26). */
+const helpIcon = (text) => `<span class="mth-ws-help" tabindex="0" role="img" aria-label="${esc(text)}" data-tooltip="${esc(text)}" data-tooltip-class="mth-ws-help-tip"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></span>`;
 /** A run's total for the GM: the known sum, "+ ?" when a part has no price (UX N3: never shown lower without a sign). */
 const usdTotal = (est) => `${usd(est.total)}${est.unknown?.length ? " + ?" : ""}`;
 /** The GM-facing name of an expression key (never the internal key: UX N9), the strip and the pose included. */
@@ -118,7 +122,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     classes: ["mth-workshop"],
     window: { title: "MTH.Gen.Title", icon: "fa-solid fa-face-smile", resizable: true },
-    position: { width: 860, height: 760 },
+    position: { width: 1100, height: 760 },
     actions: {
       generate: ExpressionWorkshop.#onGenerate,
       regen: ExpressionWorkshop.#onRegen,
@@ -197,7 +201,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (!app) {
       // UX N1: a fixed size bounded by the screen (the body scrolls, the estimate and the actions stay visible), never
       // "auto" (the window grew to 3000 px of content and clipped it)
-      const position = { width: Math.min(860, window.innerWidth - 32), height: Math.max(420, Math.min(1000, window.innerHeight - 48)) };
+      // layout pass 2026-11-26: wide enough for the 9 tiles in one row and the strip + pose side by side, as tall as the
+      // screen allows (no 1000 px ceiling: a 1440p screen shows the whole window without scrolling)
+      const position = { width: Math.min(1100, window.innerWidth - 32), height: Math.max(420, Math.min(1400, window.innerHeight - 48)) };
       app = new ExpressionWorkshop({ id: `mth-workshop-${a.id}`, position }, a);
       ExpressionWorkshop.#open.set(a.uuid, app);
     }
@@ -222,6 +228,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.stripCrop = null; // the band centre on the slider (null = the strip's own)
     this.eyesDraft = null; // the manual eye frame being set: {src, f (px on the picture), W, H, dirty} (eyes.mjs)
     this.eyesZoom = 1;     // the frame tool's picture zoom (1, 2, 4): small faces on whole figures
+    this.eyesOpen = null;  // the eye frame fold as the GM left it (null = by the state: open without a strip)
     this.hooks = [];
   }
 
@@ -328,7 +335,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
         img: it?.img ?? "", status, isAnchor: key === "neutral", unprocessed,
         level: this.#levelOf(key, it), catalog: !!CATALOG[key],
         selected: this.selected.has(key), canRevert: !!it?.history?.length, hasKeyed: !!it?.keyed,
-        info: it ? [it.model, it.quality, it.level ? `L${it.level}` : "", it.cost ? usd(it.cost) : ""].filter(Boolean).join(" · ") : ""
+        // the price first: a narrow tile clips the line's end (the whole line is in its tooltip)
+        info: it ? [it.cost ? usd(it.cost) : "", it.level ? `L${it.level}` : "", it.quality, it.model].filter(Boolean).join(" · ") : ""
       };
     });
     let est = null, estError = "";
@@ -530,7 +538,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (this.rendered) this.render();
   }
 
-  static #onRecipeMore() { this.moreOpen = !this.moreOpen; this.render(); }
+  static #onRecipeMore() { this.moreOpen = !this.moreOpen; this.#refit = true; this.render(); }
+  #refit = false;   // the next render fits the window's height again (settings opened / closed)
   static #onRecipes() { recipesApi()?.open?.({ id: this.recipe?.id }); }
 
   async _renderHTML(c) {
@@ -544,7 +553,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
           <span class="mth-ws-name">${esc(x.label)}${x.isAnchor ? ` <em>(${esc(t("Anchor"))})</em>` : ""}</span></label>
         <div class="mth-ws-thumb">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<i class="fa-solid fa-image"></i>`}</div>
         <div class="mth-ws-status">${statusPillFor(ui, x.status, statusText(x.status)) ?? esc(statusText(x.status))}</div>
-        ${x.info ? `<div class="mth-ws-info">${esc(x.info)}</div>` : ""}
+        ${x.info ? `<div class="mth-ws-info mth-ws-clip" data-tooltip="${esc(x.info)}">${esc(x.info)}</div>` : ""}
         <div class="mth-ws-row">
           ${x.catalog && !x.isAnchor ? `<select name="level-${esc(x.key)}" data-tooltip="${esc(t("Level.Hint"))}"${c.busy ? " disabled" : ""}>${LEVELS.map((l) => opt(l, t(`Level.${l}`), l === x.level)).join("")}</select>` : ""}
           ${c.gen ? `<button type="button" data-action="regen" data-key="${esc(x.key)}" data-tooltip="${esc(t(x.isAnchor ? "RegenAnchor" : "Regen"))}"${c.busy ? " disabled" : ""}><i class="fa-solid fa-rotate"></i></button>` : ""}
@@ -582,7 +591,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
       ? `<button type="button" class="mth-ws-linkbtn" data-action="pracownia" data-tooltip="${esc(t("PendingLinkTip"))}">${esc(t("PendingLink", { n: c.pend.length }))}</button> ${esc(t("PendingHint"))}`
       : esc(t("Pending", { n: c.pend.length }))}
       <button type="button" data-action="check">${esc(t("CheckNow"))}</button></p>` : "";
-    const settings = !c.gen ? `<p class="notification warning">${esc(t(c.noAigen ? "NoAigen" : "NoApi"))}</p>` : `${this.#recipeLineHTML(c)}
+    // layout pass 2026-11-26: the recipe line, the depth line and the notes sit beside the portrait; the old settings
+    // (behind "Zmień…" or always without recipes) open under that head, two columns wide
+    const settings = !c.gen ? "" : `
       <fieldset class="mth-ws-settings"${recipesApi() && !this.moreOpen ? " hidden" : ""}><legend>${esc(t("Settings"))}</legend>
         <div class="form-group"><label>${esc(t("Model"))}</label><div class="form-fields"><select name="model"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.provider}|${c.prefs.model}`)).join("")}</select></div></div>
         <div class="form-group"><label>${esc(t("Mode.label"))}</label><div class="form-fields"><select name="mode"${c.busy ? " disabled" : ""}>
@@ -607,11 +618,21 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const head = `
       <div class="mth-ws-head">
         <div class="mth-ws-src">${c.src ? `<img src="${esc(c.src)}" alt="">` : ""}<span>${esc(t("Source"))}${c.canvas ? ` · ${c.canvas.w}×${c.canvas.h}` : ""}</span></div>
-        <div class="mth-ws-about"><p>${esc(t("About"))}</p>${c.set.anchor ? "" : `<p class="hint">${esc(t("NoAnchorYet"))}</p>`}${!c.src ? `<p class="notification warning">${esc(t("NoPortrait"))}</p>` : ""}</div>
+        <div class="mth-ws-about">${c.gen ? this.#recipeLineHTML(c) : `<p class="notification warning">${esc(t(c.noAigen ? "NoAigen" : "NoApi"))}</p>`}${depthLine}
+          ${c.set.anchor ? "" : `<p class="hint">${esc(t("NoAnchorYet"))}</p>`}${!c.src ? `<p class="notification warning">${esc(t("NoPortrait"))}</p>` : ""}</div>
       </div>`;
+    // the canvas' own shape for the thumbnails (a 2 : 3 set gets 2 : 3 tiles, no empty band); kept between 1 : 2 and 1 : 1
+    const ar = c.canvas?.w && c.canvas?.h ? Math.min(1, Math.max(0.5, c.canvas.w / c.canvas.h)) : 2 / 3;
+    const exprs = `
+      <fieldset class="mth-ws-exprs"><legend>${esc(t("GridTitle"))} ${helpIcon(t("About"))}</legend>
+        <div class="mth-ws-grid" style="--mth-ar:${ar.toFixed(4)}">${tiles}</div>
+      </fieldset>`;
     const div = document.createElement("div");
     // UX N1: the body scrolls inside a window bounded by the screen; the estimate and the actions stay in a bar under it
-    div.innerHTML = `<div class="mth-ws-body">${head}${settings}${depthLine}${thenFailed}<div class="mth-ws-grid">${tiles}</div>${this.#stripHTML(c)}${this.#poseHTML(c)}</div>
+    // layout pass 2026-11-26: the strip and the pose share one row when the window is wide enough; the eye frame (used
+    // only without a strip) is its own fold under the strip
+    div.innerHTML = `<div class="mth-ws-body">${head}${settings}${thenFailed}${exprs}
+      <div class="mth-ws-pair"><div class="mth-ws-col">${this.#stripHTML(c)}${this.#eyesHTML(c.strip.eyes)}</div>${this.#poseHTML(c)}</div></div>
       <div class="mth-ws-bar">${pend}${estLine}${this.#walletHTML(ui, c)}
       ${c.gen ? `<footer class="form-footer">
         <button type="button" data-action="selectMissing"${c.busy ? " disabled" : ""}><i class="fa-solid fa-list-check"></i> ${esc(t("SelectMissing"))}</button>
@@ -626,14 +647,14 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const s = c.strip, dis = c.busy ? " disabled" : "";
     const err = s.error ? `<p class="notification ${s.error.code === "moderation" ? "warning" : "error"} mth-ws-strip-err">${esc(t(s.error.code === "moderation" ? "Strip.RefusedNote" : "Strip.FailedNote", { error: s.error.text }))}</p>` : "";
     const ref = s.ref ? t(`Strip.Ref.${s.ref.source}`) : t("Strip.Ref.none");
+    // layout pass 2026-11-26: the raw picture with its band on the left, the strip it gives and the slider beside it
     const crop = s.raw ? `
-      <div class="mth-ws-crop" style="--c:${s.crop.toFixed(4)};--band:${s.range.band.toFixed(4)}"><img src="${esc(s.raw)}" alt=""><div class="mth-ws-band"></div></div>
       <div class="mth-ws-row mth-ws-crop-row"><label>${esc(t("Strip.Crop"))}</label>
         <input type="range" name="stripCrop" min="${s.range.min.toFixed(4)}" max="${s.range.max.toFixed(4)}" step="0.005" value="${s.crop.toFixed(4)}"${dis}>
         <button type="button" data-action="stripCrop" class="mth-ws-wide"${dis || (s.cropChanged ? "" : " disabled")} data-tooltip="${esc(t("Strip.CropHint"))}"><i class="fa-solid fa-crop-simple"></i> ${esc(t("Strip.Apply"))}</button></div>`
       : s.status === "manual" ? `<p class="hint">${esc(t("Strip.ManualHint"))}</p>` : "";
     return `
-      <fieldset class="mth-ws-strip is-${esc(s.status)}${s.selected ? " is-selected" : ""}"><legend>${esc(t("Strip.Title"))}</legend>
+      <fieldset class="mth-ws-strip is-${esc(s.status)}${s.selected ? " is-selected" : ""}"><legend>${esc(t("Strip.Title"))} ${helpIcon(t("Strip.About"))}</legend>
         <div class="mth-ws-strip-head">
           <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${STRIP_KEY}"${s.selected ? " checked" : ""}${dis}>` : ""}
             <span class="mth-ws-name">${esc(t("Strip.Pick"))}</span></label>
@@ -645,11 +666,14 @@ export class ExpressionWorkshop extends ApplicationV2 {
             ${s.canRevert ? `<button type="button" data-action="stripRevert" data-tooltip="${esc(t("Revert"))}"${dis}><i class="fa-solid fa-clock-rotate-left"></i></button>` : ""}
           </span>
         </div>
-        <p class="hint">${esc(t("Strip.About"))}</p>
         ${err}
-        <div class="mth-ws-strip-now">${s.img ? `<img src="${esc(s.img)}" alt="">` : `<span class="hint">${esc(t("Strip.None"))}</span>`}</div>
-        ${crop}
-        ${this.#eyesHTML(s.eyes)}
+        <div class="mth-ws-strip-body">
+          ${s.raw ? `<div class="mth-ws-crop" style="--c:${s.crop.toFixed(4)};--band:${s.range.band.toFixed(4)}"><img src="${esc(s.raw)}" alt=""><div class="mth-ws-band"></div></div>` : ""}
+          <div class="mth-ws-strip-side">
+            <div class="mth-ws-strip-now${s.img ? "" : " is-empty"}">${s.img ? `<img src="${esc(s.img)}" alt="">` : `<span class="hint">${esc(t("Strip.None"))}</span>`}</div>
+            ${crop}
+          </div>
+        </div>
       </fieldset>`;
   }
 
@@ -657,12 +681,16 @@ export class ExpressionWorkshop extends ApplicationV2 {
    *  the eyes, guide marks where a strip has its eyes, a preview of the band, save / suggest / remove. */
   #eyesHTML(e) {
     if (!e) return "";
-    const head = `<h4 class="mth-ws-eyes-title">${esc(t("Eyes.Title"))}</h4><p class="hint">${esc(t("Eyes.About"))}</p>`;
-    if (!e.src) return `<div class="mth-ws-eyes-box">${head}<p class="hint">${esc(t("Eyes.NoPicture"))}</p></div>`;
+    // layout pass 2026-11-26: a fold of its own, open while the character has no strip (the frame is used only then) or
+    // as the GM left it; closed, its summary still says the frame's state
+    const open = this.eyesOpen ?? (!e.hasStrip || e.stale);
+    const state = [e.stale ? t("Eyes.State.stale") : e.saved ? t("Eyes.State.saved") : t("Eyes.State.none"), e.hasStrip ? t("Eyes.State.strip") : ""].filter(Boolean).join(" ");
+    const head = `<summary><span class="mth-ws-eyes-title">${esc(t("Eyes.Title"))}</span> ${helpIcon(t("Eyes.About"))} <span class="hint mth-ws-eyes-sum">${esc(e.src ? state : t("Eyes.NoPicture"))}</span></summary>`;
+    const fold = (inner) => `<details class="mth-ws-eyes-box" data-open0="${open ? 1 : 0}"${open ? " open" : ""}>${head}${inner}</details>`;
+    if (!e.src) return fold(`<p class="hint">${esc(t("Eyes.NoPicture"))}</p>`);
     const G = EYE_GUIDE, pc = (v) => `${(v * 100).toFixed(2)}%`;
     const mark = (cx, cls) => `<i class="mth-ws-eyes-mark ${cls}" style="left:${pc(cx - G.w / 2)};width:${pc(G.w)};top:${pc(G.y - G.h / 2)};height:${pc(G.h)}"></i>`;
-    return `
-      <div class="mth-ws-eyes-box">${head}
+    return fold(`
         <div class="mth-ws-eyes">
           <div class="mth-ws-eyes-view"><div class="mth-ws-eyes-pic" data-src="${esc(e.src)}"><img src="${esc(e.src)}" alt="" draggable="false">
             <div class="mth-ws-eyes-frame" hidden><i class="mth-ws-eyes-line" style="top:${pc(G.y)}"></i>${mark(G.left, "is-l")}${mark(G.right, "is-r")}<b class="is-tl"></b><b class="is-tr"></b><b class="is-bl"></b><b class="is-br"></b></div></div></div>
@@ -679,8 +707,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
               ${e.saved || e.stale ? `<button type="button" data-action="eyesClear" data-tooltip="${esc(t("Eyes.Clear"))}"><i class="fa-solid fa-trash"></i></button>` : ""}
             </div>
           </div>
-        </div>
-      </div>`;
+        </div>`);
   }
 
   /** The frame's first state on this picture: the saved frame, else the outline guess (faceBand) as a suggestion. */
@@ -703,9 +730,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (img.complete && img.naturalWidth) go(); else img.addEventListener("load", go, { once: true });
   }
 
-  /** The picture at the zoom (fit in 380 x 380 at 1x), the view scrolled so the frame is in its middle. */
+  /** The picture at the zoom (fit in EYES_VIEW x EYES_VIEW at 1x), the view scrolled so the frame is in its middle. */
   #eyesSize(img, W, H) {
-    const k = Math.min(380 / W, 380 / H) * (this.eyesZoom || 1);
+    const k = Math.min(EYES_VIEW / W, EYES_VIEW / H) * (this.eyesZoom || 1);
     Object.assign(img.style, { width: `${Math.round(W * k)}px`, height: `${Math.round(H * k)}px` });
     const view = img.closest(".mth-ws-eyes-view"), f = this.eyesDraft?.f;
     if (view && f) { view.scrollLeft = (f.x + f.w / 2) * k - view.clientWidth / 2; view.scrollTop = (f.y + f.h / 2) * k - view.clientHeight / 2; }
@@ -843,7 +870,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
         ${s.history.map((h, i) => `<button type="button" class="mth-ws-pose-old" data-action="posePick" data-index="${i}" data-tooltip="${esc(t("Pose.PickOld", { info: [[h.model, h.quality].filter(Boolean).join(" ") || t("Status.manual"), h.poseRef ? t("PoseRef.Used", { file: fileLabel(h.poseRef) }) : ""].filter(Boolean).join(" · ") }))}"${dis}><img src="${esc(h.img)}" alt="" loading="lazy">${h.poseRef ? `<i class="fa-solid fa-person-walking mth-ws-pose-mark" aria-hidden="true"></i>` : ""}</button>`).join("")}
       </div>` : "";
     return `
-      <fieldset class="mth-ws-strip mth-ws-pose is-${esc(s.status)}${s.selected ? " is-selected" : ""}"><legend>${esc(t("Pose.Title"))}</legend>
+      <fieldset class="mth-ws-strip mth-ws-pose is-${esc(s.status)}${s.selected ? " is-selected" : ""}"><legend>${esc(t("Pose.Title"))} ${helpIcon(t("Pose.About"))}</legend>
         <div class="mth-ws-strip-head">
           <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${POSE_KEY}"${s.selected ? " checked" : ""}${dis}>` : ""}
             <span class="mth-ws-name">${esc(t("Pose.Pick"))}</span></label>
@@ -856,12 +883,13 @@ export class ExpressionWorkshop extends ApplicationV2 {
             ${s.img ? `<button type="button" data-action="poseClear" data-tooltip="${esc(t("Pose.Clear"))}"${dis}><i class="fa-solid fa-ban"></i></button>` : ""}
           </span>
         </div>
-        <p class="hint">${esc(t("Pose.About"))}</p>
-        ${this.#poseRefHTML(c)}
-        ${err}
         <div class="mth-ws-pose-body">
-          <div class="mth-ws-pose-now">${s.img ? `<img src="${esc(s.img)}" alt="">` : `<span class="hint">${esc(t("Pose.None"))}</span>`}</div>
-          ${hist}
+          <div class="mth-ws-pose-now${s.img ? "" : " is-empty"}">${s.img ? `<img src="${esc(s.img)}" alt="">` : `<span class="hint">${esc(t("Pose.None"))}</span>`}</div>
+          <div class="mth-ws-pose-side">
+            ${this.#poseRefHTML(c)}
+            ${err}
+            ${hist}
+          </div>
         </div>
       </fieldset>`;
   }
@@ -906,10 +934,27 @@ export class ExpressionWorkshop extends ApplicationV2 {
     super._onRender?.(context, options);
     this.#eyesInit();
     this.#scrollToFocus();
+    if (this.#refit) { this.#refit = false; this.#fitHeight(true); }
     if (!options.isFirstRender) return;
+    this.#autoH = this.position.height;
+    this.#fitHeight();
     this.element.addEventListener("pointerdown", (ev) => this.#eyesPointer(ev));
     this.element.addEventListener("pointermove", (ev) => this.#eyesHover(ev));
     this.element.addEventListener("wheel", (ev) => this.#eyesWheel(ev), { passive: false });
+    // the "?" explanations also open from the keyboard (Foundry's tooltips follow the pointer only)
+    this.element.addEventListener("focusin", (ev) => { if (ev.target?.classList?.contains("mth-ws-help")) game.tooltip?.activate?.(ev.target); });
+    this.element.addEventListener("focusout", (ev) => { if (ev.target?.classList?.contains("mth-ws-help")) game.tooltip?.deactivate?.(); });
+    // the eye frame fold: remember it across renders; opened, the picture is fitted again (it had no size while closed)
+    this.element.addEventListener("toggle", (ev) => {
+      if (!ev.target?.classList?.contains("mth-ws-eyes-box")) return;
+      // a fold rendered open fires "toggle" too: only a change from the rendered state is the GM's choice
+      if (ev.target.open === (ev.target.dataset.open0 === "1")) return;
+      ev.target.dataset.open0 = ev.target.open ? "1" : "0";
+      this.eyesOpen = ev.target.open;
+      const img = ev.target.querySelector(".mth-ws-eyes-pic img"), d = this.eyesDraft;
+      if (ev.target.open && img && d) { this.#eyesSize(img, d.W, d.H); this.#eyesDraw(); }
+      this.#fitHeight(true);
+    }, true);
     this.element.addEventListener("change", async (ev) => {
       const el = ev.target;
       // an old setting under a recipe: Własny, after asking what it gets (R-07); cancelled: the control goes back
@@ -940,6 +985,35 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.hooks.push([`moinensTalkingHeads.stageChanged`, Hooks.on("moinensTalkingHeads.stageChanged", refresh)]);
   }
 
+  /**
+   * Layout pass 2026-11-26: on a tall screen the window opened at the screen's height with an empty band under short
+   * content. It now takes its content's height when it opens, and grows again (up to the screen) when the settings or
+   * the eye frame fold open. A height the GM set by resizing is never changed (#autoH = the last height set here).
+   */
+  async #fitHeight(grow = false) {
+    // the eye frame picture gets its size when it has loaded: wait for the pictures (at most 2 s), then measure
+    const imgs = [...(this.element?.querySelectorAll(".mth-ws-body img") ?? [])].filter((i) => !i.complete);
+    await Promise.race([Promise.allSettled(imgs.map((i) => i.decode())), new Promise((r) => setTimeout(r, 2000))]);
+    requestAnimationFrame(() => {
+      const el = this.element, body = el?.querySelector(".mth-ws-body");
+      if (!body || !this.rendered) return;
+      // scrollHeight never drops under the box, so the content's own bottom (the last section) is measured
+      const last = body.lastElementChild;
+      if (!last) return;
+      const used = last.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + 4;
+      const spare = Math.floor(body.clientHeight - used);
+      const h = this.position.height;
+      if (this.#autoH !== null && Math.abs(h - this.#autoH) > 2) return;          // resized by the GM: theirs
+      const max = Math.max(420, Math.min(1400, window.innerHeight - 48));
+      const want = Math.max(420, Math.min(max, Math.round(el.offsetHeight - spare)));
+      if (want === h || (want > h && !grow) || Math.abs(spare) <= 8) return;
+      const top = Math.max(8, Math.min(this.position.top ?? 8, window.innerHeight - 8 - want));
+      this.setPosition({ height: want, top });
+      this.#autoH = this.position.height;
+    });
+  }
+  #autoH = null;
+
   /** The readiness board opened this window at a slot: scroll it into view (once) and mark it for a moment. */
   #scrollToFocus() {
     const f = this.focus;
@@ -947,6 +1021,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.focus = null;
     const sel = { anchor: '.mth-ws-tile[data-key="neutral"]', expressions: ".mth-ws-grid", strip: ".mth-ws-strip:not(.mth-ws-pose)", eyes: ".mth-ws-eyes-box", pose: ".mth-ws-pose" }[f];
     const el = sel ? this.element?.querySelector(sel) : null;
+    if (f === "eyes" && el && !el.open) { el.open = true; this.eyesOpen = true; }
     if (!el) return;
     el.scrollIntoView({ block: "start" });
     el.classList.add("mth-ws-focus");
@@ -1045,7 +1120,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const dup = pendingInJobs(jobs, this.#pending());
     const dupLine = dup.length ? `<p class="notification warning">${esc(t("Confirm.Pending", { keys: keyNames(dup) }))}</p>` : "";
     const ok = await DialogV2.confirm({
-      window: { title: t("Confirm.Title") },
+      // layout pass 2026-11-26: wider than the default 400 px, so a whole run's lines wrap less and the dialog stays short
+      window: { title: t("Confirm.Title") }, position: { width: 540 }, classes: ["mth-ws-confirm"],
       content: `${dupLine}<p>${esc(t("Confirm.Text", { name: this.actor.name, model: est.modelLabel, mode: t(headMode === "batch" ? "Mode.batch" : "Mode.now") }))}</p><ul>${lines}</ul>
         <p><strong>${esc(t("Confirm.Total", { total: usdTotal(est) }))}</strong><br><small>${esc(sumText(est))}</small></p><p class="hint">${esc(t(headMode === "batch" ? "Confirm.Batch" : "Confirm.Now"))}</p>`,
       yes: { label: t("Confirm.Yes", { total: usdTotal(est) }), icon: "fa-solid fa-wand-magic-sparkles" },

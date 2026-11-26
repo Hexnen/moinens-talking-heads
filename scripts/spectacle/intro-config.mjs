@@ -20,7 +20,9 @@ const { ApplicationV2 } = foundry.applications.api;
 const t = (k) => game.i18n.localize(`MTH.Show.Intro.${k}`);
 const open = new Map(); // target uuid -> window
 const HEX = /^#[0-9a-f]{6}$/i;
-const SAMPLER = Object.freeze({ boxW: 388, boxH: 200, readMax: 480 });
+// layout pass 2026-11-26: the picture keeps its own shape in a box beside the "pick into" and the swatches (a 388 x 200
+// box left a portrait pose 133 px wide between two dark bands)
+const SAMPLER = Object.freeze({ boxW: 210, boxH: 240, readMax: 480 });
 
 /** The document that holds the flag: an unlinked token's own, else the base actor. */
 function holderOf(target) {
@@ -148,7 +150,8 @@ class IntroConfig extends ApplicationV2 {
     stage.append(canvas, loupe, empty);
     const sug = document.createElement("div"); sug.className = "mth-ic-swatches";
     const sl = document.createElement("span"); sl.textContent = t("Suggested"); sug.append(sl);
-    box.append(into, stage, sug);
+    const side = document.createElement("div"); side.className = "mth-ic-side"; side.append(into, sug);
+    box.append(stage, side);
     return box;
   }
 

@@ -339,7 +339,8 @@ export class VoiceConfig extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     id: "mth-voice-config",
     tag: "form",
-    classes: ["mth-voice-config"],
+    // standard-form (layout pass 2026-11-26): labels beside their fields and the footer buttons in one row, as in core forms
+    classes: ["mth-voice-config", "standard-form"],
     window: { title: "MTH.Voice.Config.Title", icon: "fa-brands fa-discord", resizable: true },
     position: { width: 520, height: "auto" },
     form: { handler: VoiceConfig.#onSubmit, closeOnSubmit: true },
