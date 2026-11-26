@@ -198,7 +198,7 @@ await test("P4: a show that ends before its mount drops its early impact; a newe
 
 await test("P4: the looks call the same impact spec in prepare and at the mount; the mount reuses the measured contact", () => {
   const vs = readFileSync(new URL("../scripts/spectacle/look-vs.mjs", import.meta.url), "utf8");
-  const intro = readFileSync(new URL("../scripts/spectacle/look-intro.mjs", import.meta.url), "utf8");
+  const intro = ["look-intro.mjs", "intro-kit.mjs"].map((f) => readFileSync(new URL(`../scripts/spectacle/${f}`, import.meta.url), "utf8")).join("\n");
   assert.match(vs, /ahead\.call\(showId, I, \{ \.\.\.vsImpact\(seed\), subject: vsAnchor\(place\) \}/);
   assert.match(vs, /I\.play\(\{ \.\.\.vsImpact\(seed\), subject: anchor, parent: fx, blowAt: startPage \+ C \}\)/);
   assert.match(intro, /ahead\.call\(showId, I, \{ \.\.\.hitSpec\(String\(showId\)\), subject: box \}/);

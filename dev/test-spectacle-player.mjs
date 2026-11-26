@@ -71,7 +71,7 @@ globalThis.foundry = {
   utils: { getRoute: (p) => `/${p}`, randomID: (n = 12) => Math.random().toString(36).slice(2, 2 + n).padEnd(n, "x") },
   audio: { AudioHelper: { play: (o) => { played.push(o); } } },
   applications: { api: { ApplicationV2: class {}, HandlebarsApplicationMixin: (c) => c }, ux: {} },
-  data: { fields: { BooleanField: class {}, NumberField: class {}, StringField: class {}, FilePathField: class {} } },
+  data: { fields: { BooleanField: class {}, NumberField: class {}, StringField: class {}, FilePathField: class {}, ArrayField: class {} } },
   documents: { Combatant: class {}, TokenDocument: class {}, Actor: class {} }
 };
 const combats = new Map();

@@ -158,9 +158,9 @@ await test("panel bake stripes: whole canvas rows, contiguous, cover the canvas;
   assert.equal(log.filter((e) => e[0] === "clip").length, 3);
   assert.deepEqual(log.find((e) => e[0] === "rect").slice(1), [spec.x0, 150, spec.x1 - spec.x0, 150]);
   assert.equal(log.filter((e) => e[0] === "save").length, log.filter((e) => e[0] === "restore").length);
-  for (const f of ["look-vs.mjs", "look-intro.mjs"]) {
+  for (const f of ["look-vs.mjs", "intro-kit.mjs"]) {   // the intro's surfaces bake in its kit (dev/intro-variants.md)
     const src = readFileSync(new URL(`../scripts/spectacle/${f}`, import.meta.url), "utf8");
-    assert.match(src, /const s = stripeStep\(b\.step, PANEL_STRIPES, (PANEL_LAYERS|3)\)/, `${f} bakes by stripes`);
+    assert.match(src, /const s = stripeStep\(b\.step, (PANEL_STRIPES|stripes), (PANEL_LAYERS|3|painters\.length)\)/, `${f} bakes by stripes`);
     assert.doesNotMatch(src, /b\.layers\+\+/, `${f}: no whole-layer step left`);
   }
   assert.ok(VS.PANEL_STRIPES >= 4);

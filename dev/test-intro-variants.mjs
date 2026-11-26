@@ -1,0 +1,339 @@
+// Character intro variants (dev/intro-variants.md): the choice (rotation without repeats, the asked / the character's own
+// variant first), the payload, the masking of the character's own choice, and every variant's mount on a recording DOM:
+// all lengths, pose cut-out / full-frame portrait / silhouette, long names and titles, no title, no quote, the static
+// version, late joiners, and the text fitted on screen at window sizes down to 1366 x 768.
+// Run from the module folder: node dev/test-intro-variants.mjs
+import assert from "node:assert/strict";
+
+let passed = 0;
+async function test(name, fn) {
+  try { await fn(); passed++; console.log(`ok   ${name}`); }
+  catch (e) { process.exitCode = 1; console.log(`FAIL ${name}\n`, e); }
+}
+
+/* ---------------- a recording DOM (as dev/test-spectacle-longer.mjs), window size switchable ---------------- */
+let anims = [];
+const VIEW = { W: 1600, H: 900 };
+// a 2D context double: getImageData answers with a picture's alpha: a "cut" bitmap has a transparent border and an opaque
+// figure in its middle (the analyser and the profile read it), anything else is opaque
+const ctx2d = () => {
+  let src = null;
+  return new Proxy({}, { get(_, k) {
+    if (k === "drawImage") return (s) => { src = s; };
+    if (k === "getImageData") return (x, y, w, h) => {
+      const d = new Uint8ClampedArray(Math.max(1, w * h) * 4).fill(255);
+      if (src?.cut) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const inside = i > w * 0.3 && i < w * 0.7 && j > h * 0.04; d[(j * w + i) * 4 + 3] = inside ? 255 : 0; }
+      return { data: d };
+    };
+    if (typeof k === "string" && k.startsWith("create")) return () => ({ addColorStop() {}, setTransform() {} });
+    if (k === "measureText") return (t) => ({ width: String(t).length * 10, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 });
+    return () => {};
+  }, set() { return true; } });
+};
+class Style { setProperty(k, v) { this[k] = v; } }
+class El {
+  constructor(tag) { this.tag = tag; this.children = []; this.parent = null; this.style = new Style(); this.dataset = {}; this.className = ""; this.attrs = {}; this.text = ""; this.width = 0; this.height = 0; }
+  get classList() { const el = this; return { add: (...c) => { el.className = [...new Set([...el.className.split(" ").filter(Boolean), ...c])].join(" "); }, contains: (c) => el.className.split(" ").includes(c) }; }
+  get isConnected() { let n = this; while (n.parent) n = n.parent; return n === body; }
+  get firstChild() { return this.children[0] ?? null; }
+  set textContent(t) { this.text = String(t); this.children = []; }
+  get textContent() { return this.text + this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
+  append(...cs) { for (const c of cs) { if (c == null) continue; if (typeof c !== "string") { c.parent?.children.splice(c.parent.children.indexOf(c), 1); c.parent = this; } this.children.push(c); } }
+  prepend(c) { c.parent = this; this.children.unshift(c); }
+  appendChild(c) { this.append(c); return c; }
+  replaceChildren(...cs) { this.children = []; this.append(...cs); }
+  remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  getAttribute(k) { return this.attrs[k]; }
+  addEventListener() {}
+  getContext() { return ctx2d(); }
+  // text width: 0.55 em per character, wrapped to maxWidth when white-space is normal
+  get offsetWidth() { const t = this.textContent, fs = parseFloat(this.style.fontSize) || 20, w = Math.max(20, t.length * fs * 0.55); const mw = parseFloat(this.style.maxWidth); return this.style.whiteSpace !== "nowrap" && mw ? Math.min(w, mw) : w; }
+  get offsetHeight() { const t = this.textContent, fs = parseFloat(this.style.fontSize) || 20, w = Math.max(20, t.length * fs * 0.55); const mw = parseFloat(this.style.maxWidth); const lines = this.style.whiteSpace !== "nowrap" && mw ? Math.ceil(w / mw) : 1; return fs * 1.15 * lines; }
+  get clientWidth() { return VIEW.W; } get clientHeight() { return VIEW.H; }
+  all() { return this.children.filter((c) => typeof c !== "string").flatMap((c) => [c, ...c.all()]); }
+  querySelectorAll(sel) {
+    const parts = sel.trim().split(/\s+/);
+    const match = (e, p) => (p.startsWith(".") ? e.className.split(" ").includes(p.slice(1)) : e.tag === p);
+    if (parts.length === 1) return this.all().filter((e) => match(e, parts[0]));
+    return this.all().filter((e) => match(e, parts[0])).flatMap((e) => e.querySelectorAll(parts.slice(1).join(" ")));
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+  animate(keyframes, opts) {
+    const a = { node: this, keyframes, delay: opts.delay ?? 0, duration: opts.duration ?? 0, fill: opts.fill ?? "none", iterations: opts.iterations ?? 1, cancel() {}, finished: Promise.resolve() };
+    anims.push(a);
+    return a;
+  }
+}
+const body = new El("body");
+globalThis.OffscreenCanvas = class extends El { constructor(w, h) { super("canvas"); this.width = w; this.height = h; } };
+globalThis.document = {
+  createElement: (t) => new El(t),
+  createElementNS: (ns, t) => new El(t),
+  get documentElement() { return { clientWidth: VIEW.W, clientHeight: VIEW.H }; },
+  body,
+  fonts: { load: async () => {}, check: () => true },
+  querySelector: () => null
+};
+Object.defineProperty(globalThis, "innerWidth", { get: () => VIEW.W, configurable: true });
+Object.defineProperty(globalThis, "innerHeight", { get: () => VIEW.H, configurable: true });
+globalThis.DOMMatrix = class { scale() { return this; } };
+globalThis.game = { settings: { get: () => true } };
+globalThis.requestIdleCallback = undefined;
+
+const V = await import("../scripts/spectacle/intro-variants.mjs");
+const IN = await import("../scripts/spectacle/look-intro.mjs");
+const IL = await import("../scripts/spectacle/intro-layout.mjs");
+const T = await import("../scripts/spectacle/timeline.mjs");
+const S = await import("../scripts/spectacle/show-state.mjs");
+const C = await import("../scripts/spectacle/cast-pure.mjs");
+const ID = await import("../scripts/spectacle/intro-data.mjs");
+
+/* pictures: a pose cut-out (transparent background), a full-frame portrait, none (silhouette) */
+const PICS = {
+  cut: () => ({ bitmap: { width: 1024, height: 1536, cut: true }, w: 1024, h: 1536 }),
+  frame: () => ({ bitmap: { width: 900, height: 1200 }, w: 900, h: 1200 }),
+  sil: () => null
+};
+let plays = [], impacts = [];
+const letters = {
+  play: (text, o) => { plays.push({ text, o }); return { stop() {}, text }; },
+  word: (kind) => ({ text: kind === "rumble" ? "GRRMM" : "X", play: { kind, magnitude: 0.5 } }),
+  measure: () => ({ plan: { contactMs: 60 } }),
+  impact: { play: (spec) => { impacts.push(spec); return { stop() {} }; } }
+};
+const pay = (variant, o = {}) => ({ name: "Omni-Man", img: "a.webp", pose: "pose.png", title: "Viltrumite", quote: "Think, Mark! Think!", color: "#c8102e", variant, ...o });
+
+function mount(payload, tableMs, { offsetMs = 0, reduced = false, pic = "cut", W = 1600, H = 900 } = {}) {
+  anims = []; plays = []; impacts = [];
+  VIEW.W = W; VIEW.H = H;
+  const root = new El("div"); root.dataset.show = `show${Math.random().toString(36).slice(2, 7)}`; body.append(root);
+  const look = IN.comicIntro;
+  const tl = T.normalizeTimeline(look.timeline(payload, { tableMs, reduced }), tableMs, reduced);
+  const p = PICS[pic]();
+  const h = look.mount({ root, kind: "intro", payload, timeline: tl, reduced, offsetMs, startPage: 1000, picture: (u) => (u && p ? { ...p } : null), letters, isGM: true });
+  const box = (n) => n && { x: parseFloat(n.style.left), y: parseFloat(n.style.top), w: parseFloat(n.style.width), h: parseFloat(n.style.height) };
+  const out = { tl, anims: anims.slice(), plays: plays.slice(), root, variant: root.dataset.variant,
+    title: root.querySelector(".mth-in-title"), kick: root.querySelector(".mth-in-kicker"), tbox: root.querySelector(".mth-in-tbox"),
+    balloon: box(root.querySelector(".mth-in-balloon")), hit: box(root.querySelector(".mth-in-anchor")), impacts: impacts.slice() };
+  h.destroy?.();
+  root.remove();
+  return out;
+}
+const span = (a, off) => [a.delay + off, a.delay + off + a.duration * (Number.isFinite(a.iterations) ? a.iterations : 1)];
+const props = (a) => new Set(a.keyframes.flatMap((k) => Object.keys(k).filter((p) => !["offset", "easing", "composite"].includes(p))));
+const firstOf = (a, p) => a.keyframes.find((k) => p in k)?.[p];
+const lastOf = (a, p) => [...a.keyframes].reverse().find((k) => p in k)?.[p];
+function clashes(list, off) {
+  const out = [];
+  for (let j = 0; j < list.length; j++) for (let i = 0; i < j; i++) {
+    const a = list[i], b = list[j];
+    if (a.node !== b.node) continue;
+    const shared = [...props(a)].filter((p) => props(b).has(p));
+    if (!shared.length) continue;
+    const [a0, a1] = span(a, off), [b0, b1] = span(b, off);
+    const handoff = b0 >= a1 - 1 && shared.every((p) => String(lastOf(a, p)) === String(firstOf(b, p)));
+    if ((b.fill === "both" || b.fill === "backwards") && !handoff) out.push({ a, b, shared, why: "later animation fills over the earlier" });
+    else if (Math.max(a0, b0) < Math.min(a1, b1) - 1) out.push({ a, b, shared, why: "both in motion at once" });
+  }
+  return out;
+}
+const holdMotion = (r) => r.anims.filter((a) => { const [s, e] = span(a, 0); return e > r.tl.clashMs + 600 && s < r.tl.exitMs - 100 && s > r.tl.clashMs + 300; }).length;
+const inside = (b, W, H, tol = 1) => b && b.x >= -tol && b.y >= -tol && b.x + b.w <= W + tol && b.y + b.h <= H + tol;
+
+/* ---------------- the choice ---------------- */
+await test("variants: four ids, cut-in the default; unknown ids play the default, the payload keeps any id-like string", () => {
+  assert.deepEqual([...V.INTRO_VARIANTS], ["cut-in", "drop", "smash", "page"]);
+  assert.equal(V.DEFAULT_VARIANT, "cut-in");
+  for (const v of V.INTRO_VARIANTS) { assert.equal(V.cleanVariant(v), v); assert.equal(V.playable(v), v); }
+  for (const bad of ["", "nope", "<b>", "CUT-IN", null, 7, "x".repeat(30)]) assert.equal(V.cleanVariant(bad), "");
+  assert.equal(V.playable("future-variant"), "cut-in");
+  assert.equal(C.sanitizePayload("intro", { name: "N", variant: "future-variant" }).variant, "future-variant", "a newer client's id travels");
+  assert.equal(C.sanitizePayload("intro", { name: "N", variant: "<script>" }).variant, "");
+  assert.equal(C.sanitizePayload("intro", { name: "N", variant: "x".repeat(40) }).variant, "");
+  assert.deepEqual(Object.keys(IN.VARIANT_LOOKS).sort(), [...V.INTRO_VARIANTS].sort(), "every variant has a look");
+});
+
+await test("rotation: a random pick never repeats any of the last two different variants; all eligible ones come up", () => {
+  assert.equal(V.avoidCount(4), 2); assert.equal(V.avoidCount(1), 0); assert.equal(V.avoidCount(2), 1); assert.equal(V.avoidCount(5), 2);
+  const rands = Array.from({ length: 40 }, (_, i) => i / 40);
+  for (const recent of [["drop", "smash"], ["cut-in", "cut-in", "page"], ["page", "drop", "drop"], ["smash"]]) {
+    const last = V.lastDistinct(recent, 2);
+    const got = new Set(rands.map((r) => V.pickVariant(recent, () => r)));
+    for (const g of got) assert.ok(!last.includes(g), `${recent} -> ${g}`);
+    assert.deepEqual([...got].sort(), V.INTRO_VARIANTS.filter((v) => !last.includes(v)).sort(), `${recent}: every eligible variant`);
+  }
+  assert.deepEqual(new Set(rands.map((r) => V.pickVariant([], () => r))).size, 4, "no history: any");
+  // a long simulated session: no variant twice in a row, and none of the last two again
+  let recent = [];
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const seen = {};
+  for (let i = 0; i < 400; i++) {
+    const v = V.resolveVariant({ recent, rand: rnd }).variant;
+    assert.ok(!recent.slice(-2).includes(v), `step ${i}: ${v} after ${recent.slice(-2)}`);
+    seen[v] = (seen[v] ?? 0) + 1;
+    recent = V.pushRecent(recent, v);
+  }
+  for (const v of V.INTRO_VARIANTS) assert.ok(seen[v] > 60, `${v} played ${seen[v]} of 400`);
+  assert.ok(recent.length <= V.RECENT_MAX);
+});
+
+await test("rotation: the variant asked for wins, then the character's own, then the rotation; a broken rand stays in range", () => {
+  assert.deepEqual(V.resolveVariant({ requested: "page", own: "drop", recent: ["page"] }), { variant: "page", random: false }, "asked for: even a repeat");
+  assert.deepEqual(V.resolveVariant({ requested: "", own: "drop", recent: ["drop"] }), { variant: "drop", random: false }, "the character's own");
+  assert.deepEqual(V.resolveVariant({ requested: "bogus", own: "bogus" , recent: [], rand: () => 0 }).random, true);
+  for (const r of [NaN, -1, 1, 5, Infinity]) assert.ok(V.INTRO_VARIANTS.includes(V.pickVariant([], () => r)), String(r));
+  assert.deepEqual(V.pushRecent(["drop", "<x>", 7], "page"), ["drop", "page"]);
+  assert.equal(V.pushRecent(Array(20).fill("drop"), "page").length, V.RECENT_MAX);
+});
+
+await test("intro data: the character's variant is stored, merged token over actor, and masked like the rest", () => {
+  assert.equal(ID.cleanIntro({ variant: "smash" }).variant, "smash");
+  assert.equal(ID.cleanIntro({ variant: "nope" }).variant, "");
+  assert.equal(ID.isEmptyIntro(ID.cleanIntro({ variant: "drop" })), false, "a variant alone is worth saving");
+  assert.equal(ID.mergeIntro({ variant: "drop" }, { variant: "page" }).variant, "page");
+  assert.equal(ID.mergeIntro({ variant: "drop" }, {}).variant, "drop");
+  const plain = { type: "npc", combatantName: "Omni-Man", tokenName: "Omni-Man", tokenSrc: "t.webp", protoSrc: "t.webp", art: "", actorImg: "a.webp" };
+  const masked = { ...plain, combatantName: "Mysterious Stranger", tokenName: "Mysterious Stranger", tokenSrc: "mask.webp", protoSrc: "t.webp" };
+  assert.equal(C.masked(masked), true);
+  assert.equal(ID.introVariantOf(plain, { variant: "drop" }, {}), "drop");
+  assert.equal(ID.introVariantOf(masked, { variant: "drop" }, {}), "", "a masked character never uses the base actor's choice");
+  assert.equal(ID.introVariantOf(masked, { variant: "drop" }, { variant: "smash" }), "smash", "its unlinked token's own choice counts");
+  assert.equal(ID.introPayload(plain, { title: "Viltrumite" }, null, "page").variant, "page", "the payload carries the resolved variant");
+});
+
+await test("beats: every variant keeps the timeline's order over the whole length range; the static version ends with the full one", () => {
+  for (const v of V.INTRO_VARIANTS) for (let ms = S.LENGTH.intro.min; ms <= S.LENGTH.intro.max; ms += 250) {
+    const tl = T.normalizeTimeline(IL.variantBeats(v, ms), ms);
+    assert.ok(tl.enterMs <= tl.clashMs && tl.clashMs < tl.exitMs && tl.exitMs < tl.endMs, `${v} ${ms}: ${JSON.stringify(tl)}`);
+    assert.ok(tl.clashMs >= 300, `${v} ${ms}: the hit is not at the very start`);
+    assert.ok(tl.endMs - tl.exitMs >= 300, `${v} ${ms}: an exit that can be seen`);
+    const st = T.normalizeTimeline(IL.variantBeats(v, ms, true), ms, true);
+    assert.equal(st.clashMs, tl.clashMs); assert.equal(st.endMs, tl.endMs);
+  }
+  assert.deepEqual(IL.variantBeats("cut-in", 4500), IL.introBeats(4500), "the original keeps its beats");
+});
+
+/* ---------------- every variant's mount ---------------- */
+await test("mount: every variant x picture kind x length: plays its variant, more motion when longer, nothing hidden, ends with the show", () => {
+  for (const v of V.INTRO_VARIANTS) for (const pic of ["cut", "frame", "sil"]) {
+    const short = mount(pay(v), 2500, { pic }), def = mount(pay(v), 4500, { pic }), long = mount(pay(v), 8000, { pic });
+    for (const r of [short, def, long]) {
+      assert.equal(r.variant, v);
+      for (const a of r.anims) assert.ok(span(a, 0)[1] <= r.tl.endMs + 1, `${v}/${pic}: ${a.node.className} runs past the end`);
+      assert.deepEqual(clashes(r.anims, 0).map((x) => `${v}/${pic}: ${x.a.node.className} ${[...x.shared]} ${x.why}`), []);
+      assert.equal(r.title.textContent.replace(/\s+/g, " ").trim(), "Omni-Man", `${v}: the name on the ribbon`);
+      assert.equal(r.kick?.textContent, "Viltrumite", `${v}: the title on the plate`);
+      assert.ok(r.balloon, `${v}: the balloon`);
+      assert.equal(r.impacts.length, 1, `${v}: one title hit`);
+    }
+    assert.ok(holdMotion(long) > holdMotion(short), `${v}/${pic}: 8 s ${holdMotion(long)} vs 2.5 s ${holdMotion(short)}`);
+    // rumble words with the pose only (the cut-out stands for a pose here: payload.pose is set)
+    const rumble = def.plays.filter((p) => p.text === "GRRMM");
+    if (pic === "sil") assert.equal(rumble.length, 0, `${v}: no picture, no pose`);
+    for (const p of rumble) assert.ok(p.o.startAt - 1000 + p.o.hold <= def.tl.exitMs, `${v}: a rumble word leaves by the exit`);
+  }
+});
+
+await test("mount: the static version stands still; a late joiner gets the same motion shifted; skip-safe destroy", () => {
+  for (const v of V.INTRO_VARIANTS) {
+    const st = mount(pay(v), 8000, { reduced: true });
+    assert.equal(st.anims.length, 0, `${v}: static has no motion`);
+    assert.equal(st.plays.length, 0, `${v}: static has no rumble words`);
+    assert.equal(st.impacts.length, 0, `${v}: static has no impact frame`);
+    const def = mount(pay(v), 4500), late = mount(pay(v), 4500, { offsetMs: 2000 });
+    assert.equal(late.anims.length, def.anims.length, `${v}: the same animations`);
+    def.anims.forEach((x, i) => assert.equal(late.anims[i].delay, x.delay - 2000, `${v}: ${x.node.className}`));
+    const past = mount(pay(v), 4500, { offsetMs: 3000 });
+    assert.equal(past.impacts.length, 0, `${v}: no title hit for a joiner past it`);
+  }
+});
+
+await test("mount: no title = no plate; no quote = no balloon; a masked character's name alone", () => {
+  for (const v of V.INTRO_VARIANTS) {
+    for (const title of ["", "Omni-Man", "OMNI-MAN"]) assert.equal(mount(pay(v, { title }), 4500).kick, null, `${v} title "${title}"`);
+    const nq = mount(pay(v, { quote: "" }), 4500);
+    assert.equal(nq.balloon, null, `${v}: no balloon`);
+    assert.deepEqual(clashes(nq.anims, 0).map((x) => `${x.a.node.className} ${x.why}`), []);
+    const m = mount(pay(v, { name: "Mysterious Stranger", title: "Mysterious Stranger" }), 4500);
+    assert.equal(m.title.textContent.replace(/\s+/g, " ").trim(), "Mysterious Stranger"); assert.equal(m.kick, null);
+  }
+});
+
+await test("layout: the name, the plate and the balloon stay on screen at every window size, long texts fitted, never under the floor", () => {
+  const long = { name: "Allen the Alien, Champion of the Coalition of Planets", title: "Unopan Champion of the Coalition of Planets, Last of", quote: "x ".repeat(80).trim() };
+  for (const [W, H] of [[1366, 768], [1600, 900], [1920, 1080], [2560, 1440], [1280, 1024], [2560, 1080], [3840, 2160]]) {
+    for (const v of V.INTRO_VARIANTS) for (const o of [{}, long]) for (const pic of ["cut", "frame", "sil"]) {
+      const r = mount(pay(v, o), 4500, { pic, W, H });
+      const tag = `${v} ${W}x${H} ${pic} ${o.name ? "long" : "short"}`;
+      assert.ok(parseFloat(r.title.style.fontSize) >= IL.INTRO.title.floor * H - 0.06, `${tag}: the name never under the floor`);
+      assert.ok(inside(r.hit, W, H, 2), `${tag}: the name on screen ${JSON.stringify(r.hit)}`);
+      if (r.kick) assert.ok(parseFloat(r.kick.style.fontSize) >= 12 - 0.01, `${tag}: the plate readable`);
+      assert.ok(inside(r.balloon, W, H, 2), `${tag}: the balloon on screen ${JSON.stringify(r.balloon)}`);
+      if (r.balloon && r.hit) {
+        const b = r.balloon, t = r.hit, overlap = Math.max(0, Math.min(b.x + b.w, t.x + t.w) - Math.max(b.x, t.x)) * Math.max(0, Math.min(b.y + b.h, t.y + t.h) - Math.max(b.y, t.y));
+        assert.ok(overlap <= 0.12 * t.w * t.h, `${tag}: the balloon does not cover the name (${Math.round(overlap)})`);
+      }
+    }
+  }
+});
+
+await test("layout: the compositions keep their panels on screen and the original's numbers", () => {
+  for (const [W, H] of [[1366, 768], [1920, 1080], [2560, 1080], [1280, 1024]]) {
+    const P = IL.pillarGeom(W, H);
+    assert.ok(P.left(0) < P.right(0) && P.left(H) > 0 && P.right(0) < W, `pillar ${W}x${H}`);
+    for (const q of [true, false]) {
+      const G = IL.pageGeom(W, H, q);
+      assert.ok(G.gx(0) > 0.3 * W && G.gx(H) < 0.5 * W, `page column ${W}x${H}`);
+      if (q) { assert.ok(G.meet.y > 0.3 * H && G.meet.y < 0.5 * H); assert.ok(Math.abs(G.gy(G.meet.x) - G.meet.y) < 0.5); }
+      else assert.equal(G.p3, null);
+    }
+  }
+  const c = IL.introComposition("cut-in", 1600, 900), band = IL.bandGeom(1600, 900);
+  assert.equal(c.fig.floor(400), band.bottom(400) + 0.03 * 900);
+  assert.deepEqual(IL.ribbonAt(1600, 900, c.ribbon).deg, IL.ribbonGeom(1600, 900).deg);
+  assert.ok(IL.ribbonAt(1600, 900, IL.introComposition("drop", 1600, 900).ribbon).deg > 0, "the drop's ribbon rises to the left");
+});
+
+await test("drop: the name lands letter by letter (one animation per letter, in order), words never broken", () => {
+  const r = mount(pay("drop", { name: "Omni Man" }), 4500);
+  const chars = r.root.querySelectorAll(".mth-in-ch");
+  assert.equal(chars.map((c) => c.textContent).join(""), "OmniMan");
+  assert.equal(r.root.querySelectorAll(".mth-in-wd").length, 2);
+  const ent = r.anims.filter((a) => a.node.className === "mth-in-ch" && a.fill === "both");
+  assert.equal(ent.length, 7);
+  for (let i = 1; i < ent.length; i++) assert.ok(ent[i].delay > ent[i - 1].delay, "a cascade, left to right");
+  assert.ok(ent.at(-1).delay - ent[0].delay <= 420, "the whole cascade within ~0.4 s");
+});
+
+await test("smash: the shutter opens on the eyes and closes at the end; the camera starts zoomed on the head", () => {
+  const r = mount(pay("smash"), 4500);
+  const bars = r.anims.filter((a) => a.node.className.includes("mth-in-bar"));
+  assert.equal(bars.length, 2);
+  for (const b of bars) { assert.equal(b.keyframes[0].transform, "translateY(0px)", "closed at the start"); assert.equal(b.keyframes.at(-1).opacity, 0, "faded at the end"); }
+  const cam = r.anims.find((a) => a.node.className === "mth-in-cam");
+  assert.match(cam.keyframes[0].transform, /scale\((1\.[89]|2\.\d)/, "the close-up");
+  assert.equal(cam.keyframes.at(-1).opacity, 0, "hidden behind the closed shutter at the end");
+});
+
+await test("page: three panels (two without a quote), the ribbon wiped by a counter-moving mask", () => {
+  const r = mount(pay("page"), 4500);
+  assert.equal(r.root.querySelectorAll(".mth-in-panel").length, 3);
+  assert.equal(mount(pay("page", { quote: "" }), 4500).root.querySelectorAll(".mth-in-panel").length, 2);
+  const slide = r.anims.find((a) => a.node.className.includes("mth-in-slide")), wipe = r.anims.find((a) => a.node.className === "mth-in-wipe");
+  slide.keyframes.forEach((k, i) => assert.equal(parseFloat(k.transform.match(/-?[\d.]+/)[0]) + 0, -parseFloat(wipe.keyframes[i].transform.match(/-?[\d.]+/)[0]) + 0, "the strip stands still under the moving mask"));
+});
+
+await test("face: the biggest high skin patch (a face under a red cape, not a bare hand low down); no skin = none", async () => {
+  const { faceFromPixels, isSkin } = await import("../scripts/spectacle/intro-layout.mjs");
+  const nw = 40, nh = 60, img = (paint) => { const d = new Uint8ClampedArray(nw * nh * 4); for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) { const c = paint(x, y); if (c) d.set([...c, 255], (y * nw + x) * 4); } return d; };
+  const SKIN = [232, 180, 150], CAPE = [210, 30, 40], SUIT = [150, 200, 235], GOLD = [250, 215, 40], ORANGE = [250, 150, 45];
+  assert.ok(isSkin(...SKIN) && isSkin(180, 120, 96) && !isSkin(...CAPE) && !isSkin(...SUIT) && !isSkin(...GOLD) && !isSkin(...ORANGE), "skin, not a costume");
+  const figure = (x, y) => (x >= 22 && x < 30 && y >= 14 && y < 22 ? SKIN : x >= 6 && x < 12 && y >= 26 && y < 29 ? SKIN : y < 12 ? CAPE : SUIT);
+  const f = faceFromPixels(img(figure), nw, nh);
+  assert.ok(f && Math.abs(f.u - 26.5 / nw) < 0.03 && f.v > 14 / nh && f.v < 19 / nh, `the face patch, eyes above its middle: ${JSON.stringify(f)}`);
+  assert.equal(faceFromPixels(img((x, y) => (y < 12 ? CAPE : SUIT)), nw, nh), null, "no skin: none");
+  assert.equal(faceFromPixels(img((x, y) => (y > 40 && x < 10 ? SKIN : SUIT)), nw, nh, { l: 0, t: 0, r: nw - 1, b: nh - 1 }), null, "skin only low in the figure: not a face");
+});
+
+console.log(process.exitCode ? "FAILED" : `OK ${passed} tests`);

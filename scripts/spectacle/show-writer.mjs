@@ -5,13 +5,15 @@
 // cannot ask for anything. Operations run in a strict queue like the stage's.
 //   { type: "vs", combatId, force }        manual; force = a replay (ignores the per-combat switch and "already played")
 //   { type: "vs", combatId, auto: true }   the round 0 -> 1 trigger (the writer calls itself)
-//   { type: "intro", uuid }                a TokenDocument or Actor UUID
+//   { type: "intro", uuid, variant? }      a TokenDocument or Actor UUID; variant: an intro variant id, else the character's
+//                                          own, else a rotation without repeats (intro-variants.mjs; history: `introRecent`)
 //   { type: "stop" }                       stop the live show for everyone
 import { MODULE_ID } from "../constants.mjs";
 import { stageWriter } from "../writer.mjs";
 import { startShow, stopShow, clampLead, clampLength, normalizeShow } from "./show-state.mjs";
 import { vsPayload } from "./cast-pure.mjs";
-import { introPayload } from "./intro-data.mjs";
+import { introPayload, introVariantOf } from "./intro-data.mjs";
+import { resolveVariant, pushRecent, cleanVariant } from "./intro-variants.mjs";
 import { recordsOf, recordOf, introOf, ownIntroOf, docsOf } from "./adapter.mjs";
 import { tableNow, readShow, breakActive, SHOW_SETTING } from "./player.mjs";
 
@@ -56,9 +58,14 @@ async function opIntro(op) {
   const doc = await fromUuid(op.uuid);
   const { actor, token } = docsOf(doc);
   if (!actor) throw new Error("notActor");
-  const payload = introPayload(recordOf(token ?? actor), introOf(token ?? actor), ownIntroOf(token ?? actor));
+  const record = recordOf(token ?? actor), intro = introOf(token ?? actor), own = ownIntroOf(token ?? actor);
+  // the variant is chosen HERE, once, and travels in the payload: every seat plays the same one
+  const recent = get("introRecent", []);
+  const { variant } = resolveVariant({ requested: op.variant, own: introVariantOf(record, intro, own), recent: Array.isArray(recent) ? recent : [] });
+  const payload = introPayload(record, intro, own, variant);
   const show = await write({ kind: "intro", combatId: null, sceneId: token?.parent?.id ?? null, payload });
-  return { ok: true, id: show.id, at: show.at };
+  try { await game.settings.set(MODULE_ID, "introRecent", pushRecent(recent, variant)); } catch (e) { console.warn(`${MODULE_ID} | intro rotation`, e); }
+  return { ok: true, id: show.id, at: show.at, variant };
 }
 
 async function opStop() {
@@ -86,7 +93,7 @@ async function handleShowQuery(op, { user } = {}) {
   if (!user?.isGM) throw new Error("notPermitted");
   if (stageWriter()?.id !== game.user.id) throw new Error("notWriter");
   // a remote GM never triggers the automatic path: that one is the writer's own reaction to the round change
-  const clean = { type: op?.type, combatId: typeof op?.combatId === "string" ? op.combatId : null, uuid: typeof op?.uuid === "string" ? op.uuid : null, force: op?.force === true };
+  const clean = { type: op?.type, combatId: typeof op?.combatId === "string" ? op.combatId : null, uuid: typeof op?.uuid === "string" ? op.uuid : null, force: op?.force === true, variant: cleanVariant(op?.variant) };
   return applyHere(clean);
 }
 

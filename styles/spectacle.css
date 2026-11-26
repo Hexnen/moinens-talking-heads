@@ -214,3 +214,24 @@
 }
 /* the catchphrase lettered word by word in a longer intro (each word its own fade, inline so the text wraps as one; the layout is measured whole) */
 .mth-in-word { will-change: opacity; }
+
+/* ---------------- CHARACTER INTRO variants (intro-variants.mjs, intro-v-*.mjs; dev/intro-variants.md) ---------------- */
+/* a variant's own layer over the camera (the smash: the ribbon and the shutter), under the impact frame */
+.mth-in-over { position: absolute; inset: 0; pointer-events: none; }
+/* drop: the pillar group; page: each panel group and its jolt wrapper, the close-up's pan */
+.mth-in-pillar, .mth-in-panel, .mth-in-jolt, .mth-in-pan { position: absolute; inset: 0; will-change: transform; }
+.mth-in-closeup { position: absolute; display: block; }
+/* the name letter by letter (drop): letters move one by one, a word never breaks */
+.mth-in-wd { display: inline-block; white-space: nowrap; }
+.mth-in-ch { display: inline-block; }
+/* page: the ribbon wiped on by a mask (the slide clips its own length; the strip inside counter-moves) */
+.mth-in-slide.is-masked { clip-path: inset(-70% 0 -70% 0); }
+.mth-in-wipe { position: absolute; inset: 0; will-change: transform; }
+/* smash: the letterbox shutter, ink with a paper keyline and an accent hairline on the slit side */
+.mth-in-bars { position: absolute; inset: 0; }
+.mth-in-bar { position: absolute; background: #0b0d16; will-change: transform, opacity; }
+.mth-in-barline { position: absolute; left: 0; right: 0; background: #fffdf3; }
+.mth-in-bar.is-top .mth-in-barline { bottom: 0; box-shadow: 0 max(3px, .4vh) 0 var(--in-accent); }
+.mth-in-bar.is-bot .mth-in-barline { top: 0; box-shadow: 0 calc(-1 * max(3px, .4vh)) 0 var(--in-accent); }
+/* the intro window: the variant row's eye */
+.mth-intro-form .mth-in-vprev { flex: 0 0 auto; width: auto; padding: 0 .6em; }

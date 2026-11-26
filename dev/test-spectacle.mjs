@@ -64,7 +64,7 @@ test("sanitizePayload keeps only the closed list of fields", () => {
   const p = C.sanitizePayload("vs", raw);
   assert.deepEqual(p, { layout: "auto", names: true, sides: { heroes: [{ name: "A", img: "a.webp", strip: "s/a.webp", count: 2, color: "#aabbcc", tier: "pc" }], foes: [] }, more: { heroes: 1, foes: 0 } });
   const i = C.sanitizePayload("intro", { name: "N", img: "x.webp", title: "T", quote: "Q", color: "red", actorUuid: "Actor.a", sound: "s.ogg" });
-  assert.deepEqual(i, { name: "N", img: "x.webp", pose: "", title: "T", quote: "Q", color: "" });
+  assert.deepEqual(i, { name: "N", img: "x.webp", pose: "", title: "T", quote: "Q", color: "", variant: "" });
   assert.equal(C.sanitizePayload("boss", {}), null);
   assert.equal(C.sanitizePayload("vs", { sides: { heroes: [{ name: "A", img: "javascript:alert(1)" }, { name: "B", img: "data:image/png;base64,xx" }, { name: "C", img: "x.webm" }, { name: "D", img: "t/*.webp" }] } }).sides.heroes.map((c) => c.img).join(""), "");
   assert.equal(C.sanitizePayload("vs", { sides: { heroes: [{ name: "A", strip: "javascript:alert(1)" }, { name: "B", strip: "x.webm" }, { name: "C", strip: "t/*.webp" }] } }).sides.heroes.map((c) => c.strip).join(""), "");
@@ -231,17 +231,17 @@ test("timeline: ordered beats ending at the length; static = same clash and end,
 test("intro: markup stays text, javascript: is only text, long fields cut, bad colours dropped", () => {
   const i = I.cleanIntro({ title: "<b>Omni</b>\nMan", quote: `javascript:alert(1) ${"x".repeat(300)}`, color: "#ABCDEF", extra: "x" });
   assert.equal(i.title, "<b>Omni</b> Man"); assert.ok(i.quote.startsWith("javascript:alert(1)")); assert.equal(i.quote.length, 160);
-  assert.equal(i.color, "#abcdef"); assert.deepEqual(Object.keys(i), ["title", "quote", "color"]);
+  assert.equal(i.color, "#abcdef"); assert.deepEqual(Object.keys(i), ["title", "quote", "color", "variant"]);
   for (const c of ["red", "#abc", "#abcdefg", "url(x)", 7, null]) assert.equal(I.cleanIntro({ color: c }).color, "");
   assert.equal(I.cleanIntro({ title: "t".repeat(100) }).title.length, 60);
   assert.equal(I.isEmptyIntro(I.cleanIntro({})), true);
 });
 
 test("intro: token fields win over the actor's; payload uses the VS name and disguise rules", () => {
-  assert.deepEqual(I.mergeIntro({ title: "A", quote: "Qa", color: "#111111" }, { quote: "Qt" }), { title: "A", quote: "Qt", color: "#111111" });
+  assert.deepEqual(I.mergeIntro({ title: "A", quote: "Qa", color: "#111111" }, { quote: "Qt" }), { title: "A", quote: "Qt", color: "#111111", variant: "" });
   const r = rec({ displayName: "", combatantName: "", tokenName: "Masked", art: "art/real.webp", tokenSrc: "t/mask.webp", protoSrc: "t/real.webp" });
   const p = I.introPayload(r, { title: "Real Title", quote: "real quote", color: "#123456" }, { quote: "<i>hi</i>" });
-  assert.deepEqual(p, { name: "Masked", img: "t/mask.webp", pose: "", title: "Masked", quote: "<i>hi</i>", color: "" }, "masked: only the token's own intro");
+  assert.deepEqual(p, { name: "Masked", img: "t/mask.webp", pose: "", title: "Masked", quote: "<i>hi</i>", color: "", variant: "" }, "masked: only the token's own intro");
   assert.ok(!JSON.stringify(p).includes("SECRET ACTOR") && !JSON.stringify(p).includes("real"));
 });
 
@@ -579,7 +579,7 @@ test("S1: a disguised token shows only the token-side name, no art displayName, 
   const json = JSON.stringify(p);
   for (const bad of ["Omni", "omni", "#aa0000"]) assert.ok(!json.includes(bad), `VS leaked ${bad}: ${json}`);
   const i = I.introPayload(r, { title: "Viltrumite Envoy", quote: "Think, Mark!", color: "#aa0000" });
-  assert.deepEqual(i, { name: "Mysterious Stranger", img: "tokens/stranger.webp", pose: "", title: "Mysterious Stranger", quote: "", color: "" });
+  assert.deepEqual(i, { name: "Mysterious Stranger", img: "tokens/stranger.webp", pose: "", title: "Mysterious Stranger", quote: "", color: "", variant: "" });
   const own = I.introPayload({ ...r, ownColor: "#00ff00" }, { title: "Viltrumite Envoy" }, { title: "The Stranger", color: "#00ff00" });
   assert.equal(own.title, "The Stranger", "the unlinked token's own intro still counts"); assert.equal(own.color, "#00ff00");
   assert.equal(C.buildCast([{ ...r, ownColor: "#00ff00" }]).foes[0].color, "#00ff00");
@@ -663,12 +663,14 @@ test("S11: baked figures share a byte budget (LRU across bitmaps), a per-bitmap 
   assert.equal(m1.has("c"), false, "least recently used goes first"); assert.equal(m1.has("b"), true); assert.equal(c.width, 0);
   B.clear(); assert.deepEqual(B.stats(), { count: 0, bytes: 0 }); assert.equal(m2.size, 0);
   const vs = readFileSync(new URL("../scripts/spectacle/look-vs.mjs", import.meta.url), "utf8");
-  const intro = readFileSync(new URL("../scripts/spectacle/look-intro.mjs", import.meta.url), "utf8");
+  // the intro look's pieces live in its kit since the variants (intro-kit.mjs; dev/intro-variants.md)
+  const intro = ["look-intro.mjs", "intro-kit.mjs"].map((f) => readFileSync(new URL(`../scripts/spectacle/${f}`, import.meta.url), "utf8")).join("\n");
   // wave 1 perf P5: the cached canvas is the one shown (no copy per show): put(cache, key, out), never a raw cache.set
   for (const src of [vs, intro]) { assert.match(src, /bakes\.put\(cache, key, out\)/); assert.match(src, /bakes\.get\(cache, key\)/); assert.doesNotMatch(src, /cache\.set\(key, (keep|out)\)/); }
   // window-sized panels (perf P2/P5): at most two baked ahead, the mount takes its own out of the map, destroy() shrinks it
-  assert.match(intro, /while \(panels\.size > 2\)/, "window-sized panels baked ahead are bounded");
-  assert.match(intro, /panels\.delete\(key\);( panelOwners\.forget\(key\);)?\s*return b\.canvas;/, "the mount takes its panel (the show owns it)");
+  assert.match(intro, /while \(surfaces\.size > SURFACE_MAX\)/, "surfaces baked ahead are bounded");
+  assert.match(intro, /const SURFACE_MAX = [1-6];/, "at most a few window-sized surfaces");
+  assert.match(intro, /surfaces\.delete\(key\); surfaceOwners\.forget\(key\);\s*return b\.canvas;/, "the mount takes its surface (the show owns it)");
   assert.match(intro, /querySelectorAll\?\.\("\.mth-in-stage canvas"\)[^]*?drop\(c\)/, "its canvases released when the show ends");
   assert.match(vs, /querySelectorAll\?\.\("\.mth-vs-stage canvas"\)[^]*?drop\(c\)/, "VS canvases released when the show ends");
 });

@@ -18,6 +18,7 @@ import { comicIntro } from "./look-intro.mjs";
 import { registerVsControls } from "./vs-controls.mjs";
 import { openIntroConfig, previewIntro } from "./intro-config.mjs";
 import { pictureOf, stripOf } from "./cast-pure.mjs";
+import { INTRO_VARIANTS, cleanVariant } from "./intro-variants.mjs";
 
 function registerSettings() {
   const f = foundry.data.fields;
@@ -32,6 +33,8 @@ function registerSettings() {
     type: new f.NumberField({ initial: LEAD.def, min: LEAD.min, max: LEAD.max, step: 100, integer: true }) });
   game.settings.register(MODULE_ID, "vsSound", { name: "MTH.Show.Settings.VsSound.Name", hint: "MTH.Show.Settings.VsSound.Hint", scope: "world", config: true,
     type: new f.FilePathField({ categories: ["AUDIO"], blank: true, initial: "" }) });
+  // the intro variants played last in this world (newest last; intro-variants.mjs): the writer's random pick avoids them
+  game.settings.register(MODULE_ID, "introRecent", { scope: "world", config: false, type: new f.ArrayField(new f.StringField({ blank: false }), { initial: [] }) });
   game.settings.register(MODULE_ID, "introSound", { name: "MTH.Show.Settings.IntroSound.Name", hint: "MTH.Show.Settings.IntroSound.Hint", scope: "world", config: true,
     type: new f.FilePathField({ categories: ["AUDIO"], blank: true, initial: "" }) });
   game.settings.register(MODULE_ID, "spectacleMode", { name: "MTH.Show.Settings.Mode.Name", hint: "MTH.Show.Settings.Mode.Hint", scope: "client", config: true,
@@ -114,16 +117,19 @@ export function spectacleApi() {
       busyMs: () => P.busyMs()
     },
     intro: {
-      /** GM: a character's intro for everyone (Token / TokenDocument / Actor / UUID). */
-      play: async (target) => {
+      /** GM: a character's intro for everyone (Token / TokenDocument / Actor / UUID). variant: one of api.intro.variants
+       *  (default: the character's own choice, else a rotation that avoids the last ones played in this world). */
+      play: async (target, { variant = "" } = {}) => {
         let doc = typeof target === "string" ? await fromUuid(target) : target;
         doc = doc?.document ?? doc;
         if (!doc?.uuid) throw new Error("notActor");
-        return showOp({ type: "intro", uuid: doc.uuid });
+        return showOp({ type: "intro", uuid: doc.uuid, variant: cleanVariant(variant) });
       },
+      /** The intro variants' ids. */
+      variants: [...INTRO_VARIANTS],
       stop: () => showOp({ type: "stop" }),
       /** This screen only, nothing written. */
-      preview: async (target) => previewIntro(typeof target === "string" ? await fromUuid(target) : target),
+      preview: async (target, { variant = "" } = {}) => previewIntro(typeof target === "string" ? await fromUuid(target) : target, null, null, cleanVariant(variant)),
       /** The "Character intro" window (GM, or the owner). */
       edit: (target) => openIntroConfig(target)
     },

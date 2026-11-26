@@ -169,9 +169,10 @@ export function balloonBody(w, h) {
 }
 
 /** SVG path of the tail: a curved wedge from the body's edge toward (tx, ty) (box coordinates), stopping at `reach`
- *  of the way; its root sits on the body's lower-left part. */
+ *  of the way; its root sits on the body's lower part, on the side of the target (left when it is left of the middle). */
 export function balloonTail(w, h, tx, ty, reach = 0.62) {
-  const rx = clamp(w * 0.2, Math.min(w * 0.5, 30), w * 0.42), ry = h * 0.62;  // root on the body, inside it
+  const r0 = clamp(w * 0.2, Math.min(w * 0.5, 30), w * 0.42), ry = h * 0.62;  // root on the body, inside it
+  const rx = tx > w / 2 ? w - r0 : r0;                                       // on the side the tail points to
   const ex = rx + (tx - rx) * reach, ey = ry + (ty - ry) * reach;
   const half = clamp(h * 0.16, 9, Math.min(w * 0.12, 34));
   const len = Math.hypot(ex - rx, ey - ry) || 1;
@@ -198,4 +199,177 @@ export function introText(p) {
 export function fitKicker(natural, avail, base, floor = 12) {
   const size = Math.max(Math.min(floor, base), base * Math.min(1, avail / Math.max(1, natural)));
   return { size, wrap: natural * (size / base) > avail * 1.001 };
+}
+
+/* ---------------- variants (intro-variants.mjs): beats and compositions ---------------- */
+// Every variant is the same show (panel + rays + halftone, the yellow ribbon with the NAME, the title on the black plate,
+// the balloon, the hit at the clash) in a different treatment. The pure part of each: its beats over the whole length
+// range and its composition (where the panel, the figure, the ribbon, the text, the balloon and the rumble words go).
+// look-intro.mjs and the intro-v-*.mjs looks play them.
+
+/** Beats per variant (ms on the shared clock), all scaled by the length (a longer intro = more deliberate, not stiller):
+ *  enter = the panel has landed, clash = the title hit (sound, impact), exit = the exit starts. */
+const BEATS = {
+  "cut-in": null,                                                                     // introBeats (the original)
+  drop: { enter: [330, 180], clash: [700, 300, 0.26], exit: [400, 260] },             // the pillar falls, the figure rises, the ribbon slams
+  smash: { enter: [150, 0], clash: [880, 420, 0.32], exit: [430, 240] },              // the eyes in a slit, then the smash out
+  page: { enter: [470, 220], clash: [740, 300, 0.27], exit: [460, 260] }              // the panels land one by one, the ribbon wipes on
+};
+export function variantBeats(id, tableMs, reduced = false) {
+  const b = BEATS[id];
+  if (!b) return introBeats(tableMs, reduced);
+  const T = Math.max(0, Number(tableMs) || 0), k = lengthShare("intro", T);
+  const clashMs = Math.min(b.clash[0] + b.clash[1] * k, T * b.clash[2]);
+  const exitMs = reduced ? T : Math.max(clashMs, T - (b.exit[0] + b.exit[1] * k));
+  return { enterMs: reduced ? 0 : Math.min(b.enter[0] + b.enter[1] * k, clashMs), clashMs, exitMs, endMs: T };
+}
+
+/** The ribbon's centre line for a composition's ribbon spec { x, y, deg, rise, dir } (dir 1 = rising to the right, the
+ *  original; -1 = rising to the left): y at x, the angle (deg, negative = rising to the right) and the centre point. */
+export function ribbonAt(W, H, r) {
+  const s = slopeOf(r.deg, r.rise, W, H), dir = r.dir === -1 ? -1 : 1;
+  const cx = r.x * W, cy = r.y * H;
+  return { slope: s * dir, deg: -(dir * Math.atan(s) * 180) / Math.PI, cos: Math.cos(Math.atan(s)), cx, cy, y: (x) => cy + (cx - x) * s * dir };
+}
+
+/** The drop's pillar: a tall panel leaning right, its left / right edge x at y (px). */
+export const PILLAR = Object.freeze({ top: [0.555, 0.975], bottom: [0.455, 0.875] });
+export function pillarGeom(W, H, pad = 0) {
+  const at = (i) => (y) => (PILLAR.top[i] + (PILLAR.bottom[i] - PILLAR.top[i]) * (y / Math.max(1, H))) * W;
+  const left = at(0), right = at(1), y0 = -pad, y1 = H + pad;
+  return { left, right, poly: [[left(y0), y0], [right(y0), y0], [right(y1), y1], [left(y1), y1]] };
+}
+
+/** The comic page: a slanted vertical gutter between the left column and the big right panel, and (with a quote) a
+ *  slanted gutter across the left column: P1 (left top, the close-up), P3 (left bottom, the balloon), P2 (right, the figure).
+ *  col: the column gutter's x share at the top / bottom; row: the row gutter's y share at the left edge / at the column. */
+export const PAGE = Object.freeze({ col: [0.43, 0.38], row: [0.43, 0.385] });
+export function pageGeom(W, H, quote = true, pad = 0) {
+  const gx = (y) => (PAGE.col[0] + (PAGE.col[1] - PAGE.col[0]) * (y / Math.max(1, H))) * W;    // the column gutter at y
+  const xr = gx(PAGE.row[1] * H);                                                             // where the row gutter meets it
+  const gy = (x) => (PAGE.row[0] + (PAGE.row[1] - PAGE.row[0]) * (x / Math.max(1, xr))) * H;  // the row gutter at x
+  const T = -pad, B = H + pad, L = -pad, R = W + pad;
+  const p2 = [[gx(T), T], [R, T], [R, B], [gx(B), B]];
+  if (!quote) return { gx, gy: null, p1: [[L, T], [gx(T), T], [gx(B), B], [L, B]], p2, p3: null, meet: null };
+  const meet = { x: xr, y: gy(xr) };
+  return { gx, gy, p1: [[L, T], [gx(T), T], [meet.x, meet.y], [L, gy(L)]], p2, p3: [[L, gy(L)], [meet.x, meet.y], [gx(B), B], [L, B]], meet };
+}
+
+/**
+ * A variant's composition in window px (W x H): the figure's frame (shares), the full-frame portrait's rect and fade, the
+ * ribbon, the name's stretch along it and its alignment, the balloon's side and room, the rumble words' zone.
+ *   fig      { cx, top, h, maxW, floor(cx) -> y the figure must reach (its lower edge is cut there) }
+ *   frame    { x, y, w, h, fade: "right" | "bottom" | "sides" | "none", head: [u, v] }
+ *   focus    (head) -> { x, y }  the rays' centre
+ *   ribbon   { x, y, deg, rise, dir }
+ *   text(g)  -> { from, to, align: "left" | "center" }  screen x of the name's stretch
+ *   balloon(g, head) -> { side: "right" | "left", left, right, top }
+ *   menace(g) -> { left, right }  where rumble words may stand
+ * The original (cut-in) keeps its numbers exactly (INTRO, bandGeom).
+ */
+export function introComposition(id, W, H, { quote = true } = {}) {
+  if (id === "drop") {
+    const P = pillarGeom(W, H);
+    return {
+      id, pillar: P, fig: { cx: 0.705, top: 0.055, h: 1.0, maxW: 0.5, floor: () => 1.02 * H },
+      frame: { x: P.left(H), y: 0, w: P.right(0) - P.left(H), h: 0.94 * H, fade: "bottom", head: [0.5, 0.3] },
+      focus: (h) => ({ x: clamp(h.x, P.left(h.y) + 0.06 * W, P.right(h.y) - 0.06 * W), y: Math.max(0.12 * H, h.y) }),
+      ribbon: { x: 0.4, y: 0.755, deg: 7, rise: 0.2, dir: -1 },
+      text: (g) => ({ from: 0.045 * W, to: clamp(g.x + g.w * 0.28, 0.44 * W, 0.6 * W), align: "left" }),
+      balloon: (g, head) => ({ side: "left", left: 0.035 * W, right: Math.min(head.x - 0.035 * W, 0.62 * W), top: 0.04 * H }),
+      menace: (g) => ({ left: 0.04 * W, right: Math.max(0.3 * W, g.x + g.w * 0.08) })
+    };
+  }
+  if (id === "smash") {
+    return {
+      id, fig: { cx: 0.5, top: 0.05, h: 1.0, maxW: 0.56, floor: () => 1.01 * H },
+      frame: { x: 0.25 * W, y: 0, w: 0.5 * W, h: H, fade: "sides", head: [0.5, 0.32] },
+      focus: (h) => ({ x: h.x, y: Math.max(0.1 * H, h.y) }),
+      ribbon: { x: 0.5, y: 0.8, deg: 3.5, rise: 0.12, dir: 1 },
+      text: () => ({ from: 0.1 * W, to: 0.9 * W, align: "center" }),
+      // the figure is big here: the face's half-width (~6 % of the figure's height) plus a gap clears the head
+      balloon: (g, head) => {
+        const clear = 0.05 * W + 0.06 * (g?.h ?? H);
+        const roomR = 0.965 * W - (head.x + clear), roomL = head.x - clear - 0.035 * W;
+        return roomR >= roomL ? { side: "right", left: Math.max(head.x + clear, 0.4 * W), right: 0.965 * W, top: 0.04 * H }
+          : { side: "left", left: 0.035 * W, right: Math.min(head.x - clear, 0.6 * W), top: 0.04 * H };
+      },
+      menace: (g) => ({ left: 0.04 * W, right: Math.max(0.28 * W, g.x + g.w * 0.08) })
+    };
+  }
+  if (id === "page") {
+    const P = pageGeom(W, H, quote);
+    const x0 = P.gx(0);
+    return {
+      id, page: P, fig: { cx: 0.71, top: 0.05, h: 1.0, maxW: 0.5, floor: () => 1.02 * H },
+      frame: { x: P.gx(H), y: 0, w: W - P.gx(H), h: H, fade: "none", head: [0.5, 0.3] },
+      focus: (h) => ({ x: Math.max(x0 + 0.08 * W, h.x), y: Math.max(0.1 * H, h.y) }),
+      ribbon: { x: 0.46, y: 0.845, deg: 6, rise: 0.2, dir: 1 },
+      text: (g) => ({ from: 0.045 * W, to: clamp(g.x + g.w * 0.3, 0.5 * W, 0.64 * W), align: "left" }),
+      // the balloon sits in P3 (below the row gutter, left of the column gutter); no quote = no P3
+      balloon: () => ({ side: "right", left: 0.035 * W, right: P.gx(0.6 * H) - 0.035 * W, top: (P.gy ? P.gy(0) : 0) + 0.06 * H, inPanel: true }),
+      // the rumble words in the figure's panel, left of the figure (the figure fills the right edge: no room there)
+      menace: (g) => ({ left: P.gx(0.5 * H) + 0.02 * W, right: Math.max(P.gx(0.5 * H) + 0.2 * W, g.x + g.w * 0.4) })
+    };
+  }
+  // the original cut-in
+  const band = bandGeom(W, H);
+  return {
+    id: "cut-in", fig: { cx: INTRO.fig.cx, top: INTRO.fig.top, h: INTRO.fig.h, maxW: INTRO.fig.maxW, floor: (cx) => band.bottom(cx) + 0.03 * H },
+    frame: (() => { const w = INTRO.frame.w * W, y = band.top(w) - 4; return { x: 0, y, w, h: band.bottom(0) + 4 - y, fade: "right", head: [0.46, 0.3] }; })(),
+    focus: (h) => ({ x: h.x, y: Math.max(band.top(h.x) + 0.1 * H, h.y) }),
+    ribbon: { x: INTRO.ribbon.x, y: INTRO.ribbon.y, deg: INTRO.ribbon.deg, rise: INTRO.ribbon.rise, dir: 1 },
+    text: (g) => ({ from: Math.max(INTRO.text.from * W, Math.min(g.x + g.w * 0.82, 0.55 * W)), to: INTRO.text.to * W, align: "left" }),
+    balloon: (g, head) => ({ side: "right", left: Math.max(head.x + 0.04 * W, 0.4 * W), right: 0.965 * W, top: 0.035 * H }),
+    menace: () => ({ left: 0, right: W * 0.68 })
+  };
+}
+
+/** placeBalloon for either side of the head: "left" puts the box left of the head (its tail to the right). */
+export function placeBalloonSide(w, h, head, room, side = "right") {
+  if (side !== "left") return placeBalloon(w, h, head, room);
+  let x = head.x - Math.min(room.right - room.left, Math.max(w * 0.1, 40)) - w;
+  x = Math.max(room.left, Math.min(x, room.right - w));
+  const floorY = Math.min(room.bottom(x), room.bottom(x + w));
+  const y = clamp(head.y - h * 0.55, room.top, Math.max(room.top, floorY - h));
+  return { x, y, w, h, tail: { x: head.x, y: head.y } };
+}
+
+/* ---------------- the face: where the close-ups aim ---------------- */
+/** A skin pixel (comic art: warm, light, not a saturated red / orange / yellow costume). */
+export const isSkin = (r, g, b, a = 255) => a > 160 && r > 95 && g > b && r >= g && g / r >= 0.45 && g / r <= 0.92 && b / r >= 0.3 && b / r <= 0.85 && r - b > 18;
+
+/**
+ * The face in a picture, from its skin: the biggest skin patch in the top part of the figure's box (higher patches
+ * preferred: a face over a bare hand or a knee), its middle raised a little toward the eyes. d = RGBA pixels of an
+ * nw x nh copy of the picture; box = { l, t, r, b } the figure's box in that copy's pixels (the whole copy when none).
+ * -> { u, v } shares of the picture, or null (no skin: a mask, a robot, an alien; the caller keeps its head estimate).
+ */
+export function faceFromPixels(d, nw, nh, box = null) {
+  const l = box?.l ?? 0, t = box?.t ?? 0, r = box?.r ?? nw - 1, b = box?.b ?? nh - 1;
+  const bh = b - t + 1, y1 = Math.min(b, t + Math.round(bh * 0.55));
+  const seen = new Uint8Array(nw * nh), skin = new Uint8Array(nw * nh);
+  for (let y = t; y <= y1; y++) for (let x = l; x <= r; x++) { const i = (y * nw + x) * 4; if (isSkin(d[i], d[i + 1], d[i + 2], d[i + 3])) skin[y * nw + x] = 1; }
+  const min = Math.max(4, Math.round((r - l + 1) * bh * 0.0025));
+  let best = null;
+  const stack = [];
+  for (let y = t; y <= y1; y++) for (let x = l; x <= r; x++) {
+    const k = y * nw + x;
+    if (!skin[k] || seen[k]) continue;
+    let n = 0, sx = 0, sy = 0, top = y, bot = y;
+    seen[k] = 1; stack.push(k);
+    while (stack.length) {
+      const q = stack.pop(), qx = q % nw, qy = (q - qx) / nw;
+      n++; sx += qx; sy += qy; top = Math.min(top, qy); bot = Math.max(bot, qy);
+      for (const [ax, ay] of [[qx + 1, qy], [qx - 1, qy], [qx, qy + 1], [qx, qy - 1]]) {
+        if (ax < l || ax > r || ay < t || ay > y1) continue;
+        const a = ay * nw + ax;
+        if (skin[a] && !seen[a]) { seen[a] = 1; stack.push(a); }
+      }
+    }
+    if (n < min) continue;
+    const cy = sy / n, score = n * (1.15 - (cy - t) / bh);
+    if (!best || score > best.score) best = { score, x: sx / n, y: cy - (bot - top) * 0.12 };
+  }
+  return best ? { u: (best.x + 0.5) / nw, v: (best.y + 0.5) / nh } : null;
 }

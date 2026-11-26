@@ -135,7 +135,7 @@ await test("T8: bakeIdle: nothing on screen -> idle slot with a 100 ms timeout; 
 
 await test("T8: both looks bake through bakeIdle (no forced 100 ms timeout of their own)", async () => {
   const { readFileSync } = await import("node:fs");
-  for (const f of ["look-vs.mjs", "look-intro.mjs"]) {
+  for (const f of ["look-vs.mjs", "intro-kit.mjs"]) {   // the intro bakes through its kit (dev/intro-variants.md)
     const src = readFileSync(new URL(`../scripts/spectacle/${f}`, import.meta.url), "utf8");
     assert.match(src, /const idle = bakeIdle\(\);/, f);
     assert.doesNotMatch(src, /requestIdleCallback\(\(\) => r\(\), \{ timeout: 100 \}\)/, f);
