@@ -10,7 +10,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const q = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2); };
 export const stats = (a, drop = 9) => ({ n: a.length, p50: q(a, 0.5), p95: q(a, 0.95), p99: q(a, 0.99), max: a.length ? +Math.max(...a).toFixed(2) : null, drops: a.filter((x) => x > drop).length });
 
-export async function run(uuid, variant, { color = "", color2 = "", tail = 400 } = {}) {
+/** v9: the show on THIS seat only, the way a player seat gets it (the writer's payload, the world's lead, prepare() in the
+ *  lead, the same player.mjs run), for a player client that cannot write the world setting. Nothing is written. */
+async function playHere(uuid, variant, color, color2, endMs) {
+  const B = "/modules/moinens-talking-heads/scripts/spectacle/";
+  const [P, S, D, A] = await Promise.all(["player.mjs", "show-state.mjs", "intro-data.mjs", "adapter.mjs"].map((f) => import(B + f)));
+  const doc = await fromUuid(uuid), { token, actor } = A.docsOf(doc), t = token ?? actor;
+  const tint = { color, color2 };
+  const payload = D.introPayload(A.recordOf(t), D.withColors(A.introOf(t), tint), D.withColors(A.ownIntroOf(t), tint), variant);
+  const { show } = S.startShow(null, { kind: "intro", payload, tableMs: S.clampLength("intro", endMs) },
+    { now: P.tableNow(), lead: S.clampLead(game.settings.get("moinens-talking-heads", "spectacleLead")), newId: () => `p${foundry.utils.randomID(10)}` });
+  P.lookOf("intro")?.prepare?.(show.payload, { warm: P.warm, startPage: P.toPage(show.at), letters: P.letters(), showId: show.id, tableMs: show.tableMs, reduced: P.seatReduced() })?.catch?.(() => {});
+  P.playLocal(show);
+}
+
+/** v9: the GPU warm-up's state on this seat (scripts/spectacle/gpu-warm.mjs: the signature it ran for, "off", or null). */
+export function warmState() { try { return localStorage.getItem("mth.gpuWarm"); } catch { return "no storage"; } }
+
+export async function run(uuid, variant, { color = "", color2 = "", tail = 400, here = false } = {}) {
   const api = game.modules.get("moinens-talking-heads").api;
   const raf = [], loafs = [];
   let last = 0, stop = false;
@@ -30,12 +47,15 @@ export async function run(uuid, variant, { color = "", color2 = "", tail = 400 }
   requestAnimationFrame(loop);
   await sleep(300);
   const t0 = performance.now();
-  await api.intro.play(uuid, { variant, color, color2 });
+  if (here) await playHere(uuid, variant, color, color2, game.settings.get("moinens-talking-heads", "introLength"));
+  else await api.intro.play(uuid, { variant, color, color2 });
   // the live show: its page start and timeline (player run state)
   let show = null;
   for (let i = 0; i < 80 && !show; i++) { await sleep(25); show = api.spectacle.current?.()?.find?.((r) => r?.kind === "intro") ?? null; }
   const endMs = game.settings.get("moinens-talking-heads", "introLength");
   const start = show ? performance.now() + show.untilMs - endMs : t0;
+  // marks in a trace (devtools.timeline TimeStamp): show 0 and its end, to line trace events up with the show clock
+  for (const [n, at] of [["mth-show-0", start], ["mth-show-end", start + endMs]]) setTimeout(() => console.timeStamp(n), Math.max(0, at - performance.now()));
   const IL = await import("/modules/moinens-talking-heads/scripts/spectacle/intro-layout.mjs");
   const T = await import("/modules/moinens-talking-heads/scripts/spectacle/timeline.mjs");
   const tl = T.normalizeTimeline(IL.variantBeats(variant, endMs, false), endMs, false);

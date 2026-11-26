@@ -20,6 +20,9 @@ const [W, H] = arg("size", "1600x900").split("x").map(Number);
 const EXTRA = arg("eval", "game.settings.set('moinen-maps', 'framePacing', 'display').then(() => game.settings.get('moinen-maps', 'framePacing'))");
 const RESTART = has("restart");                         // cold = a browser RESTART on a profile that played this intro before
 const TRACE_RUN = Number(arg("trace-run", 0));          // which run of the session --trace records (0 = the cold one)
+const HERE = has("here");                               // v9: the show on this seat only (a player seat: perf-intro playHere)
+const KEEP_PROFILE = arg("profile", null);              // v9: run in this profile dir and keep it (a browser restart = run again)
+const PRE = arg("pre", null);                           // v9: JS on the join page before the game loads (localStorage A/B switches)
 const CHROME = process.env.PVFX_CHROME ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
 if (!USER || !ACTOR || !OUT) { console.error("need --user, --actor and --out"); process.exit(2); }
 mkdirSync(OUT, { recursive: true });
@@ -50,6 +53,7 @@ async function session(variant, { profile = null, runs = RUNS, keep = false, tra
     await send("Page.navigate", { url: `${URL0}/join` }); await sleep(2500);
     const joined = await evaluate(`fetch('/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'join',userid:${JSON.stringify(USER)},password:''})}).then(r=>r.json()).then(j=>j.status)`);
     if (joined !== "success") throw new Error(`join: ${joined}`);
+    if (PRE) console.log("pre", await evaluate(PRE));     // v9: on the join page (same origin): e.g. localStorage switches read at load
     await send("Page.navigate", { url: `${URL0}/game` });
     let ready = false;
     for (let i = 0; i < 90 && !ready; i++) { await sleep(1000); try { ready = await evaluate("!!(window.game?.ready && window.canvas?.ready)"); } catch {} }
@@ -63,8 +67,8 @@ async function session(variant, { profile = null, runs = RUNS, keep = false, tra
     const out = { variant, info, runs: [] };
     for (let k = 0; k < runs; k++) {
       const tr = trace && k === TRACE_RUN;
-      if (tr) await send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame,blink,cc,gpu,v8,disabled-by-default-v8.gc,disabled-by-default-v8.cpu_profiler,viz,benchmark", transferMode: "ReportEvents" });
-      const r = await evaluate(`window.__P.run(${JSON.stringify(ACTOR)}, ${JSON.stringify(variant)})`);
+      if (tr) await send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.frame,blink,cc,gpu,v8,disabled-by-default-v8.gc,disabled-by-default-v8.cpu_profiler,viz,benchmark" + (arg("cats") ? "," + arg("cats") : ""), transferMode: "ReportEvents" });
+      const r = await evaluate(`window.__P.run(${JSON.stringify(ACTOR)}, ${JSON.stringify(variant)}, { here: ${HERE} })`);
       if (tr) {
         const done = new Promise((res) => { traceDone = res; });
         await send("Tracing.end"); await done;
@@ -95,7 +99,8 @@ for (const v of VARIANTS) {
       const profile = join(tmpdir(), `mth-perf-restart-${Date.now()}`);
       await session(v, { profile, runs: 1, keep: true, trace: false });
       all.push(await session(v, { profile }));
-    } else all.push(await session(v));
+    } else if (KEEP_PROFILE) all.push(await session(v, { profile: KEEP_PROFILE, keep: true }));
+    else all.push(await session(v));
   } catch (e) { console.error(v, e.message); all.push({ variant: v, error: e.message }); }
 }
 writeFileSync(join(OUT, "summary.json"), JSON.stringify(all.map((o) => ({ variant: o.variant, error: o.error, runs: o.runs?.map((r, k) => ({ run: k ? "warm" : "cold", all: r.all, clash: r.phases?.clash, top: r.spikes?.slice(0, 4), trace: r.trace?.slice(0, 4) })) })), null, 1));

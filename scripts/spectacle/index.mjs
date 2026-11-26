@@ -20,6 +20,7 @@ import { registerVsControls } from "./vs-controls.mjs";
 import { openIntroConfig, previewIntro } from "./intro-config.mjs";
 import { pictureOf, stripOf } from "./cast-pure.mjs";
 import { INTRO_VARIANTS, cleanVariant } from "./intro-variants.mjs";
+import { warmAfterLoad } from "./gpu-warm.mjs";
 
 function registerSettings() {
   const f = foundry.data.fields;
@@ -157,7 +158,20 @@ export function spectacleApi() {
   };
 }
 
+/* v9 perf: Foundry's chat log rewrites every message's "time since" stamp every 15 s (ChatLog#updateTimestamps, bound
+   into an interval at its first render): in the v9 traces a 7 ms task and a 9 ms layout of the whole log, a hitch that
+   lands in an intro one time in two or three. While a show plays or waits to play here the rewrite skips that tick (the
+   next one, 15 s on, catches up). Wrapped on the prototype at init, before the log binds it. */
+function quietChatClock() {
+  const CL = globalThis.foundry?.applications?.sidebar?.tabs?.ChatLog, f = CL?.prototype?.updateTimestamps;
+  if (typeof f !== "function" || f.mthQuiet) return;
+  const quiet = function (...args) { return P.busyMs() > 0 ? undefined : f.apply(this, args); };
+  quiet.mthQuiet = true;
+  CL.prototype.updateTimestamps = quiet;
+}
+
 export function registerSpectacle() {
+  quietChatClock();
   registerSettings();
   registerShowWriter();
   P.registerLook("vs", comicVs);
@@ -170,5 +184,6 @@ export function registerSpectacle() {
     for (const h of ["createCombatant", "createCombat", "updateCombatant"]) Hooks.on(h, warmSoon);
     Hooks.on("updateCombat", (c, ch) => { if ("round" in (ch ?? {}) || "active" in (ch ?? {})) warmSoon(); });
     warmSoon();
+    warmAfterLoad();                                       // v9 perf: the intro's GPU pipelines, once per browser and GPU (gpu-warm.mjs)
   });
 }
