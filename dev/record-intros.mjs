@@ -4,6 +4,8 @@
 // to 0.4 s after the end) and encoded to 30 fps VP9 WebM. Then the reels: the four 4.5 s clips, and the eight colour clips.
 // Usage: node dev/record-intros.mjs --url http://127.0.0.11:30001 --user <gm id> --out <dir> --pose Actor.a --nopose Actor.b
 //          --long Actor.c [--variants cut-in,drop,smash,page] [--only <clip name substring>] [--keep] [--encode-only]
+//          [--size 1920x1080] (the seat's window; the clips keep it, names get a -WxH suffix) [--extra 2.5,6.0] (more pose
+//          clips at these lengths) [--no-reels]
 // The world's introLength is the caller's to restore (each clip sets it).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
@@ -15,6 +17,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const URL0 = arg("url", "http://127.0.0.11:30001"), USER = arg("user"), OUT = arg("out") && resolve(arg("out"));   // absolute: ffmpeg reads concat paths from the list's folder
 const A = { pose: arg("pose"), nopose: arg("nopose"), long: arg("long") };
 const VARIANTS = arg("variants", "cut-in,drop,smash,page").split(","), ONLY = arg("only", "");
+const SIZE = arg("size", ""), TAG = SIZE ? `-${SIZE}` : "", SCALE = SIZE ? SIZE.replace("x", ":") : "1600:900";
+const EXTRA = arg("extra", "").split(",").filter(Boolean).map(Number);
 if (!USER || !OUT || !A.pose || !A.nopose || !A.long) { console.error("need --user --out --pose --nopose --long"); process.exit(2); }
 mkdirSync(OUT, { recursive: true });
 
@@ -26,7 +30,8 @@ const clipsOf = (v) => [
   { name: `${v}-long-name-nopose-4.5`, actor: A.long, ms: 4500 },
   { name: `${v}-colors-a-4.5`, actor: A.pose, ms: 4500, color: "#123524", color2: "#ffb000" },
   { name: `${v}-colors-b-4.5`, actor: A.nopose, ms: 4500, color: "#e65100", color2: "#4dd0e1" }
-].filter((c) => !ONLY || c.name.includes(ONLY));
+  , ...EXTRA.map((l) => ({ name: `${v}-${l.toFixed(1)}`, actor: A.pose, ms: Math.round(l * 1000) }))
+].map((c) => ({ ...c, name: c.name + TAG })).filter((c) => !ONLY || c.name.includes(ONLY));
 
 const playJs = (v, c) => `(async () => {
   const M = "moinens-talking-heads", api = game.modules.get(M).api;
@@ -46,7 +51,7 @@ function encode(list, file) {
   lines.push(`file '${list.at(-1).path.replace(/\\/g, "/")}'`);
   const txt = file.replace(/\.webm$/, ".txt");
   writeFileSync(txt, lines.join("\n") + "\n");
-  const r = spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", txt, "-vf", "fps=30,scale=1600:900", "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", file], { stdio: "inherit" });
+  const r = spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", txt, "-vf", `fps=30,scale=${SCALE}`, "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", file], { stdio: "inherit" });
   rmSync(txt, { force: true });
   if (r.status) throw new Error(`ffmpeg ${file}`);
 }
@@ -64,7 +69,7 @@ for (const v of VARIANTS) {
   if (!again) {
     writeFileSync(join(rec, "actions.json"), JSON.stringify(steps));
     console.log(`${v}: recording ${clips.length} clips, ${Math.ceil(t + 2)} s`);
-    const r = spawnSync("node", [join(HERE, "record-player.mjs"), "--url", URL0, "--user", USER, "--seconds", String(Math.ceil(t + 2)), "--out", rec, "--actions", join(rec, "actions.json")], { stdio: "inherit" });
+    const r = spawnSync("node", [join(HERE, "record-player.mjs"), "--url", URL0, "--user", USER, "--seconds", String(Math.ceil(t + 2)), "--out", rec, "--actions", join(rec, "actions.json"), ...(SIZE ? ["--size", SIZE] : [])], { stdio: "inherit" });
     if (r.status) { console.error(`${v}: recorder failed`); continue; }
   }
   const frames = JSON.parse(readFileSync(join(rec, "frames.json"), "utf8"));
@@ -97,7 +102,7 @@ const reel = (names, file) => {
   rmSync(txt, { force: true });
   console.log(`${file}: ${have.length} clips`);
 };
-if (!ONLY) {
+if (!ONLY && !SIZE && !process.argv.includes("--no-reels")) {
   reel(VARIANTS.map((v) => `${v}-4.5`), "reel.webm");
   reel(VARIANTS.flatMap((v) => [`${v}-colors-a-4.5`, `${v}-colors-b-4.5`]), "reel-colors.webm");
 }

@@ -51,10 +51,26 @@ export function flightBandGeom(W, H, pad = 0) {
 /** The cut-in's streamer (the NAME on yellow): from the window's left edge up the flight path to `xr` (behind the
  *  figure), parallel to the path, `off` x H under its middle line; its far end (the swallow-tail) inside the window.
  *  -> a ribbon spec for ribbonAt (len = its length). */
-export const STREAMER = Object.freeze({ xl: 0.02, xr: 0.66, off: 0.09 });
+export const STREAMER = Object.freeze({ xl: 0.02, xr: 0.66, off: 0.09, notch: 0.05, gap: 0.022 });
+/** v10b (owner 2026-11-27: "the name runs onto the notch in the strip"): the swallow-tail's depth (px along the strip) for
+ *  a strip `rh` px thick: its V reaches at most STREAMER.notch x W in. */
+export const notchDepth = (rh, W) => Math.min(rh * 0.62, STREAMER.notch * W);
+/** The streamer's text start on screen: clear of the deepest swallow-tail by STREAMER.gap x W (both measured along the
+ *  strip, from its far end at STREAMER.xl), so the name's first letter never stands on the notch or its ink, at any
+ *  name length or window size (the notch is capped by the width, the strip's thickness only makes it shallower). */
+export const streamerTextFrom = (W, H) => STREAMER.xl * W + (STREAMER.notch + STREAMER.gap) * W * ribbonAt(W, H, streamerSpec(W, H)).cos;
 export function streamerSpec(W, H) {
   const band = flightBandGeom(W, H), xl = STREAMER.xl * W, xr = STREAMER.xr * W, cx = (xl + xr) / 2;
   return { x: cx / W, y: (band.mid(cx) + STREAMER.off * H) / H, deg: FLY_BAND.deg, rise: FLY_BAND.rise, dir: 1, len: (xr - xl) / W };
+}
+/** v10b: the x (px from the name's left) the cut-in's slam scales about: as far right as the name is wide (it stamps out
+ *  of him, the old 100 %), pulled left only as much as keeps its first letter within `room` px of where it rests (room =
+ *  the free strip between the swallow-tail's V and the name's start; the skew's lean at the foot, origin 60 % down, is
+ *  taken off it). Pure. */
+export function slamOrigin(room, tw, th, scale = 1.12, skewDeg = 5) {
+  const lean = Math.tan((skewDeg * Math.PI) / 180) * 0.4 * th * scale;
+  const free = Math.max(0, room - lean);
+  return clamp(free / Math.max(1e-6, scale - 1), 0, Math.max(0, tw));
 }
 /** v4 smash (HEARTBEAT): after the hit the shutter stays as a LETTERBOX (each bar this share of H): the cinema frame the
  *  heart beats in; the NAME is lettered in the lower bar, the heart's trace runs in the upper one. */
@@ -416,6 +432,9 @@ export function introText(p) {
 
 /** The plate's font size: its base (a share of the name's size, capped by H) shrunk so its natural width (measured at
  *  base) fits avail, not under floor px. wrap = still too wide at the floor. */
+/** The title plate's local left: at `want` (by the name's start), shifted left so its `kw` wide box ends by `end` (the
+ *  stretch's end), never left of `lo` (where a plate at the stretch's start stands). Pure. */
+export const kickLeft = (want, kw, lo, end) => Math.max(lo, Math.min(want, end - kw));
 export function fitKicker(natural, avail, base, floor = 12) {
   const size = Math.max(Math.min(floor, base), base * Math.min(1, avail / Math.max(1, natural)));
   return { size, wrap: natural * (size / base) > avail * 1.001 };
@@ -592,7 +611,8 @@ export function introComposition(id, W, H, { quote = true } = {}) {
     ribbon: rspec,
     // the name ends CLEAR of the figure's box (v5, judge v4 D4: its last letter slid under his hand and cape as he banked:
     // the bank swings his lower half about 3 % of the width left)
-    text: (g) => ({ from: 0.06 * W, to: Math.min(0.6 * W, Math.max(0.34 * W, g.x - 0.035 * W)), align: "right" }),
+    // v10b: the start clears the swallow-tail (streamerTextFrom; was 0.06 W, inside the notch's V)
+    text: (g) => ({ from: streamerTextFrom(W, H), to: Math.min(0.6 * W, Math.max(0.34 * W, g.x - 0.035 * W)), align: "right" }),
     // over the map above the path, left of the head; the path's upper edge is its slanted floor
     balloon: (g, head) => {
       const right = Math.max(0.3 * W, Math.min(head.x - 0.05 * W, 0.62 * W)), top = 0.035 * H, bottom = (x) => band.top(x) - 0.03 * H;

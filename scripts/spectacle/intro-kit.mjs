@@ -15,7 +15,7 @@ import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { impactAhead, adoptLayer } from "./impact-ahead.mjs";
 import { suggestColors } from "./color-sample.mjs";
-import { INTRO, fitTitle, fitKicker, fitQuote, placeBalloonSide, balloonShape, balloonTail, faceFromPixels } from "./intro-layout.mjs";
+import { INTRO, fitTitle, fitKicker, kickLeft, fitQuote, placeBalloonSide, balloonShape, balloonTail, faceFromPixels } from "./intro-layout.mjs";
 
 export const INK = "#0b0d16", PAPER = "#fffdf3";
 export const EASE_OUT = "cubic-bezier(.16,1,.3,1)";
@@ -730,7 +730,10 @@ export function layRibbon(els, W, H, rib, stretch, span, bw) {
     kick.style.fontSize = px(kf.size);
     if (kf.wrap) { kick.style.whiteSpace = "normal"; kick.style.maxWidth = px(avail); }
     kh = kick.offsetHeight;
-    const kl = left - kh * 0.2, kt = -kh + bw * 0.5;
+    // v10b (long epithet over a right-aligned name ran past the name's end into the figure): the plate starts at the
+    // name's start but never ends past the stretch's end (then it shifts left, never before the stretch's start)
+    const s0 = span / 2 + (stretch.from - rib.cx) / rib.cos, kw = Math.min(avail, kick.offsetWidth);
+    const kl = kickLeft(left - kh * 0.2, kw, s0 - kh * 0.2, s0 + avail), kt = -kh + bw * 0.5;
     Object.assign(kick.style, { left: px(kl), top: px(kt) });
     kickBox = onScreen(kl, kt - rh / 2, Math.min(avail, kick.offsetWidth), kh);
   }

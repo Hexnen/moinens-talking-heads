@@ -21,7 +21,7 @@
 // streaks = a loop; ghost rows = a scroll each; pass = a sweep per gust; slide = the unfurl, the sway, the snaps, the wake;
 // name / plate = the stretch; balloon = the skid in, the bob, the flutters, the wake; pop = the type-on's words; stage =
 // the clash shake (along the path); cam = the truck and the boosts' kicks. Static: the finished composition, no motion.
-import { flightBandGeom } from "./intro-layout.mjs";
+import { flightBandGeom, notchDepth, slamOrigin } from "./intro-layout.mjs";
 import { wordDrift } from "./intro-score.mjs";
 import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, smearEdge, smearPlay, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
   balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostCanvases, driftAt, INK, waapi } from "./intro-kit.mjs";
@@ -29,6 +29,7 @@ import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, s
 const DASH = "cubic-bezier(.12,.9,.2,1)";    // in fast, skidding to a stop
 const GO = "cubic-bezier(.55,0,.95,.4)";     // accelerating away
 const SWAY = "cubic-bezier(.45,0,.55,1)";
+const SLAM = 1.12;                            // the name's scale on the hit frame (held through the hit-stop)
 
 /** A deterministic random for a show (every seat draws the same streaks). */
 function rand(seed) {
@@ -135,7 +136,6 @@ export const cutIn = {
     const span = ribbonSpan(W, rib);
     const els = ribbonEls(main, kicker), { ribbon, slide, titleEl, kick } = els;
     els.ribbon.classList.add("is-streamer");
-    titleEl.style.transformOrigin = "100% 60%";
     slide.style.transformOrigin = "100% 50%";                                   // it unfurls from him and sways about his end
     const notch = svgEl("svg", { class: "mth-in-notch" });
     slide.append(notch);
@@ -170,8 +170,19 @@ export const cutIn = {
     const layoutText = () => {
       const t = layRibbon(els, W, H, rib, comp.text(g), span, bw);
       lay.titleBox = t.titleBox; lay.kickBox = t.kickBox;
+      // v10b (the speed streaks run parallel to the streamer: one at the epithet's height showed through its tracked
+      // letters as a strikethrough): no streak in the epithet's lane (its height over the strip, plus the sway's lift)
+      if (streaks) {
+        const d = (rib.y(midX) - midY) * ny, pad = 0.02 * H;
+        const lo = hb / 2 + d - t.rh / 2 - t.kh - pad, hi = hb / 2 + d - t.rh / 2 + pad;
+        for (const ln of streaks.children ?? []) { const y = parseFloat(ln.attrs?.y1 ?? ln.getAttribute?.("y1")); ln.setAttribute("visibility", t.kh && y > lo && y < hi ? "hidden" : "visible"); }
+      }
       // the swallow-tail at the streamer's far end (lower left): a notch cut into the yellow and its duplicate, inked
-      const nd = Math.min(t.rh * 0.62, 0.05 * W);
+      const nd = notchDepth(t.rh, W);
+      // v10b (owner: the name ran onto the notch): the name's start is clear of the V (comp.text); its slam on the hit
+      // (scale 1.12, skew -5) grows about a point chosen so its first letter stays clear of the V too
+      const tw = parseFloat(els.tbox.style.width) || 0, th = parseFloat(els.tbox.style.height) || 0;
+      titleEl.style.transformOrigin = `${px(slamOrigin((t.left - nd - bw) / 2, tw, th, SLAM))} 60%`;      // (half the gap kept)
       // (the polygon reaches far above the strip: the title plate standing over it is the face's child and must not be cut)
       const cut = `polygon(0px -400%, 100% -400%, 100% 100%, 0px 100%, ${px(nd)} 50%, 0px 0px)`;
       els.face.style.clipPath = cut; els.dupEl.style.clipPath = cut;
@@ -306,8 +317,8 @@ export const cutIn = {
       // settles); the epithet after it
       track(titleEl, C + HITSTOP + 220, offsetMs, [{ t: 0, transform: "translateX(-0.6em) scale(1.5, 1) skewX(14deg)", opacity: 0 },
         { t: Math.max(1, C - 150), transform: "translateX(-0.6em) scale(1.5, 1) skewX(14deg)", opacity: 0, easing: "cubic-bezier(.5,0,.9,.5)" },
-        { t: C, transform: "translateX(0.03em) scale(1.12, 1.12) skewX(-5deg)", opacity: 1, easing: "steps(1, end)" },
-        { t: C + HITSTOP, transform: "translateX(0.03em) scale(1.12, 1.12) skewX(-5deg)", opacity: 1, easing: EASE_OUT },
+        { t: C, transform: `translateX(0.03em) scale(${SLAM}, ${SLAM}) skewX(-5deg)`, opacity: 1, easing: "steps(1, end)" },
+        { t: C + HITSTOP, transform: `translateX(0.03em) scale(${SLAM}, ${SLAM}) skewX(-5deg)`, opacity: 1, easing: EASE_OUT },
         { t: C + HITSTOP + 220, transform: "none", opacity: 1 }]);
       if (kick) anim(kick, [{ transform: "translateX(-3em)", opacity: 0 }, { transform: "translateX(0.15em)", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], C + HITSTOP + 60, 240, offsetMs);
       // the figure's contact: squash, hold, overshoot, settle; the print slips and the light sweeps him on the release
