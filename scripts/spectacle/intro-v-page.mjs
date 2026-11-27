@@ -104,7 +104,7 @@ function insetCanvas(fig, g, w, h, accent, dark, dpr) {
   x.globalCompositeOperation = "multiply";
   x.drawImage(src, sx, sy, cs * (w / h) * sk, cs * sk, 0, 0, c.width, c.height);
   x.filter = "none"; x.globalCompositeOperation = "source-over";
-  x.globalAlpha = 0.3; halftone(x, c.width, c.height, dark, Math.max(6, c.height * 0.035)); x.globalAlpha = 1;
+  x.globalAlpha = 0.3; halftone(x, c.width, c.height, dark, Math.max(6, c.height * 0.035), { gpu: true }); x.globalAlpha = 1;   // (a GPU canvas: intro-perf v10)
   return c;
 }
 

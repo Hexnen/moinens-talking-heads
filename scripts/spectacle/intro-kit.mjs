@@ -293,15 +293,21 @@ export function paintPanel(x, w, h, pal, f, layer, pitch, style = "rays", slope 
     x.fillStyle = v; x.fillRect(0, 0, w, h);
   }
 }
-/** Halftone: one dot per tile (radius 28 % of the tile's half diagonal), as a pattern. */
-export function halftone(x, w, h, color, pitch) {
+/** Halftone: one dot per tile (radius 28 % of the tile's half diagonal), as a pattern. gpu: the canvas it fills is a GPU
+ *  canvas (not a software surface). */
+export function halftone(x, w, h, color, pitch, { gpu = false } = {}) {
   // v7 perf: a SOFTWARE tile (the surfaces it fills are software canvases: a GPU tile made every stripe wait for a read-back
   // from a GPU busy compositing the map, 5-10 ms a stripe in the lead)
   const tile = new OffscreenCanvas(Math.max(2, Math.round(pitch * 4)), Math.max(2, Math.round(pitch * 4))), t = tile.getContext("2d", { willReadFrequently: true });
   const tp = tile.width / 4, r = tp * Math.SQRT1_2 * 0.295;
   t.fillStyle = color;
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { t.beginPath(); t.arc(tp * (i + 0.5), tp * (j + 0.5), r, 0, Math.PI * 2); t.fill(); }
-  const pat = x.createPattern(tile, "repeat");
+  // intro-perf v10 (dev/intro-perf-v10.md): the other way round too: a software tile on a GPU canvas made the browser read
+  // that canvas back, waiting for the GPU to finish everything queued before it (page's P4 inset at the premount: the
+  // figure's deferred bake, a 19 ms wait). There the dots go through a GPU copy of the tile (an upload, never a read-back)
+  let src = tile;
+  if (gpu) { src = new OffscreenCanvas(tile.width, tile.height); src.getContext("2d").drawImage(tile, 0, 0); }
+  const pat = x.createPattern(src, "repeat");
   pat.setTransform?.(new DOMMatrix().scale(pitch / tp));
   x.fillStyle = pat; x.fillRect(0, 0, w, h);
   tile.width = 0; tile.height = 0;
@@ -563,13 +569,27 @@ export function hitPoint(x, y, W, H, { side = 0.11, mx = 0.2, my = 0.24 } = {}) 
 export const hitKey = (W, H, box) => `${W}x${H}|${[box.x, box.y, box.w, box.h].map((v) => Math.round(v / 2)).join(",")}`;
 export const ahead = impactAhead();
 /* The struck figure for LETR: a hidden canvas of the pose (at most 256 px: LETR reads no more) at the figure's rest box in
-   window px, in a hidden fixed host on the body, one per show (prepare makes it for the early call, the mount reuses it;
-   release / destroy remove it). LETR reads its picture for the silhouette and its box for the place. */
-const stands = new Map();   // showId -> host
+   window px, in a hidden fixed host on the body. LETR reads its picture for the silhouette and its box for the place.
+   intro-perf v10 (dev/intro-perf-v10.md): it stays a plain (GPU) canvas, drawn as before: LETR's drawings that copy it
+   (the shadow frame's 24 enlarged outlines) then stay on the GPU too. A SOFTWARE stand-in was tried: no read-back waits,
+   but it moved LETR's shadow drawing to the CPU (a steady 16-17 ms raster in the lead). The read-backs of it happen in
+   the prepare's idle slots instead (look-intro: I.warmFor, I.warm), early and once per kept stand-in.
+   It is KEPT per picture and rest box (standKey), not per show: LETR keeps the art it works out per picture element, so
+   the next show of the same figure in the same window reads nothing again. At most STAND_MAX are kept (oldest out). */
+const STAND_MAX = 4;
+const stands = new Map();   // standKey -> host (insertion order = age)
+const bitmapIds = new WeakMap();
+let bitmapSeq = 0;
+export const standKey = (pic, g) => {
+  let id = bitmapIds.get(pic.bitmap);
+  if (!id) { id = ++bitmapSeq; bitmapIds.set(pic.bitmap, id); }
+  return `${id}|${[g.sx, g.sy, g.sw, g.sh, g.x, g.y, g.w, g.h].map((v) => Math.round(v * 4) / 4).join(",")}`;
+};
 export function standIn(showId, pic, g) {
   if (showId == null || g?.kind !== "cut" || !pic?.bitmap || !globalThis.document?.body) return null;
-  const had = stands.get(showId);
-  if (had?.isConnected) return had.firstChild;
+  const key = standKey(pic, g), had = stands.get(key);
+  if (had?.isConnected && had.firstChild?.width) { stands.delete(key); stands.set(key, had); return had.firstChild; }
+  if (had) dropStand(key);
   try {
     const k = Math.min(1, 256 / Math.max(1, g.w, g.h)), c = document.createElement("canvas");
     c.width = Math.max(2, Math.round(g.w * k)); c.height = Math.max(2, Math.round(g.h * k));
@@ -579,12 +599,12 @@ export function standIn(showId, pic, g) {
     host.setAttribute("aria-hidden", "true");
     Object.assign(host.style, { position: "fixed", left: "0px", top: "0px", width: "0px", height: "0px", visibility: "hidden", pointerEvents: "none" });
     host.append(c); document.body.append(host);
-    stands.set(showId, host);
-    while (stands.size > 4) dropStandIn(stands.keys().next().value);
+    stands.set(key, host);
+    while (stands.size > STAND_MAX) dropStand(stands.keys().next().value);
     return c;
   } catch { return null; }
 }
-export function dropStandIn(showId) { const h = stands.get(showId); if (!h) return; stands.delete(showId); try { h.firstChild.width = 0; h.remove(); } catch { /* gone */ } }
+function dropStand(key) { const h = stands.get(key); if (!h) return; stands.delete(key); try { h.firstChild.width = 0; h.remove(); } catch { /* gone */ } }
 /** The impact frame at the title hit (LETR, non-scene frames only: plan §3.5 pt 3) on the struck figure (`subject`, a
  *  stand-in canvas) or round the variant's anchor box; the one prepare() called in the lead when it matches (wave 1 perf
  *  P4, impact-ahead.mjs), else a fresh one. */

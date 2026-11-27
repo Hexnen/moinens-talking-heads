@@ -205,7 +205,10 @@ await test("P4: the looks call the same impact spec in prepare and at the mount;
   // v7: the same impact colours (impactColors of the variant, palette and the figure's tones) in prepare and at the mount
   // v10 (critique A3): the struck FIGURE is the subject (the same stand-in, made by prepare and reused by the mount; the
   // anchor box when there is no cut-out); the key stays the anchor box
-  assert.match(intro, /ahead\.call\(showId, I, \{ \.\.\.hitSpec\(String\(showId\), V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\)\), subject: standIn\(String\(showId\), pic, V\.standGeom \? V\.standGeom\(g, W, H, comp\) : g\) \?\? box \}, \{ key: hitKey\(W, H, box\)/);
+  // intro-perf v10: the spec is built in prepare's idle slots (the stand-in, LETR's warmFor) and the timed call only plays it
+  assert.match(intro, /const spec = \{ \.\.\.hitSpec\(String\(showId\), V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\)\), subject: standIn\(String\(showId\), pic, V\.standGeom \? V\.standGeom\(g, W, H, comp\) : g\) \?\? box \}/);
+  assert.match(intro, /I\.warmFor\?\.\(spec\)/);
+  assert.match(intro, /ahead\.call\(showId, I, spec, \{ key: hitKey\(W, H, box\), blowAt: startPage \+ tl\.clashMs \}\)/);
   assert.match(intro, /titleHit\(ctx, fx, hitBox\(V, comp, g, lay\.titleBox, W, H\), seed, W, H, V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\), standIn\(seed, pic, V\.standGeom \? V\.standGeom\(g, W, H, comp\) : g\)\)/);
   assert.match(intro, /I\.play\(\{ \.\.\.hitSpec\(seed, impact, colors\), subject: subject \?\? anchor, parent: fx, blowAt: startPage \+ tl\.clashMs \}\)/);
   // the palette: the same separation in prepare and at the mount (the surface keys match)

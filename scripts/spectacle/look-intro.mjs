@@ -27,7 +27,7 @@ import { introPalette, separatePanel, introText, introComposition, ribbonAt, var
 import { scoreOf } from "./intro-score.mjs";
 import { playable } from "./intro-variants.mjs";
 import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
-  ahead, menace, menaceOpts, figureTones, standIn, dropStandIn, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
+  ahead, menace, menaceOpts, figureTones, standIn, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
 import { dropIn } from "./intro-v-drop.mjs";
@@ -209,10 +209,30 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const I = L?.impact;
   if (!I?.play || reduced || showId == null || !Number.isFinite(startPage)) return;
   await Promise.all(fonts);
+  // intro-perf v10 (dev/intro-perf-v10.md): the early call's pieces, one per idle slot, so the call itself is only LETR's
+  // play: the title's box (a hidden ribbon laid out: a forced layout), the stand-in (kept per figure),
+  // and LETR's figure of it (I.warmFor: worked out in LETR's own idle moment, not in the call's task). Before, all of it
+  // ran in the one task of the call, next to LETR painting its first drawing ahead (an 18-30 ms frame of the lead).
+  const gone = () => performance.now() > startPage - 100;                         // (callBeforeStart's own cut-off)
+  await idle();
+  if (gone()) return;
+  const { main, kicker } = introText(payload);
+  const box = hitBox(V, comp, g, titleBoxAhead(W, H, ribbonAt(W, H, comp.ribbon), comp.text(g), main, kicker, { letters: V.letters }), W, H);
+  await idle();
+  if (gone()) return;
+  const spec = { ...hitSpec(String(showId), V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic))), subject: standIn(String(showId), pic, V.standGeom ? V.standGeom(g, W, H, comp) : g) ?? box };
+  // LETR's figure (warmFor: one piece in LETR's idle moment), then its own-colour art that the shadow frame shows
+  // (I.warm: its picture's pixels, a slot of its own); both are kept with the stand-in, which is kept per figure. Their
+  // read-backs of the (GPU) stand-in land here, in idle slots, not in LETR's first drawing ahead
+  if (spec.subject !== box) {
+    try { I.warmFor?.(spec); } catch { /* the play works it out */ }
+    await idle();
+    if (gone()) return;
+    try { I.warm?.(spec.subject); } catch { /* the shadow frame works it out */ }
+    await idle();
+  }
   callBeforeStart(startPage, () => {
-    const { main, kicker } = introText(payload);
-    const box = hitBox(V, comp, g, titleBoxAhead(W, H, ribbonAt(W, H, comp.ribbon), comp.text(g), main, kicker, { letters: V.letters }), W, H);
-    ahead.call(showId, I, { ...hitSpec(String(showId), V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic))), subject: standIn(String(showId), pic, V.standGeom ? V.standGeom(g, W, H, comp) : g) ?? box }, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
+    ahead.call(showId, I, spec, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
   });
 }
 
@@ -221,7 +241,7 @@ export const comicIntro = {
   variants: VARIANT_LOOKS,
   prepare,
   /** The show ended or was dropped before its mount: the impact called ahead for it goes (player.mjs finish). */
-  release: (showId) => { ahead.drop(showId); releaseSurfaces(showId); dropStandIn(String(showId)); },
+  release: (showId) => { ahead.drop(showId); releaseSurfaces(showId); },
   timeline: (payload, { tableMs, reduced }) => variantBeats(variantOf(payload).id, tableMs, reduced),
   /** v7 perf: player.mjs mounts this look this long before its start (the root invisible), so its build is done in the lead. */
   premountMs: 320,
@@ -238,7 +258,6 @@ export const comicIntro = {
     try { handles = mountIntro(ctx, W, H, dpr, seed); }
     finally { if (ctx.premount) drainAnimations({ deadline: ctx.startPage - 12, alive: () => root.isConnected }); }
     return { destroy() {
-      dropStandIn(seed);
       for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } }
       // the show is over: its window-sized panel and other own canvases release their pixels now (wave 1 perf P5); the
       // cached figure stays for the next show; LETR's canvases (fx layer) are the engine's
