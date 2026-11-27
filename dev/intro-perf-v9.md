@@ -238,3 +238,6 @@ Not verified:
 - **V8 GC and moinen-maps' per-frame cost.** These are not intro code. One option for the owner, not done: throttle
   the map canvas during an intro (for example `canvas.app.ticker.maxFPS`), which would give the main thread headroom.
   That is a visible change (the map behind the dim would move at a lower rate), so it is the owner's call.
+
+## Decyzja właściciela (2026-11-27)
+Ograniczanie mapy w trakcie intro: NIE. Mapa za intro zostaje w pełnej płynności.
