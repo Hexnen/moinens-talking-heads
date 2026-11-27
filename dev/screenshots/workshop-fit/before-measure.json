@@ -1,0 +1,485 @@
+{
+ "lang": "pl",
+ "1920x1080/full": {
+  "win": [
+   1100,
+   1032
+  ],
+  "top": 24,
+  "view": 887,
+  "content": 936,
+  "scroll": 49,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1920x1080/full-eyes": {
+  "win": [
+   1100,
+   1032
+  ],
+  "top": 24,
+  "view": 887,
+  "content": 1116,
+  "scroll": 228,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1920x1080/settings": {
+  "win": [
+   1100,
+   1032
+  ],
+  "top": 24,
+  "view": 887,
+  "content": 1522,
+  "scroll": 634,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1920x1080/empty": {
+  "win": [
+   1100,
+   1032
+  ],
+  "top": 24,
+  "view": 865,
+  "content": 989,
+  "scroll": 124,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1920x1080/partial": {
+  "win": [
+   1100,
+   902
+  ],
+  "top": 24,
+  "view": 735,
+  "content": 731,
+  "scroll": 0,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 1066
+ },
+ "1920x1080/errors": {
+  "win": [
+   1100,
+   1032
+  ],
+  "top": 24,
+  "view": 865,
+  "content": 1039,
+  "scroll": 174,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1920x1080/crop": {
+  "win": [
+   1100,
+   949
+  ],
+  "top": 24,
+  "view": 799,
+  "content": 795,
+  "scroll": 0,
+  "barH": 84,
+  "onScreen": true,
+  "bodyW": 1066
+ },
+ "1920x1080/focus-eyes": {
+  "win": [
+   1100,
+   1032
+  ],
+  "top": 24,
+  "view": 887,
+  "content": 1116,
+  "scroll": 228,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "win760x640/full": {
+  "win": [
+   760,
+   640
+  ],
+  "top": 20,
+  "view": 495,
+  "content": 1578,
+  "scroll": 1082,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 716
+ },
+ "win760x640/full-eyes": {
+  "win": [
+   760,
+   640
+  ],
+  "top": 20,
+  "view": 495,
+  "content": 1890,
+  "scroll": 1395,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 716
+ },
+ "win760x640/settings": {
+  "win": [
+   760,
+   640
+  ],
+  "top": 20,
+  "view": 495,
+  "content": 2446,
+  "scroll": 1950,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 716
+ },
+ "win760x640/empty": {
+  "win": [
+   760,
+   640
+  ],
+  "top": 20,
+  "view": 455,
+  "content": 1661,
+  "scroll": 1205,
+  "barH": 119,
+  "onScreen": true,
+  "bodyW": 716
+ },
+ "win760x640/partial": {
+  "win": [
+   760,
+   640
+  ],
+  "top": 20,
+  "view": 473,
+  "content": 1375,
+  "scroll": 902,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 716
+ },
+ "win760x640/errors": {
+  "win": [
+   760,
+   640
+  ],
+  "top": 20,
+  "view": 455,
+  "content": 1700,
+  "scroll": 1245,
+  "barH": 119,
+  "onScreen": true,
+  "bodyW": 716
+ },
+ "win760x640/crop": {
+  "win": [
+   760,
+   640
+  ],
+  "top": 20,
+  "view": 473,
+  "content": 1466,
+  "scroll": 992,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 716
+ },
+ "win760x640/focus-eyes": {
+  "win": [
+   760,
+   640
+  ],
+  "top": 20,
+  "view": 495,
+  "content": 1890,
+  "scroll": 1395,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 716
+ },
+ "1920x1080/intro": {
+  "win": [
+   440,
+   809
+  ],
+  "top": 135,
+  "bottom": 945,
+  "vh": 1080,
+  "scroll": 0,
+  "clipped": false
+ },
+ "1920x1080/voice": {
+  "win": [
+   520,
+   583
+  ],
+  "top": 249,
+  "bottom": 831,
+  "vh": 1080,
+  "scroll": 0,
+  "clipped": false
+ },
+ "2560x1440/full": {
+  "win": [
+   1100,
+   1070
+  ],
+  "top": 24,
+  "view": 925,
+  "content": 921,
+  "scroll": 0,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1066
+ },
+ "2560x1440/full-eyes": {
+  "win": [
+   1100,
+   1268
+  ],
+  "top": 24,
+  "view": 1123,
+  "content": 1119,
+  "scroll": 0,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1066
+ },
+ "2560x1440/settings": {
+  "win": [
+   1100,
+   1392
+  ],
+  "top": 24,
+  "view": 1247,
+  "content": 1522,
+  "scroll": 274,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "2560x1440/empty": {
+  "win": [
+   1100,
+   1162
+  ],
+  "top": 24,
+  "view": 995,
+  "content": 991,
+  "scroll": 0,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 1066
+ },
+ "2560x1440/partial": {
+  "win": [
+   1100,
+   902
+  ],
+  "top": 24,
+  "view": 735,
+  "content": 731,
+  "scroll": 0,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 1066
+ },
+ "2560x1440/errors": {
+  "win": [
+   1100,
+   1212
+  ],
+  "top": 24,
+  "view": 1045,
+  "content": 1041,
+  "scroll": 0,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 1066
+ },
+ "2560x1440/crop": {
+  "win": [
+   1100,
+   949
+  ],
+  "top": 24,
+  "view": 799,
+  "content": 795,
+  "scroll": 0,
+  "barH": 84,
+  "onScreen": true,
+  "bodyW": 1066
+ },
+ "2560x1440/focus-eyes": {
+  "win": [
+   1100,
+   1268
+  ],
+  "top": 24,
+  "view": 1123,
+  "content": 1119,
+  "scroll": 0,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1066
+ },
+ "2560x1440/intro": {
+  "win": [
+   440,
+   809
+  ],
+  "top": 315,
+  "bottom": 1125,
+  "vh": 1440,
+  "scroll": 0,
+  "clipped": false
+ },
+ "2560x1440/voice": {
+  "win": [
+   520,
+   583
+  ],
+  "top": 429,
+  "bottom": 1011,
+  "vh": 1440,
+  "scroll": 0,
+  "clipped": false
+ },
+ "1280x720/full": {
+  "win": [
+   1100,
+   672
+  ],
+  "top": 24,
+  "view": 527,
+  "content": 936,
+  "scroll": 409,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1280x720/full-eyes": {
+  "win": [
+   1100,
+   672
+  ],
+  "top": 24,
+  "view": 527,
+  "content": 1116,
+  "scroll": 588,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1280x720/settings": {
+  "win": [
+   1100,
+   672
+  ],
+  "top": 24,
+  "view": 527,
+  "content": 1522,
+  "scroll": 994,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1280x720/empty": {
+  "win": [
+   1100,
+   672
+  ],
+  "top": 24,
+  "view": 505,
+  "content": 989,
+  "scroll": 484,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1280x720/partial": {
+  "win": [
+   1100,
+   672
+  ],
+  "top": 24,
+  "view": 505,
+  "content": 729,
+  "scroll": 223,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1280x720/errors": {
+  "win": [
+   1100,
+   672
+  ],
+  "top": 24,
+  "view": 505,
+  "content": 1039,
+  "scroll": 534,
+  "barH": 102,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1280x720/crop": {
+  "win": [
+   1100,
+   672
+  ],
+  "top": 24,
+  "view": 522,
+  "content": 793,
+  "scroll": 271,
+  "barH": 84,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1280x720/focus-eyes": {
+  "win": [
+   1100,
+   672
+  ],
+  "top": 24,
+  "view": 527,
+  "content": 1116,
+  "scroll": 588,
+  "barH": 80,
+  "onScreen": true,
+  "bodyW": 1056
+ },
+ "1280x720/intro": {
+  "win": [
+   440,
+   720
+  ],
+  "top": 0,
+  "bottom": 720,
+  "vh": 720,
+  "scroll": 89,
+  "clipped": false
+ },
+ "1280x720/voice": {
+  "win": [
+   520,
+   583
+  ],
+  "top": 69,
+  "bottom": 651,
+  "vh": 720,
+  "scroll": 0,
+  "clipped": false
+ }
+}

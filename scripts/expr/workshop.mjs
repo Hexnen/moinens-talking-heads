@@ -30,8 +30,11 @@ const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
 const t = (k, data) => (data ? game.i18n.format(`MTH.Gen.${k}`, data) : game.i18n.localize(`MTH.Gen.${k}`));
 const PREFS = "genPrefs";
-/** The eye frame tool's picture box at 1x (px; styles/module.css .mth-ws-eyes-view has the same number). */
-const EYES_VIEW = 320;
+/** The eye frame tool's picture box at 1x (px; given to .mth-ws-eyes-view as --mth-eyes-view). Fit pass 2026-11-27: 320 where
+ *  the screen has room, smaller on a short one (1080p: 238, 720p: 200), so the open tool fits the window without scrolling. */
+const eyesView = () => Math.round(Math.min(320, Math.max(200, (window.innerHeight || 1080) * 0.22)));
+/** The window's largest height: the screen less 8 px above and below (the same margin as the CSS max-height). */
+const maxHeight = () => Math.max(420, Math.min(1400, window.innerHeight - 16));
 const usd = (v) => `$${(Number(v) || 0).toFixed(3)}`;
 /** A section's long explanation behind a "?" next to its title (hover or keyboard focus shows it; layout pass 2026-11-26). */
 const helpIcon = (text) => `<span class="mth-ws-help" tabindex="0" role="img" aria-label="${esc(text)}" data-tooltip="${esc(text)}" data-tooltip-class="mth-ws-help-tip"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></span>`;
@@ -203,7 +206,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       // "auto" (the window grew to 3000 px of content and clipped it)
       // layout pass 2026-11-26: wide enough for the 9 tiles in one row and the strip + pose side by side, as tall as the
       // screen allows (no 1000 px ceiling: a 1440p screen shows the whole window without scrolling)
-      const position = { width: Math.min(1100, window.innerWidth - 32), height: Math.max(420, Math.min(1400, window.innerHeight - 48)) };
+      const position = { width: Math.min(1100, window.innerWidth - 32), height: maxHeight() };
       app = new ExpressionWorkshop({ id: `mth-workshop-${a.id}`, position }, a);
       ExpressionWorkshop.#open.set(a.uuid, app);
     }
@@ -551,8 +554,8 @@ export class ExpressionWorkshop extends ApplicationV2 {
       <div class="mth-ws-tile is-${esc(x.status)}${x.selected ? " is-selected" : ""}" data-key="${esc(x.key)}">
         <label class="mth-ws-pick">${c.gen ? `<input type="checkbox" name="sel" value="${esc(x.key)}"${x.selected ? " checked" : ""}${c.busy ? " disabled" : ""}>` : ""}
           <span class="mth-ws-name">${esc(x.label)}${x.isAnchor ? ` <em>(${esc(t("Anchor"))})</em>` : ""}</span></label>
-        <div class="mth-ws-thumb">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<i class="fa-solid fa-image"></i>`}</div>
-        <div class="mth-ws-status">${statusPillFor(ui, x.status, statusText(x.status)) ?? esc(statusText(x.status))}</div>
+        <div class="mth-ws-media"><div class="mth-ws-thumb">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : `<i class="fa-solid fa-image"></i>`}</div>
+          <div class="mth-ws-status">${statusPillFor(ui, x.status, statusText(x.status)) ?? esc(statusText(x.status))}</div></div>
         ${x.info ? `<div class="mth-ws-info mth-ws-clip" data-tooltip="${esc(x.info)}">${esc(x.info)}</div>` : ""}
         <div class="mth-ws-row">
           ${x.catalog && !x.isAnchor ? `<select name="level-${esc(x.key)}" data-tooltip="${esc(t("Level.Hint"))}"${c.busy ? " disabled" : ""}>${LEVELS.map((l) => opt(l, t(`Level.${l}`), l === x.level)).join("")}</select>` : ""}
@@ -593,27 +596,23 @@ export class ExpressionWorkshop extends ApplicationV2 {
       <button type="button" data-action="check">${esc(t("CheckNow"))}</button></p>` : "";
     // layout pass 2026-11-26: the recipe line, the depth line and the notes sit beside the portrait; the old settings
     // (behind "Zmień…" or always without recipes) open under that head, two columns wide
+    // fit pass 2026-11-27: each field's explanation is behind a "?" by its label, and the fields flow in rows by their
+    // width (two rows in the default window), so opening the settings no longer pushes the rest a screen down
     const settings = !c.gen ? "" : `
       <fieldset class="mth-ws-settings"${recipesApi() && !this.moreOpen ? " hidden" : ""}><legend>${esc(t("Settings"))}</legend>
         <div class="form-group"><label>${esc(t("Model"))}</label><div class="form-fields"><select name="model"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.provider}|${c.prefs.model}`)).join("")}</select></div></div>
-        <div class="form-group"><label>${esc(t("Mode.label"))}</label><div class="form-fields"><select name="mode"${c.busy ? " disabled" : ""}>
-          ${opt("batch", t("Mode.batch"), c.prefs.mode === "batch" && c.canBatch, !c.canBatch)}${opt("now", t("Mode.now"), c.prefs.mode !== "batch" || !c.canBatch)}</select></div>
-          <p class="hint">${esc(t(c.canBatch ? "Mode.hint" : "Mode.noBatch"))}</p></div>
+        <div class="form-group"><label>${esc(t("Mode.label"))} ${helpIcon(t(c.canBatch ? "Mode.hint" : "Mode.noBatch"))}</label><div class="form-fields"><select name="mode"${c.busy ? " disabled" : ""}>
+          ${opt("batch", t("Mode.batch"), c.prefs.mode === "batch" && c.canBatch, !c.canBatch)}${opt("now", t("Mode.now"), c.prefs.mode !== "batch" || !c.canBatch)}</select></div></div>
         ${c.qualities ? `<div class="form-group"><label>${esc(t("Quality.anchor"))}</label><div class="form-fields"><select name="anchorQuality"${c.busy ? " disabled" : ""}>${c.qualities.map((q) => opt(q, q, q === c.prefs.anchorQuality)).join("")}</select></div></div>
         <div class="form-group"><label>${esc(t("Quality.expr"))}</label><div class="form-fields"><select name="quality"${c.busy ? " disabled" : ""}>${c.qualities.map((q) => opt(q, q, q === c.prefs.quality)).join("")}</select></div></div>` : ""}
-        <div class="form-group"><label>${esc(t("KeyColor"))}</label><div class="form-fields"><select name="keyColor"${c.busy ? " disabled" : ""}>${Object.keys(KEY_COLORS).map((k) => opt(k, t(`Key.${k}`), k === cleanKeyId(c.prefs.keyColor))).join("")}</select></div>
-          <p class="hint">${esc(t("KeyColorHint"))}</p></div>
-        <div class="form-group"><label>${esc(t("DepthEngine.label"))}</label><div class="form-fields"><select name="depthChoice"${c.busy ? " disabled" : ""}>
-          ${DEPTH_CHOICES.map((e) => opt(e, t(`DepthEngine.${e}`), e === c.depthChoice)).join("")}</select></div>
-          <p class="hint">${esc(t("DepthEngine.hint"))}</p></div>
-        <div class="form-group"><label>${esc(t("Strip.Model"))}</label><div class="form-fields"><select name="stripModel"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.stripProvider}|${c.prefs.stripModel}`)).join("")}</select>
-          ${c.stripQualities ? `<select name="stripQuality"${c.busy ? " disabled" : ""}>${c.stripQualities.map((q) => opt(q, q, q === c.prefs.stripQuality)).join("")}</select>` : ""}</div>
-          <p class="hint">${esc(t("Strip.ModelHint"))}</p></div>
-        <div class="form-group"><label>${esc(t("Pose.Model"))}</label><div class="form-fields"><select name="poseModel"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.poseProvider}|${c.prefs.poseModel}`)).join("")}</select>
-          ${c.poseQualities ? `<select name="poseQuality"${c.busy ? " disabled" : ""}>${c.poseQualities.map((q) => opt(q, q, q === c.prefs.poseQuality)).join("")}</select>` : ""}</div>
-          <p class="hint">${esc(t("Pose.ModelHint"))}</p></div>
-        <div class="form-group"><label>${esc(t("Cap"))}</label><div class="form-fields"><input type="number" name="cap" min="0" step="0.05" value="${esc(c.prefs.cap)}"${c.busy ? " disabled" : ""}></div>
-          <p class="hint">${esc(t("CapHint"))}</p></div>
+        <div class="form-group"><label>${esc(t("KeyColor"))} ${helpIcon(t("KeyColorHint"))}</label><div class="form-fields"><select name="keyColor"${c.busy ? " disabled" : ""}>${Object.keys(KEY_COLORS).map((k) => opt(k, t(`Key.${k}`), k === cleanKeyId(c.prefs.keyColor))).join("")}</select></div></div>
+        <div class="form-group"><label>${esc(t("DepthEngine.label"))} ${helpIcon(t("DepthEngine.hint"))}</label><div class="form-fields"><select name="depthChoice"${c.busy ? " disabled" : ""}>
+          ${DEPTH_CHOICES.map((e) => opt(e, t(`DepthEngine.${e}`), e === c.depthChoice)).join("")}</select></div></div>
+        <div class="form-group"><label>${esc(t("Strip.Model"))} ${helpIcon(t("Strip.ModelHint"))}</label><div class="form-fields"><select name="stripModel"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.stripProvider}|${c.prefs.stripModel}`)).join("")}</select>
+          ${c.stripQualities ? `<select name="stripQuality"${c.busy ? " disabled" : ""}>${c.stripQualities.map((q) => opt(q, q, q === c.prefs.stripQuality)).join("")}</select>` : ""}</div></div>
+        <div class="form-group"><label>${esc(t("Pose.Model"))} ${helpIcon(t("Pose.ModelHint"))}</label><div class="form-fields"><select name="poseModel"${c.busy ? " disabled" : ""}>${c.models.map((m) => opt(m.value, m.label + (m.batch ? "" : ` (${t("NoBatchShort")})`), m.value === `${c.prefs.poseProvider}|${c.prefs.poseModel}`)).join("")}</select>
+          ${c.poseQualities ? `<select name="poseQuality"${c.busy ? " disabled" : ""}>${c.poseQualities.map((q) => opt(q, q, q === c.prefs.poseQuality)).join("")}</select>` : ""}</div></div>
+        <div class="form-group"><label>${esc(t("Cap"))} ${helpIcon(t("CapHint"))}</label><div class="form-fields"><input type="number" name="cap" min="0" step="0.05" value="${esc(c.prefs.cap)}"${c.busy ? " disabled" : ""}></div></div>
       </fieldset>`;
     const head = `
       <div class="mth-ws-head">
@@ -692,7 +691,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const mark = (cx, cls) => `<i class="mth-ws-eyes-mark ${cls}" style="left:${pc(cx - G.w / 2)};width:${pc(G.w)};top:${pc(G.y - G.h / 2)};height:${pc(G.h)}"></i>`;
     return fold(`
         <div class="mth-ws-eyes">
-          <div class="mth-ws-eyes-view"><div class="mth-ws-eyes-pic" data-src="${esc(e.src)}"><img src="${esc(e.src)}" alt="" draggable="false">
+          <div class="mth-ws-eyes-view" style="--mth-eyes-view:${eyesView()}px"><div class="mth-ws-eyes-pic" data-src="${esc(e.src)}"><img src="${esc(e.src)}" alt="" draggable="false">
             <div class="mth-ws-eyes-frame" hidden><i class="mth-ws-eyes-line" style="top:${pc(G.y)}"></i>${mark(G.left, "is-l")}${mark(G.right, "is-r")}<b class="is-tl"></b><b class="is-tr"></b><b class="is-bl"></b><b class="is-br"></b></div></div></div>
           <div class="mth-ws-eyes-side">
             <span class="hint">${esc(t("Eyes.Preview"))}</span>
@@ -730,9 +729,9 @@ export class ExpressionWorkshop extends ApplicationV2 {
     if (img.complete && img.naturalWidth) go(); else img.addEventListener("load", go, { once: true });
   }
 
-  /** The picture at the zoom (fit in EYES_VIEW x EYES_VIEW at 1x), the view scrolled so the frame is in its middle. */
+  /** The picture at the zoom (fit in the eyesView() square at 1x), the view scrolled so the frame is in its middle. */
   #eyesSize(img, W, H) {
-    const k = Math.min(EYES_VIEW / W, EYES_VIEW / H) * (this.eyesZoom || 1);
+    const v = eyesView(), k = Math.min(v / W, v / H) * (this.eyesZoom || 1);
     Object.assign(img.style, { width: `${Math.round(W * k)}px`, height: `${Math.round(H * k)}px` });
     const view = img.closest(".mth-ws-eyes-view"), f = this.eyesDraft?.f;
     if (view && f) { view.scrollLeft = (f.x + f.w / 2) * k - view.clientWidth / 2; view.scrollTop = (f.y + f.h / 2) * k - view.clientHeight / 2; }
@@ -901,13 +900,15 @@ export class ExpressionWorkshop extends ApplicationV2 {
     const pic = s.poseRef
       ? `<button type="button" class="mth-ws-poseref-pic" data-action="poseRefView" data-tooltip="${esc(t("PoseRef.View"))}" aria-label="${esc(t("PoseRef.View"))}"><img src="${esc(s.poseRef)}" alt=""></button>`
       : `<span class="mth-ws-poseref-pic is-empty" aria-hidden="true"><i class="fa-solid fa-person-walking"></i></span>`;
+    // fit pass 2026-11-27: what the reference does (what is copied, what stays the character's) sits behind the "?" by the
+    // title, like the other sections' explanations; the file, the "none" state and the price stay visible
     const text = s.poseRef
-      ? `<span class="mth-ws-poseref-name">${esc(fileLabel(s.poseRef))}</span><span class="hint">${esc(t("PoseRef.On") + price)}</span>`
-      : `<span class="hint">${esc(t("PoseRef.Off") + price)}</span>`;
+      ? `<span class="mth-ws-poseref-name">${esc(fileLabel(s.poseRef))}</span>${price ? `<span class="hint">${esc(price.trim())}</span>` : ""}`
+      : `<span class="hint">${esc(t("PoseRef.OffShort") + price)}</span>`;
     return `
         <div class="mth-ws-poseref${s.poseRef ? " is-set" : ""}">
           ${pic}
-          <div class="mth-ws-poseref-text"><strong>${esc(t("PoseRef.Title"))}</strong>${text}</div>
+          <div class="mth-ws-poseref-text"><strong>${esc(t("PoseRef.Title"))} ${helpIcon(t(s.poseRef ? "PoseRef.On" : "PoseRef.Off"))}</strong>${text}</div>
           <span class="mth-ws-row">
             <button type="button" class="mth-ws-wide" data-action="poseRefPick"${dis}><i class="fa-solid fa-folder-open"></i> ${esc(t(s.poseRef ? "PoseRef.Change" : "PoseRef.Choose"))}</button>
             ${s.poseRef ? `<button type="button" data-action="poseRefClear" data-tooltip="${esc(t("PoseRef.Clear"))}" aria-label="${esc(t("PoseRef.Clear"))}"${dis}><i class="fa-solid fa-xmark"></i></button>` : ""}
@@ -1004,7 +1005,7 @@ export class ExpressionWorkshop extends ApplicationV2 {
       const spare = Math.floor(body.clientHeight - used);
       const h = this.position.height;
       if (this.#autoH !== null && Math.abs(h - this.#autoH) > 2) return;          // resized by the GM: theirs
-      const max = Math.max(420, Math.min(1400, window.innerHeight - 48));
+      const max = maxHeight();
       const want = Math.max(420, Math.min(max, Math.round(el.offsetHeight - spare)));
       if (want === h || (want > h && !grow) || Math.abs(spare) <= 8) return;
       const top = Math.max(8, Math.min(this.position.top ?? 8, window.innerHeight - 8 - want));

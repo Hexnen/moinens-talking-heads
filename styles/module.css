@@ -173,10 +173,18 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-bar .form-footer { margin: 0; display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px; }
 .mth-workshop .mth-ws-bar .form-footer button { flex: 1 1 auto; width: auto; }
 .mth-workshop .mth-ws-bar .notification, .mth-workshop .mth-ws-bar .hint { margin: 0; }
+/* fit pass 2026-11-27: the money meter and the actions share one row when the window is wide enough (one row less above
+   the body); narrow, they wrap back to two full-width rows */
+.mth-workshop .mth-ws-bar { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 16px; }
+.mth-workshop .mth-ws-bar > * { flex: 1 1 100%; min-width: 0; }
+.mth-workshop .mth-ws-bar > .mth-ws-wallet { flex: 1 1 320px; }
+.mth-workshop .mth-ws-bar > p.hint { flex: 0 1 auto; }
+.mth-workshop .mth-ws-bar > .form-footer { flex: 0 1 auto; }
+.mth-workshop .mth-ws-bar > .form-footer button { padding: 0 14px; }
 /* layout pass 2026-11-26: the head is the portrait + a column of the recipe line, the depth line and the notes */
 .mth-workshop .mth-ws-head { display: flex; gap: 0.75rem; align-items: flex-start; }
 .mth-workshop .mth-ws-src { flex: 0 0 64px; display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-11, 11px); line-height: 1.2; }
-.mth-workshop .mth-ws-src img { width: 64px; height: auto; border: none; border-radius: 4px; }
+.mth-workshop .mth-ws-src img { width: 64px; height: auto; max-height: 80px; object-fit: cover; object-position: 50% 0; border: none; border-radius: 4px; }
 .mth-workshop .mth-ws-about { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .mth-workshop .mth-ws-about p { margin: 0; }
 /* the sections' long explanations sit behind a "?" by their titles */
@@ -203,8 +211,17 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-tile.is-failed .mth-ws-status, .mth-workshop .mth-ws-warn { color: var(--color-level-error, #c33); }
 .mth-workshop .mth-ws-tile.is-oldAnchor .mth-ws-status, .mth-workshop .mth-ws-tile.is-flat .mth-ws-status { color: var(--color-level-warning, #c80); }
 .mth-workshop .mth-ws-pick { display: flex; align-items: center; gap: 4px; font-weight: bold; }
-.mth-workshop .mth-ws-thumb { aspect-ratio: var(--mth-ar, 0.6667); display: grid; place-items: center; overflow: hidden; border-radius: 4px;
+.mth-workshop .mth-ws-thumb { aspect-ratio: var(--mth-ar, 0.6667); width: min(100%, calc(var(--mth-thumb-h) * var(--mth-ar, 0.6667))); margin-inline: auto; display: grid; place-items: center; overflow: hidden; border-radius: 4px;
   background: repeating-conic-gradient(#8884 0 25%, #fff2 0 50%) 0 0 / 16px 16px; }
+/* fit pass 2026-11-27: a thumbnail is at most --mth-thumb-h tall (by the screen: 1080p 162 px, 720p 140, 1440p no cap in
+   practice), narrower in its tile instead of taller; the status pill sits on the picture's bottom edge, not on a line of its own */
+.mth-workshop .mth-ws-grid { --mth-thumb-h: clamp(140px, 15vh, 240px); }
+/* while the settings are open they lead: the thumbnails step down (1080p 119 px) so the whole window still fits */
+.mth-workshop .mth-ws-settings:not([hidden]) ~ .mth-ws-exprs .mth-ws-grid { --mth-thumb-h: clamp(110px, 11vh, 240px); }
+.mth-workshop .mth-ws-media { position: relative; }
+.mth-workshop .mth-ws-media > .mth-ws-status { position: absolute; left: 3px; bottom: 3px; max-width: calc(100% - 6px); display: flex; border-radius: 999px; background: rgb(10 10 14 / 0.82); pointer-events: none; }
+.mth-workshop .mth-ws-media > .mth-ws-status > * { pointer-events: auto; max-width: 100%; }
+.mth-workshop .mth-ws-media > .mth-ws-status:not(:has(> *)) { padding: 1px 6px; line-height: 1.4; }
 .mth-workshop .mth-ws-thumb img { width: 100%; height: 100%; object-fit: contain; border: none; }
 .mth-workshop .mth-ws-thumb i { font-size: 2rem; opacity: 0.4; }
 .mth-workshop .mth-ws-status, .mth-workshop .mth-ws-info { font-size: var(--font-size-11, 11px); }
@@ -218,11 +235,16 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-est .aiimg-kit-chip { margin: 0 2px; }
 .mth-workshop .mth-ws-wallet { padding: 2px 0; }
 /* ai-gen UX phase 4: the recipe line ("Przepis: X … [Zmień…]"); the old settings fieldset opens under it */
-/* the old settings: two columns when the window is wide */
-.mth-workshop .mth-ws-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px 16px; }
-.mth-workshop .mth-ws-settings > legend { grid-column: 1 / -1; }
-.mth-workshop .mth-ws-settings .form-group { margin: 0; }
-@container mth-ws (min-width: 760px) { .mth-workshop .mth-ws-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* fit pass 2026-11-27: the fields flow in rows by their width (label over the field, the explanation behind "?") */
+.mth-workshop .mth-ws-settings { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 12px; padding: 4px 8px 8px; }
+.mth-workshop .mth-ws-settings[hidden] { display: none; }
+.mth-workshop .mth-ws-settings .form-group { flex: 1 1 auto; margin: 0; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.mth-workshop .mth-ws-settings .form-group > label { flex: none; line-height: 1.5; white-space: nowrap; }
+.mth-workshop .mth-ws-settings .form-fields { display: flex; gap: 4px; }
+/* each field as wide as its chosen option (rows wrap instead of cutting a model name) */
+.mth-workshop .mth-ws-settings .form-fields > * { flex: 1 1 auto; width: auto; min-width: 0; field-sizing: content; }
+.mth-workshop .mth-ws-settings .form-fields > input[type=number] { field-sizing: fixed; width: 80px; }
+.mth-workshop .mth-ws-settings .form-fields > select[name$="Quality"] { flex: 0 1 auto; }
 .mth-workshop .mth-ws-recipe { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 6px; border: 1px solid var(--color-border, #7a7971); border-radius: 6px; }
 .mth-workshop .mth-ws-recipe label { font-weight: bold; flex: 0 0 auto; }
 .mth-workshop .mth-ws-recipe select { flex: 0 1 180px; min-width: 120px; }
@@ -247,12 +269,12 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 /* layout pass 2026-11-26: the strip and the pose side by side in a wide window, one under the other in a narrow one */
 .mth-workshop .mth-ws-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; align-items: start; }
 .mth-workshop .mth-ws-col { min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-@container mth-ws (min-width: 900px) { .mth-workshop .mth-ws-pair { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
+@container mth-ws (min-width: 900px) { .mth-workshop .mth-ws-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .mth-workshop .mth-ws-pair fieldset { min-width: 0; }
 .mth-workshop .mth-ws-strip-body { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .mth-workshop .mth-ws-strip-body > .mth-ws-crop { flex: 0 1 220px; }
 .mth-workshop .mth-ws-strip-side { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.mth-workshop .mth-ws-strip-now { aspect-ratio: 4 / 1; width: 100%; max-width: 560px; display: grid; place-items: center; overflow: hidden; border-radius: 4px; background: #0006; }
+.mth-workshop .mth-ws-strip-now { aspect-ratio: 4 / 1; width: 100%; max-width: 440px; display: grid; place-items: center; overflow: hidden; border-radius: 4px; background: #0006; }
 .mth-workshop .mth-ws-strip-now.is-empty { aspect-ratio: auto; padding: 6px 8px; place-items: center start; }
 .mth-workshop .mth-ws-strip-now img { width: 100%; height: 100%; object-fit: cover; border: none; }
 .mth-workshop .mth-ws-crop { --c: 0.44; --band: 0.375; position: relative; width: min(100%, 220px); aspect-ratio: 3 / 2; overflow: hidden; border-radius: 4px; }
@@ -267,13 +289,13 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-pose-now, .mth-workshop .mth-ws-pose-old {
   aspect-ratio: 2 / 3; display: grid; place-items: center; overflow: hidden; border-radius: 4px;
   background: repeating-conic-gradient(#0005 0 25%, #fff2 0 50%) 0 0 / 16px 16px; }
-.mth-workshop .mth-ws-pose-now { flex: 0 0 auto; width: min(100%, 150px); }
+.mth-workshop .mth-ws-pose-now { flex: 0 0 auto; width: min(100%, 130px); }
 .mth-workshop .mth-ws-pose-now.is-empty { width: min(100%, 110px); padding: 6px; text-align: center; }
 .mth-workshop .mth-ws-pose-side { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .mth-workshop .mth-ws-pose-now img, .mth-workshop .mth-ws-pose-old img { width: 100%; height: 100%; object-fit: contain; border: none; }
 .mth-workshop .mth-ws-pose-hist { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; max-width: 100%; }
 .mth-workshop .mth-ws-pose-hist .hint { flex: 0 0 100%; }
-.mth-workshop button.mth-ws-pose-old { width: 64px; height: auto; padding: 0; border: 1px solid var(--color-border, #0006); }
+.mth-workshop button.mth-ws-pose-old { width: 52px; height: auto; padding: 0; border: 1px solid var(--color-border, #0006); }
 .mth-workshop button.mth-ws-pose-old:hover:not(:disabled) { outline: 2px solid var(--color-warm-2, #ee9b3a); }
 /* The GM's pose reference (model input: always shown where it is used): the picture, its name, choose / remove */
 .mth-workshop .mth-ws-poseref { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px; border: 1px dashed var(--color-border, #7a7971); border-radius: 6px; }
@@ -302,7 +324,7 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-workshop .mth-ws-eyes-sum { margin-left: 6px; }
 .mth-workshop .mth-ws-eyes-title { font-weight: bold; }
 .mth-workshop .mth-ws-eyes { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
-.mth-workshop .mth-ws-eyes-view { flex: 0 0 auto; max-width: min(100%, 320px); max-height: 320px; overflow: auto; border-radius: 4px;
+.mth-workshop .mth-ws-eyes-view { flex: 0 0 auto; max-width: min(100%, var(--mth-eyes-view, 320px)); max-height: var(--mth-eyes-view, 320px); overflow: auto; border-radius: 4px;
   background: repeating-conic-gradient(#0003 0% 25%, #fff1 0% 50%) 0 0 / 16px 16px; }
 .mth-workshop .mth-ws-eyes-pic { position: relative; width: max-content; line-height: 0; cursor: crosshair; touch-action: none; user-select: none; overflow: hidden; }
 .mth-workshop .mth-ws-eyes-pic img { display: block; max-width: none; max-height: none; border: none; pointer-events: none; }
@@ -330,3 +352,10 @@ body.mth-full #hotbar { opacity: 0; visibility: hidden; transition: opacity 200m
 .mth-intro-form .mth-ic-sampler { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
 .mth-intro-form .mth-ic-sampler .mth-ic-stage { flex: 0 0 auto; min-width: 120px; background: #2b2e36; }
 .mth-intro-form .mth-ic-side { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+/* fit pass 2026-11-27: on a short screen (720p) the intro window keeps to the screen; the form scrolls, its buttons stay
+   at the bottom */
+.mth-intro-config { max-height: calc(100vh - 16px); }
+.mth-intro-config .window-content { overflow-y: auto; }
+@media (max-height: 860px) {
+  .mth-intro-config .mth-intro-form > .form-footer { position: sticky; bottom: -1rem; z-index: 1; margin-bottom: -1rem; padding-block: 6px 1rem; background: var(--background); }
+}
