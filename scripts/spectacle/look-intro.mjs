@@ -23,11 +23,11 @@
 // Sync probe: with localStorage "mth.spectacleProbe" = "1" a 12 px magenta square (.mth-intro-probe) cuts in at the
 // show's start, top-left (dev/spectacle-sync.mjs reads x 10, y 10).
 import { normalizeTimeline } from "./timeline.mjs";
-import { introPalette, introText, introComposition, ribbonAt, variantBeats, wordColors, impactColors } from "./intro-layout.mjs";
+import { introPalette, separatePanel, introText, introComposition, ribbonAt, variantBeats, wordColors, impactColors } from "./intro-layout.mjs";
 import { scoreOf } from "./intro-score.mjs";
 import { playable } from "./intro-variants.mjs";
 import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
-  ahead, menace, menaceOpts, figureTones, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
+  ahead, menace, menaceOpts, figureTones, standIn, dropStandIn, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
 import { dropIn } from "./intro-v-drop.mjs";
@@ -49,7 +49,9 @@ function mountIntro(ctx, W, H, dpr, seed) {
   const { root, payload: p, timeline: tl } = ctx;
   showClock(ctx.startPage);                                                  // v7 perf: every animation on the show's clock
   const V = variantOf(p);
-  const pal = introPalette(p.color, p.color2);
+  const posePic = picOf(ctx, p.pose), pic = posePic ?? picOf(ctx, p.img);     // ctx.picture may wrap anew per call
+  // v10 (critique A5): the panel in the own colour, deepened until the figure separates from it (prepare: the same)
+  const pal = separatePanel(introPalette(p.color, p.color2), figureTones(pic));
   const { main, kicker } = introText(p);                                     // the name big, the title on the plate
   root.classList.add("mth-in", `mth-in-v-${V.id}`);
   root.dataset.variant = V.id;
@@ -63,14 +65,14 @@ function mountIntro(ctx, W, H, dpr, seed) {
   cam.append(stage);
   root.append(dim, cam, over, fx, letters);
 
-  const posePic = picOf(ctx, p.pose), pic = posePic ?? picOf(ctx, p.img);     // ctx.picture may wrap anew per call
   const quoteWords = wordsOf(p);
   const ex = scoreFor(V, tl, p, !!posePic);
   const comp = introComposition(V.id, W, H, { quote: quoteWords.length > 0 });
   const g = figureGeom(pic, W, H, comp);
   const S = { W, H, dpr, pal, comp, g, pic, posed: !!posePic, main, kicker, quoteWords, ex, rib: ribbonAt(W, H, comp.ribbon), seed, look: lookFor(V, pal), layers: { root, dim, cam, stage, over, fx, letters } };
   const lay = V.mount(ctx, S) ?? {};
-  const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic))) : null;
+  // v10 (critique A3): the struck figure is LETR's subject (the stand-in prepare made, or made now)
+  const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic)), standIn(seed, pic, V.standGeom ? V.standGeom(g, W, H, comp) : g)) : null;
   return [...(hit ? [hit] : []), ...rumble(ctx, S, lay, seed), ...(lay.handles ?? [])];
 }
 /** The impact's anchor: a small box at the variant's point (comp.hit), held inside the window's middle. */
@@ -168,7 +170,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const posePic = await load(payload.pose);
   const pic = posePic ?? (await load(payload.img));
   const comp = introComposition(V.id, W, H, { quote: wordsOf(payload).length > 0 });
-  const g = figureGeom(pic, W, H, comp), pal = introPalette(payload.color, payload.color2);
+  const g = figureGeom(pic, W, H, comp), pal = separatePanel(introPalette(payload.color, payload.color2), figureTones(pic));
   if (posePic) alphaOf(posePic);                                                // the rumble words' free-space mask
   if (pic) figureTones(pic);                                                    // v7: the impact's colours dodge the figure's
   for (const s of V.surfaces(W, H, pal, comp, g, pic)) {
@@ -210,7 +212,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   callBeforeStart(startPage, () => {
     const { main, kicker } = introText(payload);
     const box = hitBox(V, comp, g, titleBoxAhead(W, H, ribbonAt(W, H, comp.ribbon), comp.text(g), main, kicker, { letters: V.letters }), W, H);
-    ahead.call(showId, I, { ...hitSpec(String(showId), V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic))), subject: box }, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
+    ahead.call(showId, I, { ...hitSpec(String(showId), V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic))), subject: standIn(String(showId), pic, V.standGeom ? V.standGeom(g, W, H, comp) : g) ?? box }, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
   });
 }
 
@@ -219,7 +221,7 @@ export const comicIntro = {
   variants: VARIANT_LOOKS,
   prepare,
   /** The show ended or was dropped before its mount: the impact called ahead for it goes (player.mjs finish). */
-  release: (showId) => { ahead.drop(showId); releaseSurfaces(showId); },
+  release: (showId) => { ahead.drop(showId); releaseSurfaces(showId); dropStandIn(String(showId)); },
   timeline: (payload, { tableMs, reduced }) => variantBeats(variantOf(payload).id, tableMs, reduced),
   /** v7 perf: player.mjs mounts this look this long before its start (the root invisible), so its build is done in the lead. */
   premountMs: 320,
@@ -236,6 +238,7 @@ export const comicIntro = {
     try { handles = mountIntro(ctx, W, H, dpr, seed); }
     finally { if (ctx.premount) drainAnimations({ deadline: ctx.startPage - 12, alive: () => root.isConnected }); }
     return { destroy() {
+      dropStandIn(seed);
       for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } }
       // the show is over: its window-sized panel and other own canvases release their pixels now (wave 1 perf P5); the
       // cached figure stays for the next show; LETR's canvases (fx layer) are the engine's

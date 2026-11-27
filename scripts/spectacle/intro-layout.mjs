@@ -16,7 +16,7 @@ export const INTRO = Object.freeze({
   fig: { cx: 0.25, top: 0.045, h: 1.02, maxW: 0.44 },      // cut-out figure: centre x, picture top, height (shares of H), max width (share of W)
   frame: { w: 0.47 },                                      // a full frame fills the band's left part (share of W)
   text: { from: 0.45, to: 0.955 },                         // the title's stretch of the ribbon (screen x shares)
-  title: { size: 0.105, floor: 0.046, lines: 2 },          // title font (share of H), floor, wrap to at most 2 lines at the floor
+  title: { size: 0.14, floor: 0.062, lines: 2 },           // title font (share of H), floor, wrap to at most 2 lines at the floor
   quote: { size: 0.034, floor: 0.022, maxW: 0.4, px: 17 }  // quote font (share of H), floor, max balloon text width (share of W), min px
 });
 
@@ -213,17 +213,17 @@ export const tooClose = (a, b) => { const d = Math.abs(rgbHsl(hexRgb(a))[0] - rg
  */
 export function introPalette(color, color2 = "") {
   const sec0 = typeof color2 === "string" && /^#[0-9a-f]{6}$/i.test(color2) ? color2.toLowerCase() : "";
-  const accent0 = safeAccent(color);
+  const accent0 = safeAccent(color), ink0 = accent0 && inkAccent(/^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : accent0);
   let out;
   if (!accent0) out = { ...HERO_PANEL, accent: "#3465a3" };
   else {
     const [h, s0] = rgbHsl(hexRgb(accent0));
     const grey = s0 < 0.12;
-    if (!grey && h >= 38 && h <= 78) out = { ...HERO_PANEL, accent: accent0 };       // yellow: the hero blue panel, the accent stays
+    if (!grey && h >= 38 && h <= 78) out = { ...HERO_PANEL, accent: ink0 };       // yellow: the hero blue panel, the accent stays
     else {
       const s = grey ? 0.06 : clamp(s0, 0.45, 0.82);
       const at = (l, k = 1) => unred(rgbHex(hslRgb(h, s * k, l)));
-      out = { base: at(0.27), ray: at(0.37), dot: at(0.56, 0.9), dark: at(0.12), accent: accent0 };
+      out = { base: at(0.27), ray: at(0.37), dot: at(0.56, 0.9), dark: at(0.12), accent: ink0 };
     }
   }
   if (!sec0) return { ...out, sec: SECONDARY, secInk: INK_HEX, secLit: SECONDARY, card: CARD, cardInk: INK_HEX, c1: !!accent0, c2: false };
@@ -233,6 +233,35 @@ export function introPalette(color, color2 = "") {
   if (tooClose(sec, out.accent)) { const [ah, as] = rgbHsl(hexRgb(out.accent)); out.accent = hsl(ah, as, sl > 0.5 ? 0.3 : 0.74); }
   const card = hsl(sh, Math.min(ss, 0.9), Math.max(0.86, sl));
   return { ...out, sec, secInk: inkOn(sec), secLit: litOnSteel(sec), card, cardInk: inkOn(card), c1: !!accent0, c2: true };
+}
+
+/** v10 (critique A5, owner 2026-11-27: the panel stays the character's own colour): the ACCENT (the duplicate block, the
+ *  print's misregistration, the plate's shadow) is the own hue as a deep INK, never a light red that reads salmon or pink:
+ *  a red hue is taken deep and toward vermilion (HSL lightness <= 0.42, saturation >= 0.7), a pink / magenta one turned
+ *  out of the band. Everything else keeps the colour picked. */
+export function inkAccent(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex ?? "")) return hex;
+  const c = isPink(hex) ? unpink(hex) : hex, [h, s, l] = rgbHsl(hexRgb(c));
+  if (s >= 0.2 && (h >= 335 || h < 26)) return hsl(h >= 335 ? 2 : Math.max(2, Math.min(h, 8)), Math.max(0.7, Math.min(s, 0.85)), Math.min(l, 0.42));
+  return c;
+}
+/** v10 (critique A5: a red hero melted into his maroon panel): the figure-ground SEPARATION within the own colour. When
+ *  the panel's fields (base, ray) lie within `near` (OKLab) of the figure's telling colours (`tones`, the sampler's), the
+ *  panel drops in VALUE and SATURATION (the same hue, deep and greyer: the figure's colour reads against a dark of its
+ *  own hue, the halftone carries the texture) until it clears, at most `steps` steps. -> the palette (a copy; sep = the
+ *  steps taken). Pure: prepare and the mount compute the same panel (the surface keys match). */
+export const SEPARATE_NEAR = 0.2;
+export function separatePanel(pal, tones = [], near = SEPARATE_NEAR, steps = 4) {
+  const fig = (Array.isArray(tones) ? tones : []).filter((t) => /^#[0-9a-f]{6}$/i.test(t));
+  if (!pal || !fig.length) return pal;
+  const gap = (p) => Math.min(...[p.base, p.ray].flatMap((c) => fig.map((t) => labDist(c, t))));
+  let out = { ...pal }, k = 0;
+  while (k < steps && gap(out) < near) {
+    k++;
+    const deep = (hex, lk, sk) => { const [h, s, l] = rgbHsl(hexRgb(hex)); return hsl(h, s * sk, l * lk); };
+    out = { ...out, base: deep(out.base, 0.74, 0.8), ray: deep(out.ray, 0.74, 0.8), dot: deep(out.dot, 0.82, 0.85), dark: deep(out.dark, 0.8, 0.85) };
+  }
+  return k ? { ...out, sep: k } : pal;
 }
 
 /** Each variant's sound-word colours (LETR `colors`, light to deep): the variant's own default when its source colour was
@@ -284,7 +313,7 @@ export function impactColors(id, pal, tones = [], near = IMPACT_NEAR) {
   }
   if (!c1 && !c2) return null;
   const lift = (hex) => liftTo(hex, "#0b0d16", 4.5);
-  if (id === "page") return [pick([c2 ? pal.sec : "#ffd400", "#ffd400", PAPER_HEX]), pick([c1 ? pal.accent : "#19a8ff", "#19a8ff"])];
+  if (id === "page") return [pick([c2 ? pal.sec : "#ffd400", "#ffd400", PAPER_HEX]), pick([c1 ? unred(pal.accent) : "#19a8ff", "#19a8ff"])];
   if (id === "drop") return [pick([c2 ? pal.secLit : "#e9c98a", "#e9c98a"]), PAPER_HEX];
   return [pick([c2 ? pal.sec : "#ffd400", "#ffd400", PAPER_HEX]), pick([c1 ? lift(pal.accent) : "#19a8ff", "#19a8ff"])];
 }
@@ -414,6 +443,9 @@ export function ribbonAt(W, H, r) {
 
 /** The drop's pillar: a tall panel leaning right, its left / right edge x at y (px). mirror (v5, judge v4 shared item 1:
  *  drop settled into cut-in's picture): the pillar on the LEFT, leaning left (x -> W - x). */
+/** v10 drop: the floor line (share of H from the top: the slab's top edge), the slab's middle (the name's ribbon), the
+ *  figure's height (share of H) and the name's size against the other variants'. */
+export const DROP = Object.freeze({ floor: 0.8, slab: 0.88, figH: 0.78, name: 1.4 });
 export const PILLAR = Object.freeze({ top: [0.555, 0.975], bottom: [0.455, 0.875] });
 export function pillarGeom(W, H, pad = 0, mirror = false) {
   const at = (i) => (y) => (PILLAR.top[i] + (PILLAR.bottom[i] - PILLAR.top[i]) * (y / Math.max(1, H))) * W;
@@ -482,24 +514,25 @@ export function pageGeom(W, H, quote = true, pad = 0) {
  */
 export function introComposition(id, W, H, { quote = true } = {}) {
   if (id === "drop") {
-    // v5 (judge v4 shared item 1: drop settled into cut-in's picture, figure right, name lower left, balloon top left):
-    // MIRRORED. The pillar stands on the LEFT (leaning left), the figure in it; the right of the screen is the variant's own
-    // dark field with falling streaks; the NAME is lettered on a black steel GIRDER jutting out of the pillar into the field
-    // (lower right, its letters falling onto it one by one, yellow on the steel); the balloon hangs on a cord in the field
-    // right of the face; the sound words fall into the field above the girder.
-    const P = pillarGeom(W, H, 0, true);
-    const gy = 0.83, ga = P.right(gy * H) - 0.02 * W, gb = 1.06 * W;
-    const from = Math.max(P.right(gy * H) + 0.025 * W, 0.49 * W);
+    // v10 (critique Part B drop, owner 2026-11-27 item 3: a CENTRED drop with weight): full bleed, no pillar, no field. The
+    // panel falls in over the whole window; the figure drops into its middle and lands on the FLOOR (an ink slab across the
+    // whole width, DROP.floor of the height from the top); the NAME slams down onto that slab with him, full width and big.
+    // The balloon hangs on the side of the head with more room; the sound words stand left and right of him above the floor.
+    const fy = DROP.floor;
     return {
-      id, pillar: P, panel: "fall", fig: { cx: 0.295, top: 0.055, h: 1.0, maxW: 0.5, floor: () => 1.02 * H },
-      frame: { x: P.left(0), y: 0, w: P.right(H) - P.left(0), h: 0.94 * H, fade: "bottom", head: [0.5, 0.3] },
-      focus: (h) => ({ x: clamp(h.x, P.left(h.y) + 0.06 * W, P.right(h.y) - 0.06 * W), y: Math.max(0.12 * H, h.y) }),
-      ribbon: { x: (ga + gb) / 2 / W, y: gy, deg: 2, rise: 0.04, dir: -1, len: (gb - ga) / W },
-      text: () => ({ from, to: 0.955 * W, align: "left", scale: 1.2 }),       // the girder's sign: bigger than a ribbon's name
-      balloon: (g, head) => ({ side: "right", left: Math.max(head.x + 0.04 * W, 0.42 * W), right: 0.965 * W, top: 0.05 * H, bottom: () => 0.52 * H }),
-      field: (y) => P.right(y),                                         // the field's LEFT edge (the pillar's right edge)
-      menace: () => ({ left: P.right(0.6 * H) + 0.02 * W, right: 0.97 * W, top: 0.3 * H, bottom: 0.72 * H }),
-      hit: (g) => ({ x: g.x + g.w / 2, y: 0.84 * H })                    // the landing: at the figure's feet
+      id, panel: "fall", floorY: fy, fig: { cx: 0.5, top: 0, h: DROP.figH, maxW: 0.58, floor: () => (fy + 0.015) * H },
+      frame: { x: 0.2 * W, y: 0, w: 0.6 * W, h: (fy + 0.02) * H, fade: "sides", head: [0.5, 0.3] },
+      focus: (h) => ({ x: W / 2, y: Math.max(0.12 * H, h.y) }),
+      ribbon: { x: 0.5, y: DROP.slab, deg: 0, rise: 0, dir: 1, len: 1 },
+      text: () => ({ from: 0.05 * W, to: 0.95 * W, align: "center", scale: DROP.name }),
+      balloon: (g, head) => {
+        const clear = 0.05 * W + 0.06 * (g?.h ?? H), bottom = () => 0.5 * H;
+        const roomR = 0.965 * W - (head.x + clear), roomL = head.x - clear - 0.035 * W;
+        return roomR >= roomL ? { side: "right", left: Math.max(head.x + clear, 0.4 * W), right: 0.965 * W, top: 0.04 * H, bottom }
+          : { side: "left", left: 0.035 * W, right: Math.min(head.x - clear, 0.6 * W), top: 0.04 * H, bottom };
+      },
+      menace: () => ({ left: 0.03 * W, right: 0.97 * W, top: 0.12 * H, bottom: (fy - 0.04) * H }),
+      hit: (g) => ({ x: g.x + g.w / 2, y: fy * H })                       // the contact: his feet on the floor
     };
   }
   if (id === "smash") {

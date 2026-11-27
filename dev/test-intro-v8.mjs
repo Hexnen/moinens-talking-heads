@@ -25,26 +25,36 @@ const tlOf = (v, ms) => T.normalizeTimeline(IL.variantBeats(v, ms, false), ms, f
 await test("live edges: the teeth cover the whole edge, reach out along the motion only, and the dashes lie beyond them", () => {
   for (const [a, b, d] of [[[0, 100], [0, 400], [1, 0]], [[50, 900], [1650, 900], [0, 1]], [[10, 0], [1610, 0], [0, -1]]]) {
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]), reach = 120;
-    const g = K.smearGeom(a, b, d, { reach, n: 9, inset: 6, seed: 5 });
-    assert.equal(g.teeth.length, 9);
+    const g = K.smearGeom(a, b, d, { reach, inset: 6 });
+    // v10 (critique A1, owner: no teeth / bunting / scales): no repeating unit, one falloff band and keyline copies
+    assert.equal(g.teeth, undefined);
+    assert.equal(g.band.length, 4);
     const ex = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
     const along = (p) => (p[0] - a[0]) * ex[0] + (p[1] - a[1]) * ex[1], out = (p) => (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1];
-    // the bases (first two points of each tooth) cover [0, len] with no gap
-    const spans = g.teeth.map((t) => [Math.min(along(t[0]), along(t[1])), Math.max(along(t[0]), along(t[1]))]).sort((p, q) => p[0] - q[0]);
-    assert.ok(spans[0][0] <= 1 && spans.at(-1)[1] >= len - 1, `ends covered ${spans[0][0]} .. ${spans.at(-1)[1]} of ${len}`);
-    spans.slice(1).forEach((s, i) => assert.ok(s[0] <= spans[i][1] + 0.5, `no gap between teeth ${i}`));
-    for (const t of g.teeth) for (const p of t) assert.ok(out(p) >= -6.01 && out(p) <= reach * 1.16, `a tooth point stays between the inset and the reach (${out(p)})`);
-    for (const [p, q] of g.dashes) assert.ok(out(p) > 0 && out(q) > out(p), "the dashes fly off beyond the teeth");
+    const al = g.band.map(along);
+    assert.ok(Math.min(...al) <= 0.01 && Math.max(...al) >= len - 0.01, "the band covers the whole edge");
+    for (const p of g.band) assert.ok(out(p) >= -6.01 && out(p) <= reach + 0.01, `a band point stays between the inset and the reach (${out(p)})`);
+    assert.equal(g.lines.length, 3);
+    g.lines.forEach(([[p, q], op], i) => {
+      assert.ok(out(p) > 0 && Math.abs(out(p) - out(q)) < 1e-9, "each keyline copy parallel to the edge, outside it");
+      if (i) assert.ok(out(p) > out(g.lines[i - 1][0][0]) && op < g.lines[i - 1][1], "further out = fainter");
+    });
+    assert.ok(out(g.to) > out(g.from), "the falloff runs outward");
   }
 });
 
-await test("live edges: smearEdge is hidden at rest (CSS opacity 0, no track before its window) and keeps its turn for the stretch", () => {
+await test("live edges: smearEdge is hidden at rest and keeps its turn for the stretch; the falloff is in the edge's colour", () => {
   const s = K.smearEdge([0, 0], [0, 300], [1, 0], { reach: 100, fill: "#123456" });
   assert.equal(s.attrs.class, "mth-in-smear");
   assert.equal(Number(s.dataset.deg), 0);
-  assert.ok(s.children.filter((c) => c.tag === "polygon").every((c) => c.attrs.fill === "#123456"));
+  const grad = s.children[0].children[0];
+  assert.equal(grad.tag, "linearGradient");
+  assert.ok(grad.children.every((c) => c.attrs["stop-color"] === "#123456"));
+  assert.equal(Number(grad.children.at(-1).attrs["stop-opacity"]), 0, "it fades to nothing");
+  assert.match(s.children[1].attrs.fill, /^url\(#mth-sm-\d+\)$/);
   const v = K.smearEdge([0, 0], [300, 0], [0, -1], { reach: 100, fill: "#000" });
   assert.equal(Number(v.dataset.deg), -90);
+  assert.notEqual(v.children[0].children[0].attrs.id, grad.attrs.id, "each smear its own gradient id");
 });
 
 await test("live edges: a smear window from the show's very start still plays (v8 live bug: a window at 0 was skipped)", () => {
@@ -67,13 +77,9 @@ await test("page T joint: a gutter's ink can end before its paper (edgeSvg third
   assert.equal(ink.attrs.stroke, K.INK);
 });
 
-await test("ECG: the window's mask fades the old end and stops at the head; the head rides the very points of the trace", () => {
-  const m = SM.traceMask(400, 120);
-  assert.match(m, /transparent 0px, #000 120px, #000 400px, transparent 401px/);
-  const beats = [[500, 1], [1300, 0.5]], pts = SM.tracePoints(beats, 3000);
-  const d = SM.tracePath(beats, 3000, 0.3, 400, 50, 20);
-  assert.equal(d.split(/[ML]/).filter(Boolean).length, pts.length, "the path and the head follow the same points");
-  assert.ok(pts.some(([, y]) => y === 1) && pts[0][1] === 0 && pts.at(-1)[1] === 0);
+await test("v10: the ECG trace is gone (critique A3: a pictogram of a heart); the slit's zoom helper stays", () => {
+  assert.equal(SM.traceMask, undefined); assert.equal(SM.tracePath, undefined); assert.equal(SM.tracePoints, undefined);
+  assert.equal(typeof SM.closeZoom, "function");
 });
 
 await test("drop: the words break out of his panel's edge (start at the breach, land on their spot) and never two at once", () => {
@@ -88,20 +94,20 @@ await test("drop: the words break out of his panel's edge (start at the breach, 
   }
 });
 
-await test("cut-in: the drift never passes the word's room; at 8 s a rumble before the three booms; words never born on another", () => {
+await test("cut-in: the drift never passes the word's room; at 8 s a rumble before the (v10: two) booms; words never born on another", () => {
   for (const room of [0, 40, 300]) for (const u of [0, 500, 2000, 9000]) {
     const o = SC.wordDrift("cut-in", u, { W: 1600, H: 900, slope: 0.23, room });
     assert.ok(Math.hypot(o.dx, o.dy) <= room + 1e-6, `room ${room} at ${u}: ${Math.hypot(o.dx, o.dy)}`);
   }
   const s = SC.cutInScore(tlOf("cut-in", 8000), { words: 6, pose: true });
   assert.equal(s.menaceKinds[0], "rumble");
-  assert.equal(s.menaceKinds.filter((k) => k === "sonicboom").length, 3);
+  assert.equal(s.menaceKinds.filter((k) => k === "sonicboom").length, 2);
   s.menace.slice(1).forEach((t, i) => assert.ok(s.menaceEnd[i] <= t - 140, `word ${i} gone 140 ms before the next`));
 });
 
-await test("smash: a word after the insert at 4.5 s, no word standing on the next, none too short to read", () => {
+await test("smash: a word after the insert (v10: the one eye-catch, from 6 s), no word standing on the next, none too short to read", () => {
   for (const pose of [true, false]) {
-    const s = SC.smashScore(tlOf("smash", 4500), { words: 4, pose });
+    const s = SC.smashScore(tlOf("smash", 6000), { words: 4, pose });
     assert.ok(s.inserts.length === 1 && s.menace.some((t) => t > s.inserts[0].t), `a word after the insert ${s.menace}`);
   }
   for (const ms of [3000, 4500, 6000, 8000]) for (const pose of [true, false]) {

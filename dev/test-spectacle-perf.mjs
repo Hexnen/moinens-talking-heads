@@ -203,9 +203,13 @@ await test("P4: the looks call the same impact spec in prepare and at the mount;
   assert.match(vs, /I\.play\(\{ \.\.\.vsImpact\(seed\), subject: anchor, parent: fx, blowAt: startPage \+ C \}\)/);
   // v2: each variant its own impact (V.impact, else the house one), round the same anchor box (hitBox) in prepare and mount
   // v7: the same impact colours (impactColors of the variant, palette and the figure's tones) in prepare and at the mount
-  assert.match(intro, /ahead\.call\(showId, I, \{ \.\.\.hitSpec\(String\(showId\), V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\)\), subject: box \}/);
-  assert.match(intro, /titleHit\(ctx, fx, hitBox\(V, comp, g, lay\.titleBox, W, H\), seed, W, H, V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\)\)/);
-  assert.match(intro, /I\.play\(\{ \.\.\.hitSpec\(seed, impact, colors\), subject: anchor, parent: fx, blowAt: startPage \+ tl\.clashMs \}\)/);
+  // v10 (critique A3): the struck FIGURE is the subject (the same stand-in, made by prepare and reused by the mount; the
+  // anchor box when there is no cut-out); the key stays the anchor box
+  assert.match(intro, /ahead\.call\(showId, I, \{ \.\.\.hitSpec\(String\(showId\), V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\)\), subject: standIn\(String\(showId\), pic, V\.standGeom \? V\.standGeom\(g, W, H, comp\) : g\) \?\? box \}, \{ key: hitKey\(W, H, box\)/);
+  assert.match(intro, /titleHit\(ctx, fx, hitBox\(V, comp, g, lay\.titleBox, W, H\), seed, W, H, V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\), standIn\(seed, pic, V\.standGeom \? V\.standGeom\(g, W, H, comp\) : g\)\)/);
+  assert.match(intro, /I\.play\(\{ \.\.\.hitSpec\(seed, impact, colors\), subject: subject \?\? anchor, parent: fx, blowAt: startPage \+ tl\.clashMs \}\)/);
+  // the palette: the same separation in prepare and at the mount (the surface keys match)
+  assert.equal((intro.match(/separatePanel\(introPalette\(/g) ?? []).length, 2);
   assert.match(vs, /const contact = contactOf\(L, opts\)/);
   assert.match(vs, /contactOf\(L, vsWordOpts\(place, seed, tl, reduced\)\)/, "prepare measures the word with the mount's options");
   const player = readFileSync(new URL("../scripts/spectacle/player.mjs", import.meta.url), "utf8");

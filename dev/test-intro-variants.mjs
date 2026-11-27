@@ -411,8 +411,9 @@ await test("layout: the compositions keep their panels on screen and the origina
 
 await test("v4 scores: the flight's boosts come with length, clear of the gusts; the heart slows after the hit, the quote in chunks, the insert from 4.5 s", () => {
   const boosts = (ms) => SC.cutInScore(tlOf("cut-in", ms), {}).boosts;
-  // v5 (judge v4 D5: at 8 s four seconds with nothing new, two-frame boosts): one from 4.3 s, two from 6.2 s, three at 8 s
-  assert.equal(boosts(4000).length, 0); assert.equal(boosts(4500).length, 1); assert.equal(boosts(6500).length, 2); assert.equal(boosts(8000).length, 3);
+  // v5 (judge v4 D5): one from 4.3 s, two from 6.2 s; v10 (critique A7: one energy curve, at most one accent every two
+  // seconds): never three
+  assert.equal(boosts(4000).length, 0); assert.equal(boosts(4500).length, 1); assert.equal(boosts(6500).length, 2); assert.equal(boosts(8000).length, 2);
   for (const ms of [4500, 6000, 8000]) for (const pose of [false, true]) {
     const c = SC.cutInScore(tlOf("cut-in", ms), { pose }), tl = tlOf("cut-in", ms);
     for (const t of c.boosts) { assert.ok(c.passes.every((p) => Math.abs(p - t) >= SC.FLIGHT.boostClear), `${ms}: a boost clear of the gusts`); assert.ok(t > tl.clashMs && t + SC.FLIGHT.boostMs < tl.exitMs); }
@@ -432,10 +433,12 @@ await test("v4 scores: the flight's boosts come with length, clear of the gusts;
     assert.ok(s.chunks.every((c, i) => i === 0 || (c.at > s.chunks[i - 1].at && c.from === s.chunks[i - 1].to)), `${ms}: chunks in order`);
     for (const x of s.inserts) assert.ok(x.t > s.chunks.at(-1).at && x.t + x.ms < tl.exitMs - 300, `${ms}: an insert after the quote is read`);
   }
-  assert.equal(SC.smashScore(tlOf("smash", 4500), { words: 4 }).inserts.length, 1, "the eye-catch from 4.5 s (v3: from ~6 s)");
+  // v10 (critique A7: at most one mid accent every two seconds): one eye-catch at most, from 6 s
+  for (const ms of [3000, 4500, 6000, 8000]) assert.ok(SC.smashScore(tlOf("smash", ms), { words: 4 }).inserts.length <= 1, `${ms}: one eye-catch at most`);
+  assert.equal(SC.smashScore(tlOf("smash", 6000), { words: 4 }).inserts.length, 1, "the eye-catch at 6 s");
 });
 
-await test("v4 mounts: cut-in's streamer is right-aligned at the figure, swallow-tailed, unfurling; smash's name rides the lower bar under a running trace", () => {
+await test("v4 mounts: cut-in's streamer is right-aligned at the figure, swallow-tailed, unfurling; smash's name rides the lower bar (v10: no trace, no rings)", () => {
   const ci = mount(pay("cut-in"), 4500);
   const rib = ci.root.querySelector(".mth-in-ribbon");
   assert.ok(rib.className.includes("is-streamer") && ci.root.all().some((e) => e.attrs?.class === "mth-in-notch"), "the streamer and its tail");
@@ -447,30 +450,38 @@ await test("v4 mounts: cut-in's streamer is right-aligned at the figure, swallow
   const sm = mount(pay("smash"), 4500);
   const bot = sm.root.querySelector(".is-bot");
   assert.ok(bot.querySelector(".mth-in-ribbon")?.className.includes("is-bar"), "the name lives in the lower bar");
-  assert.ok(sm.root.querySelector(".is-top").querySelector(".mth-in-ecg"), "the trace lives in the upper bar");
-  assert.ok(sm.anims.some((a) => a.node.className === "mth-in-ecgstrip" && a.duration === sm.tl.endMs), "the trace runs the whole show");
-  assert.ok(sm.anims.filter((a) => a.node.className === "mth-in-ring").length >= 2, "the rings pulse on the lubs");
+  // v10 (critique A3): the ECG trace, the glints and the pulse rings (pictograms of a heart) are gone
+  assert.ok(!sm.root.querySelector(".mth-in-ecg") && !sm.root.querySelector(".mth-in-ring") && !sm.root.querySelector(".mth-in-gleam"), "no heart pictograms");
   const bar = sm.anims.find((a) => a.node.className.includes("is-bot"));
   assert.ok(bar.keyframes.some((k) => /translateY\(/.test(k.transform) && Math.abs(parseFloat(k.transform.match(/-?[\d.]+/)[0]) - (450 + 2 - 0.15 * 900)) < 0.6), "the bars rest as the letterbox");
   // the static version: the finished frame (the bars stand open as the letterbox, never closed over the picture)
   const st = mount(pay("smash"), 4500, { reduced: true });
   assert.match(st.root.querySelector(".is-bot").style.transform ?? "", /translateY\(317px\)/, "static: the letterbox stands");
-  const SM = SC.smashScore(sm.tl, { words: 4 });
+  const SM = SC.smashScore(sm.tl, { words: 3 });                              // (the quote: "Think, Mark! Think!")
   for (const c of SM.chunks) assert.ok(sm.anims.some((a) => a.node.className === "mth-in-word" && Math.abs(a.delay - Math.max(c.at, SM.balloonAt + 60)) < 1), `a chunk at ${c.at}`);
 });
 
-await test("drop: the name lands letter by letter (one animation per letter, in order), words never broken", () => {
-  const r = mount(pay("drop", { name: "Omni Man" }), 4500);
-  const chars = r.root.querySelectorAll(".mth-in-ch");
-  assert.equal(chars.map((c) => c.textContent).join(""), "OmniMan");
-  assert.equal(r.root.querySelectorAll(".mth-in-wd").length, 2);
-  // v3: one track per letter (the fall, the squash, the aftershocks' ripples, the tumble); each lands after the one before it
-  const ent = r.anims.filter((a) => a.node.className === "mth-in-ch" && a.fill === "both");
-  assert.equal(ent.length, 7);
-  const lands = ent.map((a) => a.keyframes.find((k) => /^translateY\(0px\) scale\(1\.14/.test(k.transform)).offset * a.duration);
-  for (let i = 1; i < lands.length; i++) assert.ok(lands[i] > lands[i - 1], `a cascade, left to right ${lands}`);
-  assert.ok(lands.at(-1) - lands[0] <= SC.GRAVITY.cascade + 1, "the whole cascade within ~0.5 s");
-  assert.ok(lands[0] > r.tl.clashMs, "the name rains down after the figure has landed");
+await test("drop v10: centred and full bleed; he falls on one ease-in and lands ON the hit with the name, held through the hit-stop", async () => {
+  const K = await import("../scripts/spectacle/intro-kit.mjs");
+  const r = mount(pay("drop", { name: "Omni Man" }), 4500), C = r.tl.clashMs;
+  assert.equal(r.root.querySelectorAll(".mth-in-ch").length, 0, "no letter rain");
+  for (const gone of [".mth-in-pillar", ".mth-in-field", ".mth-in-floorring", ".mth-in-dust", ".mth-in-cord"]) assert.equal(r.root.querySelector(gone), null, `no ${gone}`);
+  const at = (a, t) => a.keyframes.find((k) => Math.abs(k.offset * a.duration - t) < 1.5);
+  const fall = r.anims.find((a) => a.node.className === "mth-in-figin");
+  assert.equal(at(fall, C)?.transform, "translateY(0px)", "he lands at the hit");
+  assert.match(fall.keyframes.find((k) => k.offset * fall.duration < C - 100 && /translateY\(-/.test(k.transform) && k.easing)?.easing ?? "", /^cubic-bezier\(\.55,0/, "an accelerating fall");
+  const name = r.anims.find((a) => a.node.className === "mth-in-title");
+  assert.equal(at(name, C)?.transform, at(name, C + K.HITSTOP)?.transform, "the name held through the hit-stop");
+  assert.match(at(name, C).transform, /^translateY\(0px\) scale\(1\.14, 0\.84\)/, "the name lands squashed on the hit");
+  const jolt = r.anims.find((a) => a.node.className === "mth-in-stage");
+  assert.ok(jolt.keyframes.filter((k) => k.offset * jolt.duration > C + K.HITSTOP && k.offset * jolt.duration < C + K.HITSTOP + 90).length >= 2, "a two-frame jolt on the release");
+  for (const [W, H] of [[1600, 900], [1366, 768], [2560, 1080], [1280, 1024]]) {
+    const d = IL.introComposition("drop", W, H), g = K.figureGeom(PICS.cut(), W, H, d);
+    assert.ok(Math.abs(g.x + g.w / 2 - W / 2) < 0.03 * W, `drop: centred ${W}x${H}`);
+    assert.ok(Math.abs(g.y + g.h - (IL.DROP.floor + 0.015) * H) < 2, `drop: his feet on the floor ${W}x${H} (${((g.y + g.h) / H).toFixed(3)})`);
+    const t = d.text(g);
+    assert.ok(t.from <= 0.06 * W && t.to >= 0.94 * W && d.ribbon.len === 1, "the name full width");
+  }
 });
 
 await test("smash: the shutter opens on the eyes and closes at the end; the camera starts zoomed on the head", () => {
@@ -511,7 +522,7 @@ await test("v5 scores: a sound word at 3 s with the pose in every variant; the b
     s.menace.forEach((t, i) => assert.ok(s.menaceEnd[i] - t >= 500, `${v}: the word stands at least half a second`));
   }
   const kinds = (v, ms) => SC.scoreOf(v, tlOf(v, ms), { words: 6, pose: false, quote: true, letters: 8 }).menaceKinds;
-  assert.ok(kinds("cut-in", 8000).length === 3 && kinds("cut-in", 8000).every((k) => k === "sonicboom"), "three boosts, three booms");
+  assert.ok(kinds("cut-in", 8000).length === 2 && kinds("cut-in", 8000).every((k) => k === "sonicboom"), "v10: two boosts, two booms");
   // v8 (owner on v7: no rocks): drop's words are his landing going on, thud / stomp without the pose (rumble with it)
   assert.ok(kinds("drop", 8000).length >= 2 && kinds("drop", 8000).every((k) => SC.DROP_KINDS.plain.includes(k)), `his own landing words ${kinds("drop", 8000)}`);
   assert.ok(new Set(kinds("drop", 8000)).size === 2, "the two kinds take turns");
@@ -560,21 +571,17 @@ await test("v7 scores: smash lubs after an insert, page's title stop and short s
   for (const ms of [4500, 8000]) { const ds = SC.dropScore(tlOf("drop", ms), { words: 6, pose: true }); ds.menace.slice(1).forEach((t, i) => assert.ok(ds.menaceEnd[i] < t, `${ms}: drop word ${i} leaves ${ds.menaceEnd[i]} before ${t}`)); }
   // cut-in 8 s (judge v6: the third boost's word unseen): every boom word stands at least 1 s and is gone before the next boom
   const c8 = tlOf("cut-in", 8000), cs = SC.cutInScore(c8, { words: 6, pose: true });
-  assert.equal(cs.boosts.length, 3, "three boosts");
+  assert.equal(cs.boosts.length, 2, "v10: two boosts");
   cs.menace.forEach((t, i) => assert.ok(cs.menaceEnd[i] - t >= 1000 && (i === cs.menace.length - 1 || cs.menaceEnd[i] < cs.menace[i + 1]), `boom word ${i} stands ${cs.menaceEnd[i] - t} ms`));
 });
 
-await test("v5 impacts and looks: no impact frame type, panel style or word look shared by two variants", () => {
-  const owner = new Map();
+await test("v10 impacts and looks: ONE impact grammar (slam, the figure's shadow frame, lines) for all four; panels and word looks still their own", async () => {
+  const K = await import("../scripts/spectacle/intro-kit.mjs");
+  // v10 (owner 2026-11-27 item 4: the variants MAY share the strongest impact grammar and differ by camera and layout)
   for (const v of V.INTRO_VARIANTS) {
-    const types = new Set(IN.VARIANT_LOOKS[v].impact.frames.map((f) => f.type));
-    for (const t of types) { assert.ok(!owner.has(t), `${t}: ${owner.get(t)} and ${v}`); owner.set(t, v); }
-    for (const t of types) assert.ok(!["slam", "shadow", "glare", "swap", "window", "tear"].includes(t), `${v}: no full-screen flash (${t})`);
-    // v7 (judge v6 shared 2: three of four hits were star bursts): no frame whose whole point is a burst star (smash's ink
-    // insert panel and drop's hollow afterimage keep theirs; page's two stars are gone)
-    for (const t of types) assert.ok(!["pop", "splat", "dots", "shatter"].includes(t), `${v}: no star-burst frame (${t})`);
-    // v8 (judge v7 shared: star bursts in two of the four hits: smash's ink frame, drop's cracks + fade): no star at all
-    for (const t of types) assert.ok(!["ink", "cracks", "fade", "slam"].includes(t), `${v}: v8 no star (${t})`);
+    const im = IN.VARIANT_LOOKS[v].impact;
+    assert.deepEqual(im.frames.map((f) => f.type), K.IMPACT.frames.map((f) => f.type), `${v}: the shared grammar`);
+    assert.equal(im.frames.filter((f) => ["slam", "shadow"].includes(f.type)).length, 2, `${v}: two flash drawings (LETR's ration)`);
   }
   const panels = V.INTRO_VARIANTS.map((v) => IL.introComposition(v, 1600, 900).panel);
   assert.equal(new Set(panels).size, 4, `four backdrops ${panels}`);
@@ -590,15 +597,10 @@ await test("v5 impacts and looks: no impact frame type, panel style or word look
   }
 });
 
-await test("v5 compositions: drop is mirrored (figure left, field and girder right), cut-in's name ends clear of him, page's name is P2's title", async () => {
+await test("v5 compositions (v10: drop is centred, see its own test), cut-in's name ends clear of him, page's name is P2's title", async () => {
   const K = await import("../scripts/spectacle/intro-kit.mjs");
   for (const [W, H] of [[1600, 900], [1366, 768], [1920, 1080], [2560, 1080], [1280, 1024]]) {
     const pic = PICS.cut();
-    // drop: the figure in the left pillar, the girder and the name in the right field (judge v4 shared item 1)
-    const d = IL.introComposition("drop", W, H), gd = K.figureGeom(pic, W, H, d), rd = IL.ribbonAt(W, H, d.ribbon);
-    assert.ok(gd.x + gd.w / 2 < 0.4 * W && d.pillar.right(0) < 0.5 * W, `drop: the figure on the left ${W}x${H}`);
-    assert.ok(d.field(0.5 * H) === d.pillar.right(0.5 * H) && d.text(gd).from > d.pillar.right(rd.cy), `drop: the name on the girder in the field ${W}x${H}`);
-    assert.ok(rd.cx - rd.span / 2 < d.pillar.right(rd.cy) && rd.cx + rd.span / 2 > W, "the girder juts from the pillar off the right edge");
     // cut-in: the name's stretch ends 3.5 % of the width before the figure's box (the bank never slides it under him)
     const c = IL.introComposition("cut-in", W, H), gc = K.figureGeom(pic, W, H, c), tc = c.text(gc);
     assert.ok(tc.to <= Math.max(0.34 * W, gc.x - 0.035 * W) + 0.5, `cut-in: the name clear of him ${W}x${H}`);
@@ -624,19 +626,14 @@ await test("v5 compositions: drop is mirrored (figure left, field and girder rig
   assert.ok(end <= g.x - 0.02 * 1600, `the long name ends before him (${Math.round(end)} vs ${Math.round(g.x)})`);
   const dr = mount(pay("drop"), 8000);
   assert.equal(dr.root.querySelectorAll(".mth-in-chunk").length, 0, "no square chunks");
-  // v8 (owner on v7: «Remove the falling pebbles completely»): no rock, no pebble; every aftershock is his: the floor rings
-  // round his legs and the dust off his feet, all of it near him (the ring centred on his feet, the dust on his half)
+  // v8 (owner on v7: «Remove the falling pebbles completely»): no rock, no pebble; v10 (critique Part B drop): no floor
+  // rings, no dust balls, no girder either: the ink dust is ONE throw along the floor from his feet, the name on the floor slab
   const all = dr.root.all(), cls = (c) => all.filter((e) => String(e.attrs?.class ?? e.className ?? "").split(/\s+/).includes(c));
-  assert.equal(cls("mth-in-rock").length + cls("mth-in-pebble").length, 0, "no rocks, no pebbles");
-  assert.equal(cls("mth-in-floorring").length, 2, "two floor rings taking turns");
-  const dsc = SC.dropScore(dr.tl, { letters: 8 }), gd = K.figureGeom(PICS.cut(), 1600, 900, IL.introComposition("drop", 1600, 900));
-  const feet = cls("mth-in-dust").map((d) => parseFloat(d.style.left) + parseFloat(d.style.width) / 2);
-  assert.ok(feet.length >= dsc.shocks.length, `dust on every shock ${feet.length}`);
-  const pill = IL.introComposition("drop", 1600, 900).pillar;
-  for (const x of feet) assert.ok(x <= pill.right(0.6 * 900) + 2, `every dust puff at his feet or his panel's edge (${Math.round(x)} vs ${Math.round(pill.right(0.6 * 900))})`);
-  const fallAt = dr.anims.filter((a) => String(a.node.attrs?.class ?? a.node.className ?? "").includes("mth-in-floorring")).map((a) => Math.round(a.delay));
-  assert.ok(fallAt.length >= Math.min(3, dsc.shocks.length), `a ring on the shocks ${fallAt}`);
-  assert.ok(dr.root.querySelector(".mth-in-ribbon").className.includes("is-girder"), "the girder");
+  assert.equal(cls("mth-in-rock").length + cls("mth-in-pebble").length + cls("mth-in-floorring").length + cls("mth-in-dball").length, 0, "no rocks, pebbles, rings or dust balls");
+  const dust = cls("mth-in-inkdust"), gd = K.figureGeom(PICS.cut(), 1600, 900, IL.introComposition("drop", 1600, 900));
+  assert.equal(dust.length, 1, "one ink dust");
+  assert.ok(Math.abs(parseFloat(dust[0].style.left) + parseFloat(dust[0].attrs.width) / 2 - (gd.x + gd.w / 2)) < 2, "at his feet");
+  assert.ok(dr.root.querySelector(".mth-in-ribbon").className.includes("is-floor"), "the floor slab");
 });
 
 await test("v5 mounts: smash keeps the balloon through the eye-catch and ends on a black end card; cut-in's balloon arrives whole and its boosts burst", () => {
@@ -646,19 +643,24 @@ await test("v5 mounts: smash keeps the balloon through the eye-catch and ends on
   const bal = sm.anims.find((a) => a.node.className === "mth-in-balloon");
   const E = sm.tl.endMs, X = sm.tl.exitMs;
   for (const k of bal.keyframes) if (k.offset * E < X - 1) assert.equal(k.opacity, 1, `the balloon stays up before the exit (${Math.round(k.offset * E)})`);
+  // v10 (critique A7: the end card pointed a balloon at empty black): it leaves with the frame
+  assert.equal(bal.keyframes.at(-1).opacity, 0, "the balloon leaves at the end card");
   // the end card: the bars close to black (translate 0) after the exit and fade out before the show ends; never back to the slit
   const bar = sm.anims.find((a) => a.node.className.includes("is-bot"));
   const after = bar.keyframes.filter((k) => k.offset * E > X + 1);
   assert.ok(after.some((k) => k.transform === "translateY(0px)" && k.opacity === 1), "shut on the black with the name");
   assert.ok(after.every((k) => k.transform === "translateY(0px)"), "never the slit again at the exit");
   assert.ok(bar.keyframes.find((k) => k.opacity === 0 && k.offset < 1).offset * E <= E - 59, "faded out 60 ms before the end");
-  // the name crashes in after the impact has gone
-  const name = sm.anims.find((a) => a.node.className === "mth-in-title" && a.keyframes[0].opacity === 0);
-  assert.ok(name.delay >= sm.tl.clashMs + 200, "the name after the hit");
+  // v10 (critique A7: the name arrived after the hit's energy had died): it slams in ON the hit and holds through the hit-stop;
+  // on the end card it grows to own the screen
+  const name = sm.anims.find((a) => a.node.className === "mth-in-title" && a.keyframes[0].opacity === 0), C = sm.tl.clashMs;
+  const nAt = (t) => name.keyframes.find((k) => Math.abs(k.offset * name.duration - t) < 1.5);
+  assert.ok(nAt(C)?.opacity === 1 && nAt(C).transform === nAt(C + 150)?.transform, "the name on the hit, held");
+  assert.ok(parseFloat(name.keyframes.at(-1).transform.match(/scale\(([\d.]+)/)[1]) > 1.1, "a big name on the end card");
   const ci = mount(pay("cut-in"), 8000);
   assert.equal(ci.anims.filter((a) => a.node.className === "mth-in-word").length, 0, "the quote arrives whole");
-  assert.equal(ci.anims.filter((a) => a.node.attrs?.class === "mth-in-boom").length, 3, "three sonic booms burst");
-  assert.equal(mount(pay("cut-in"), 3000).anims.filter((a) => a.node.attrs?.class === "mth-in-boom").length, 0, "no boost at 3 s");
+  // v10 (critique A3): the boost is his motion, no drawn boom arcs
+  assert.equal(ci.root.all().filter((e) => e.attrs?.class === "mth-in-boom").length, 0, "no boom arcs");
 });
 
 await test("face: the biggest high skin patch (a face under a red cape, not a bare hand low down); no skin = none", async () => {

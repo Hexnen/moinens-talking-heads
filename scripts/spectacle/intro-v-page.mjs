@@ -14,7 +14,7 @@
 // stage = the clash shake and the page turn; shade = the turn's darkening.
 import { pageViews, viewTransform, PUSH_MAX } from "./intro-layout.mjs";
 import { el, px, poly, anim, track, once, EASE_OUT, EASE_IN, edgeSvg, edgeWidth, smearEdge, smearPlay, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  figureCanvas, surfaceCanvas, mouthOf, ghostCanvases, INK, panelSpec, halftone, dotPitch, silhouette, drop, onFonts, layerEl, captionEls, layCaption } from "./intro-kit.mjs";
+  figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, surfaceCanvas, mouthOf, ghostCanvases, INK, panelSpec, halftone, dotPitch, silhouette, drop, onFonts, layerEl, captionEls, layCaption } from "./intro-kit.mjs";
 
 /** v8: the push k on a LEFT-held view of scale s that keeps x = nameR (the name's right end, plus a margin) on a W-wide
  *  screen: k as asked, or less (never under a 1:1 view); no name (nameR <= 0) leaves k alone. */
@@ -112,17 +112,11 @@ export const page = {
   id: "page",
   dupDir: 1,
   letters: false,
-  // v5 (judge v4 shared item 2: page's hit was cut-in's rip and drop's cracks): a PRINT's hit: an ink splash on the page,
-  // the halftone and its star, a burst star (no frame type any other variant uses)
-  impact: Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0,
-    // v6 (judge v5 shared item 2: its ink blobs were cut-in's rip's): the print's halftone, then its burst star
-    // v7 (judge v6 shared 2 / 5: two star bursts in a row, yellow in every palette): no star at all: the page TURNS: one ink
-    // swipe across the panel with speed strokes behind it (LETR `smear` without a picture: a tapered streak, no burst, not a
-    // full-screen flash), from the left like a hand turning the page, coloured by impactColors (secondary + accent)
-    // v8 (judge v7 P2: "a small yellow-cyan chevron at his cape"; that chevron WAS this smear: LETR draws a tapered streak
-    // when the subject has no picture): the hit is the page's own impact panel (hitDraw: two ghost drawings of him in P2);
-    // LETR keeps only the beat (a `rest`: no drawing, no star, no flash), so the hit-stop timing stays one call
-    dir: 0, frames: [{ type: "rest", ticks: 4 }] }),
+  // v10 (critique A3, owner 2026-11-27 item 4): the shared grammar (slam, the figure's shadow frame, lines) from the
+  // left, like the hand turning the page; the home-made impact panel (hitDraw) and the LETR `rest` are gone
+  impact: impactAlong(0),
+  /** v10: where LETR's stand-in of the figure stands at the hit: his rest box seen through the camera's P2 view. */
+  standGeom: (g, W, H, comp) => { const t = viewTransform(pageViews(W, H, comp.page, g).p2, W, H); return { ...g, x: t.tx + t.s * g.x, y: t.ty + t.s * g.y, w: t.s * g.w, h: t.s * g.h }; },
   // v5 (judge v4 shared item 4): the page's sound words are printed in its caption yellow, slammed onto the panel, boiling
   wordLook: Object.freeze({ id: "page", colors: ["#fff3b0", "#ffe072", "#f2c94c"], in: "slam", holdKind: "boil", out: "shrink", rotation: (i) => (i % 2 ? 4 : -4), size: 1.08 }),
   surfaces: pageSurfaces,
@@ -151,26 +145,11 @@ export const page = {
     const fig = figureCanvas(pic, g, pal.accent, dpr, new Set(), this.dupDir);
     const drift = el("div", "mth-in-drift"), figEl = el("div", `mth-in-fig is-${g.kind}`);
     Object.assign(figEl.style, { left: px(fig.x), top: px(fig.y), width: px(fig.w), height: px(fig.h) });
-    fig.canvas.className = "mth-in-pic";
-    figEl.append(fig.canvas); drift.append(figEl);
+    const lean = el("div", "mth-in-drift");                                     // v10: the turn toward the reader (its own layer)
+    figEl.append(...figureLayers(fig)); lean.append(figEl); drift.append(lean);
+    const ffx = reduced ? null : figureFx(figEl, fig, pal, g);
     drift.style.transformOrigin = `${px(g.x + g.w / 2)} ${px(H)}`;
     if (g.kind === "frame") clip2.append(drift); else j2.append(drift);       // a cut-out breaks out over the gutter
-    // v8 (judge v7 P2: the hit was a black bar over the eyes and a small chevron): the page's own IMPACT PANEL, two
-    // drawings in P2 at the hit: an ink panel with his silhouette in paper, then the accent panel with his silhouette in
-    // ink (flat copies of his baked figure), then the colour panel is back (the LETR smear streaks over it)
-    const hitDraw = (() => {
-      if (reduced) return null;
-      const sil = ghostCanvases(fig.canvas, INK, 2);
-      if (sil.length < 2) return null;
-      return [["#0b0d16", "invert(1)"], [pal.accent, ""]].map(([bgc, filter], i) => {
-        const d = el("div", "mth-in-hitpanel"), f = el("div", `mth-in-fig is-${g.kind}`), c = sil[i];
-        d.style.clipPath = poly(padded(P.p2)); d.style.background = bgc;
-        Object.assign(f.style, { left: px(fig.x), top: px(fig.y), width: px(fig.w), height: px(fig.h) });
-        c.className = "mth-in-pic"; c.style.filter = filter; f.append(c); d.append(f);
-        return d;
-      });
-    })();
-    if (hitDraw) j2.append(...hitDraw);
     const w2 = layerEl();
     j2.append(w2);
     p2.append(j2);
@@ -221,10 +200,10 @@ export const page = {
     // edge is dragged out as it turns away (v8 live: the reach is small: the camera is 1.3-2.3x close on the page)
     const lw = Math.max(3, gEdge * 0.45), pen = { fill: "#fffdf3", dash: "#0b0d16", line: lw, inset: 0.5 * gEdge };
     const sm = reduced ? null : {
-      p1: smearEdge([P.gx(-pad), -pad], tee ? [P.gx(tee.y), tee.y] : [P.gx(H + pad), H + pad], [1, 0], { ...pen, reach: 0.035 * W, n: 12, seed: 23 }),
-      p2: smearEdge([P.gx(-pad), -pad], [P.gx(H + pad), H + pad], [-1, 0], { ...pen, reach: 0.06 * W, n: 16, seed: 29 }),
-      p3: p3 ? smearEdge([-pad, P.gy(-pad)], [tee.x, P.gy(tee.x)], [0, -1], { ...pen, reach: 0.045 * H, n: 12, seed: 31 }) : null,
-      turn: smearEdge([W + pad, -pad], [W + pad, H + pad], [1, 0], { ...pen, reach: 0.1 * W, n: 9, seed: 37 })
+      p1: smearEdge([P.gx(-pad), -pad], tee ? [P.gx(tee.y), tee.y] : [P.gx(H + pad), H + pad], [1, 0], { ...pen, reach: 0.035 * W }),
+      p2: smearEdge([P.gx(-pad), -pad], [P.gx(H + pad), H + pad], [-1, 0], { ...pen, reach: 0.06 * W }),
+      p3: p3 ? smearEdge([-pad, P.gy(-pad)], [tee.x, P.gy(tee.x)], [0, -1], { ...pen, reach: 0.045 * H }) : null,
+      turn: smearEdge([W + pad, -pad], [W + pad, H + pad], [1, 0], { ...pen, reach: 0.1 * W })
     };
     if (sm) { j1.append(sm.p1); j2.append(sm.p2, sm.turn); if (sm.p3) j3.append(sm.p3); }
 
@@ -292,7 +271,7 @@ export const page = {
     // mask's edge while it sweeps, pulled back into the banner as it stops
     const ride = reduced ? null : el("div", "mth-in-slide");
     const rh = parseFloat(ribbon.style.height) || 0.1 * H;
-    const rsm = ride ? smearEdge([span, 0], [span, rh], [1, 0], { reach: 0.09 * W, n: 5, inset: 2, seed: 47, fill: pal.sec, dash: "#0b0d16", line: lw }) : null;
+    const rsm = ride ? smearEdge([span, 0], [span, rh], [1, 0], { reach: 0.09 * W, inset: 2, fill: pal.sec, dash: "#0b0d16", line: lw }) : null;
     if (ride) { ride.append(rsm); ribbon.append(ride); }
     if (inset && box4) inset.append(insetCanvas(fig, g, box4.w, box4.h, pal.accent, pal.dark, dpr));
 
@@ -354,15 +333,18 @@ export const page = {
       ck.push({ t: back, transform: T(views.page) }, { t: E, transform: T(views.page) });
       track(cam, E, offsetMs, ck);
       // the ribbon wipe: the mask (slide) sweeps from the left, the strip under it (wipe) counter-moves so it stands still
-      const w0 = Math.max(1, C - 90), w1 = C + 150;
+      // v10 (critique A4/A7): the banner is wiped on INTO the hit (complete at C), the name slammed on it and held
+      const w0 = Math.max(1, C - 240), w1 = C;
       track(slide, E, offsetMs, [{ t: 0, transform: `translateX(${px(-span)})` }, { t: w0, transform: `translateX(${px(-span)})`, easing: "cubic-bezier(.3,.7,.2,1)" }, { t: w1, transform: "translateX(0px)" }, { t: E, transform: "translateX(0px)" }]);
       track(wipe, E, offsetMs, [{ t: 0, transform: `translateX(${px(span)})` }, { t: w0, transform: `translateX(${px(span)})`, easing: "cubic-bezier(.3,.7,.2,1)" }, { t: w1, transform: "translateX(0px)" }, { t: E, transform: "translateX(0px)" }]);
       if (ride) {
         track(ride, E, offsetMs, [{ t: 0, transform: `translateX(${px(-span)})` }, { t: w0, transform: `translateX(${px(-span)})`, easing: "cubic-bezier(.3,.7,.2,1)" }, { t: w1, transform: "translateX(0px)" }, { t: E, transform: "translateX(0px)" }]);
         smearPlay(rsm, w0, w1 + 60, offsetMs);
       }
-      anim(titleEl, [{ transform: "scale(1.16)" }, { transform: "scale(0.97)", offset: 0.5 }, { transform: "scale(1)" }], C + 20, 260, offsetMs);
-      if (kick) anim(kick, [{ transform: "scale(1.7)", opacity: 0 }, { transform: "scale(0.94)", opacity: 1, offset: 0.55 }, { transform: "scale(1)", opacity: 1 }], C + 170, 220, offsetMs);
+      track(titleEl, C + HITSTOP + 240, offsetMs, [{ t: 0, transform: "scale(1)" }, { t: Math.max(1, C - 1), transform: "scale(1)", easing: "steps(1, end)" },
+        { t: C, transform: "scale(1.14)", easing: "steps(1, end)" }, { t: C + HITSTOP, transform: "scale(1.14)", easing: "cubic-bezier(.2,.9,.3,1)" },
+        { t: C + HITSTOP + 110, transform: "scale(0.97)", easing: EASE_OUT }, { t: C + HITSTOP + 240, transform: "scale(1)" }]);
+      if (kick) anim(kick, [{ transform: "scale(1.7)", opacity: 0 }, { transform: "scale(0.94)", opacity: 1, offset: 0.55 }, { transform: "scale(1)", opacity: 1 }], C + HITSTOP + 80, 220, offsetMs);
       // the caption: the card stamps into P3 as the camera comes down, its words lettered one after another
       if (c) {
         const at = ex.caption || (sP3 ? sP3.at - 80 : C + 400);
@@ -382,30 +364,33 @@ export const page = {
       const s = Math.max(3, Math.min(W, H) * 0.007);
       const kickP = (n, dx, dy, at, ms = 300) => n && once(n, [{ transform: "none" }, { transform: `translate(${px(dx)}, ${px(dy)})`, offset: 0.3 }, { transform: "none" }], at, ms, offsetMs);
       // v8 (judge v7 P2): the panels are knocked harder away from the blow
-      kickP(j1, -s * 3.6, -s * 2.2, C, 360); kickP(j2, s * 4, -s * 2, C, 360); kickP(j3, -s * 2.6, s * 3.6, C, 360);
-      if (hitDraw) hitDraw.forEach((d, i) => track(d, E, offsetMs, [{ t: 0, opacity: 0 }, { t: C - 10 + i * 75, opacity: 0, easing: "steps(1, end)" },
-        { t: C - 9 + i * 75, opacity: 1, easing: "steps(1, end)" }, { t: C + 65 + i * 75, opacity: 1, easing: "steps(1, end)" }, { t: C + 66 + i * 75, opacity: 0 }, { t: E, opacity: 0 }]));
+      // v10: on the release of the hit-stop
+      kickP(j1, -s * 3.6, -s * 2.2, C + HITSTOP, 360); kickP(j2, s * 4, -s * 2, C + HITSTOP, 360); kickP(j3, -s * 2.6, s * 3.6, C + HITSTOP, 360);
       // v6 (judge v5 shared item 4: the page's figure never acted): he is struck into the panel (a squash from his feet and
       // a lean back), and turns a little toward the reader when the camera pulls out to the page
       figEl.style.transformOrigin = "50% 100%";
       // v7 (judge v6 shared 1: not visible at table distance): a deeper squash, a recoil, and he settles into a lean
       // v8 (judge v7 P6: the figure barely acts): he is driven down into the panel, springs back UP out of it (a hop) and
       // lands with a give
-      once(figEl, [{ transform: "none" }, { transform: "translateY(2%) scale(1.16, 0.8) rotate(-4.5deg)", offset: 0.16 }, { transform: "translateY(-6%) scale(0.93, 1.09) rotate(2.5deg)", offset: 0.42 },
-        { transform: "translateY(0%) scale(1.06, 0.94) rotate(-1deg)", offset: 0.68 }, { transform: "translateY(0%) scale(0.99, 1.01) rotate(0.3deg)", offset: 0.85 }, { transform: "none" }], C, 680, offsetMs, "cubic-bezier(.3,0,.4,1)");
+      // v10 (critique A2): squashed ON the hit and HELD through the hit-stop, then the spring up out of the panel and the give
+      track(figEl, E, offsetMs, [{ t: 0, transform: "translateY(0%) scale(1, 1) rotate(0deg)" }, { t: Math.max(1, C - 1), transform: "translateY(0%) scale(1, 1) rotate(0deg)", easing: "steps(1, end)" },
+        { t: C, transform: "translateY(2%) scale(1.14, 0.84) rotate(-4deg)", easing: "steps(1, end)" }, { t: C + HITSTOP, transform: "translateY(2%) scale(1.14, 0.84) rotate(-4deg)", easing: "cubic-bezier(.2,.9,.3,1)" },
+        { t: C + HITSTOP + 160, transform: "translateY(-5%) scale(0.94, 1.08) rotate(2.2deg)", easing: "cubic-bezier(.4,0,.6,1)" }, { t: C + HITSTOP + 320, transform: "translateY(0%) scale(1.05, 0.95) rotate(-0.8deg)", easing: EASE_OUT },
+        { t: C + HITSTOP + 520, transform: "translateY(0%) scale(1, 1) rotate(0deg)" }, { t: E, transform: "translateY(0%) scale(1, 1) rotate(0deg)" }]);
+      ffx?.play(C, E, offsetMs, this.dupDir);
       const pgStop = ex.stops.find((x) => x.panel === "page");
-      if (pgStop && pgStop.at - pgStop.ms >= C + 440) once(figEl, [{ transform: "none" }, { transform: "rotate(3.2deg) scale(1.035) translateX(1.5%)", offset: 0.5 }, { transform: "none" }], pgStop.at - pgStop.ms, Math.max(400, Math.min(1400, X - pgStop.at)), offsetMs, "cubic-bezier(.45,0,.55,1)");
+      lean.style.transformOrigin = `${px(g.x + g.w / 2)} ${px(Math.min(H, g.y + g.h))}`;
+      if (pgStop && pgStop.at - pgStop.ms >= C + 440) once(lean, [{ transform: "none" }, { transform: "rotate(3.2deg) scale(1.035) translateX(1.5%)", offset: 0.5 }, { transform: "none" }], pgStop.at - pgStop.ms, Math.max(400, Math.min(1400, X - pgStop.at)), offsetMs, "cubic-bezier(.45,0,.55,1)");
       // the stage: the clash shake; the page turn at the exit (round its left edge, swinging toward the viewer and away)
       const base = (x = 0, y = 0, r = 0) => `perspective(${px(2.2 * W)}) translate(${px(x)}, ${px(y)}) rotateY(${r}deg)`;
       stage.style.transformOrigin = `0px ${px(H / 2)}`;
       const t0 = X + exitLen * 0.12;
       track(stage, E, offsetMs, [
         { t: 0, transform: base() },
-        { t: C, transform: base(), easing: "linear" },
-        { t: C + 55, transform: base(-s, s * 0.5), easing: "linear" },
-        { t: C + 120, transform: base(s * 0.7, -s * 0.4), easing: "linear" },
-        { t: C + 180, transform: base(-s * 0.3, s * 0.2), easing: "linear" },
-        { t: C + 240, transform: base() },
+        { t: C + HITSTOP, transform: base(), easing: "linear" },
+        { t: C + HITSTOP + 55, transform: base(-s * 1.2, s * 0.6), easing: "linear" },
+        { t: C + HITSTOP + 120, transform: base(s * 0.5, -s * 0.3), easing: "linear" },
+        { t: C + HITSTOP + 190, transform: base() },
         { t: t0, transform: base(), easing: "cubic-bezier(.5,0,.75,.3)" },
         { t: E, transform: base(0, 0, -98) }
       ]);

@@ -1,3 +1,6 @@
+// v10 (dev/intro-variants-v10.md, critique A1-A7): the shared impact grammar (slam, shadow frame, lines) with the figure as its
+// subject, the name slammed ON the hit and held through the hit-stop, the figure's contact squash / misregistration / light
+// sweep, ONE jolt on the release; the hollow scrolling name, the boom arcs and the rip are gone; at most two boosts.
 // Intro variant "cut-in" v4: FLIGHT, a RISING SLIPSTREAM (dev/intro-variants-v4.md; v3: dev/intro-variants-v3.md; score:
 // intro-score.mjs cutInScore). One long flight with no beats: a FLIGHT PATH climbs steeply across the screen to the upper
 // right (the scene still visible above and below it); the character DASHES up it from the lower left trailing accent
@@ -21,7 +24,7 @@
 import { flightBandGeom } from "./intro-layout.mjs";
 import { wordDrift } from "./intro-score.mjs";
 import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, smearEdge, smearPlay, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  balloonEls, layBalloon, onFonts, figureCanvas, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostRows, ghostCanvases, driftAt, INK, waapi } from "./intro-kit.mjs";
+  balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostCanvases, driftAt, INK, waapi } from "./intro-kit.mjs";
 
 const DASH = "cubic-bezier(.12,.9,.2,1)";    // in fast, skidding to a stop
 const GO = "cubic-bezier(.55,0,.95,.4)";     // accelerating away
@@ -55,12 +58,9 @@ export const cutIn = {
   id: "cut-in",
   dupDir: -1,
   letters: false,
-  // the clash comes up the path: speed lines, a cut through the frame, a chromatic split, all along the climb (v5, judge
-  // v4 D14: the cut was a horizontal band across a 13 deg picture; dir = the path's rise)
-  impact: Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0, dir: -13,
-    // v8 (judge v7 C1: the rip held 3 frames): the cut is ONE drawing, the speed lines carry the rest; the chroma split is
-    // smash's now (the four hits share no frame type)
-    frames: [{ type: "lines", ticks: 2 }, { type: "rip", ticks: 1 }, { type: "lines", ticks: 3 }] }),
+  // v10 (critique A3, owner 2026-11-27 item 4): the shared impact grammar (slam, shadow frame, lines, residue) along the
+  // path's rise; the rip and the private frame set are gone
+  impact: impactAlong(-13),
   // v5 (judge v4 shared item 4): the words are air: pale sky colours, zipping in and out, buzzing, tilted with the climb
   wordLook: Object.freeze({ id: "cut-in", colors: ["#f2fcff", "#aee8ff", "#58b9ea"], in: "zip", holdKind: "buzz", out: "zipout", rotation: (i) => (i % 2 ? -9 : -15), size: 1.05 }),
   /** The surfaces prepare bakes ahead and the mount shows: the window's panel. */
@@ -88,13 +88,7 @@ export const cutIn = {
     const ps = panelSpec(W, H, pal, comp, g);
     bg.append(surfaceCanvas(ps.key, ps.w, ps.h, ps.painters));
     push.append(bg); clip.append(push); bandEl.append(clip);
-    const ghostSize = 0.2 * H, copyW = Math.max(4, main.length) * ghostSize * 0.5 + ghostSize;
-    const rows = ghostRows(main, 2, ghostSize, pal.dot, Math.ceil((3 * W) / copyW) + 1);
-    const ghost = el("div", "mth-in-ghosts");
-    ghost.style.transform = `rotate(${bandDeg.toFixed(3)}deg)`;
-    ghost.style.transformOrigin = `${px(midX)} ${px(midY)}`;
-    rows.forEach((r, i) => { r.style.left = px(-0.45 * W); r.style.top = px(midY - 0.27 * H + i * ghostSize * 1.12); ghost.append(r); });
-    clip.append(ghost);
+    // v10 (critique A3): the hollow scrolling name (a second, competing name) is gone: the streaks carry the climb
     const L = (1.2 * W) / ux + 0.3 * H, hb = band.h * ny + 0.12 * H;              // the turned box covers the whole path
     const flow = el("div", "mth-in-flow");
     Object.assign(flow.style, { left: px(midX - L / 2), top: px(midY - hb / 2), width: px(L), height: px(hb), transform: `rotate(${bandDeg.toFixed(3)}deg)` });
@@ -112,8 +106,9 @@ export const cutIn = {
     const place = (n) => Object.assign(n.style, { left: px(fig.x), top: px(fig.y), width: px(fig.w), height: px(fig.h) });
     place(figEl);
     drift.style.transformOrigin = `${px(g.x + g.w / 2)} ${px(g.y + g.h * 0.45)}`;
-    fig.canvas.className = "mth-in-pic";
-    figEl.append(fig.canvas); drift.append(figEl); figIn.append(drift);
+    figEl.style.transformOrigin = "50% 70%";
+    figEl.append(...figureLayers(fig)); drift.append(figEl); figIn.append(drift);
+    const ffx = reduced ? null : figureFx(figEl, fig, pal, g);
     const ghosts = reduced || g.kind === "frame" ? [] : ghostCanvases(fig.canvas, pal.accent, 2).map((c, i) => {
       const w = el("div", "mth-in-figin is-ghost"), e = el("div", `mth-in-fig is-${g.kind}`);
       place(e); c.className = "mth-in-pic"; e.append(c); w.append(e); w.style.opacity = "0"; w.dataset.i = String(i);
@@ -128,20 +123,9 @@ export const cutIn = {
       cast.style.clipPath = `polygon(${px(-40)} ${px(-H)}, ${px(W + 40)} ${px(-H)}, ${px(W + 40)} ${px(band.bottom(W + 40))}, ${px(-40)} ${px(band.bottom(-40))})`;
       cast.append(...ghosts, figIn);
     }
-    // the sonic boom (v5): three arcs of air opening behind him, down the path, burst on every boost
+    // v10 (critique A3): the boost is HIS motion (the crouch, the shot up the path, the afterimages, the camera's kick);
+    // the drawn boom arcs (a pictogram) are gone
     const boosts0 = reduced ? [] : ex.boosts ?? [];
-    // v6 (judge v5: pale, half-transparent arcs read as a ripple): thick opaque arcs, paper inside and the secondary
-    // colour outside, inked, bigger
-    const boomR = 0.2 * H, boomAt = { x: g.x + g.w * 0.38, y: g.y + g.h * 0.42 };
-    const boom = boosts0.length ? svgEl("svg", { class: "mth-in-boom", width: String(Math.round(boomR * 2)), height: String(Math.round(boomR * 2)), viewBox: "-100 -100 200 200" }) : null;
-    if (boom) {
-      for (const [rr, w, c] of [[38, 15, "#fffdf3"], [63, 13, pal.sec], [88, 10, "#fffdf3"]]) {
-        const arc = (r0) => `M ${(-r0 * Math.cos(1.05)).toFixed(1)} ${(-r0 * Math.sin(1.05)).toFixed(1)} A ${r0} ${r0} 0 0 0 ${(-r0 * Math.cos(1.05)).toFixed(1)} ${(r0 * Math.sin(1.05)).toFixed(1)}`;
-        boom.append(svgEl("path", { d: arc(rr), fill: "none", stroke: INK, "stroke-width": String(w + 9), "stroke-linecap": "round" }),
-          svgEl("path", { d: arc(rr), fill: "none", stroke: c, "stroke-width": String(w), "stroke-linecap": "round" }));
-      }
-      Object.assign(boom.style, { left: px(boomAt.x - boomR), top: px(boomAt.y - boomR), width: px(boomR * 2), height: px(boomR * 2), transformOrigin: "50% 50%" });
-    }
     const front = el("div", "mth-in-front");
     front.append(edgeSvg(W, H, [botLine], gEdge));
     const words = layerEl();                                                    // the sound words ride the path
@@ -159,13 +143,11 @@ export const cutIn = {
     // streaks ahead as it shoots in and pulls back into the edge as it lands, its back end is dragged out in his wake
     const [x0, x1] = [band.poly[0][0], band.poly[1][0]];
     const sm = reduced ? null : {
-      lead: smearEdge([x1, band.top(x1)], [x1, band.bottom(x1)], [ux, uy], { reach: 0.18 * W, n: 9, inset: 2 * gEdge, seed: 3, fill: pal.base, line: Math.max(3, gEdge * 0.45) }),
-      trail: smearEdge([x0, band.top(x0)], [x0, band.bottom(x0)], [-ux, -uy], { reach: 0.22 * W, n: 9, inset: 2 * gEdge, seed: 7, fill: pal.base, line: Math.max(3, gEdge * 0.45) })
+      lead: smearEdge([x1, band.top(x1)], [x1, band.bottom(x1)], [ux, uy], { reach: 0.18 * W, inset: 2 * gEdge, fill: pal.base, line: Math.max(3, gEdge * 0.45) }),
+      trail: smearEdge([x0, band.top(x0)], [x0, band.bottom(x0)], [-ux, -uy], { reach: 0.22 * W, inset: 2 * gEdge, fill: pal.base, line: Math.max(3, gEdge * 0.45) })
     };
     if (sm) bandEl.append(sm.lead, sm.trail);
-    // v7 (judge v6: the arcs swept across the name strip): the boom opens UNDER the streamer (behind him, over the path)
     stage.append(bandEl);
-    if (boom) stage.append(boom);
     stage.append(ribbon);
     if (cast) stage.append(cast);
     stage.append(front);
@@ -213,7 +195,7 @@ export const cutIn = {
     // v8 (owner: strips moving with bare ends): the streamer's tail end smears as it unfurls out of him and as it is
     // dragged off in his wake (the swallow-tail end streaks, pulled back when it stops)
     const rh = parseFloat(ribbon.style.height) || 0.1 * H;
-    const ssm = reduced ? null : smearEdge([0, 0], [0, rh], [-1, 0], { reach: 0.1 * W, n: 5, inset: 2, seed: 61, fill: pal.sec, dash: "#fffdf3", line: Math.max(3, gEdge * 0.45) });
+    const ssm = reduced ? null : smearEdge([0, 0], [0, rh], [-1, 0], { reach: 0.1 * W, inset: 2, fill: pal.sec, dash: "#fffdf3", line: Math.max(3, gEdge * 0.45) });
     if (ssm) slide.prepend(ssm);
 
     if (!reduced) {
@@ -231,7 +213,7 @@ export const cutIn = {
           { t: E, transform: along(1.25 * W) }
         ]);
       }
-      if (ssm) smearTrack(ssm, [{ t0: Math.max(1, C - 20), t1: C + 260, mode: "lead", peak: C + 60 }, { t0: wake + 30, t1: E - 1, mode: "trail" }], E, offsetMs);
+      if (ssm) smearTrack(ssm, [{ t0: Math.max(1, C - 200), t1: C + HITSTOP + 120, mode: "lead", peak: C - 40 }, { t0: wake + 30, t1: E - 1, mode: "trail" }], E, offsetMs);
       if (sm) { smearPlay(sm.lead, 0, Math.min(E - 1, land + 90), offsetMs, "lead"); smearPlay(sm.trail, wake, E - 1, offsetMs, "trail"); }
       anim(words, [{ opacity: 1 }, { opacity: 0 }], X, Math.max(1, Math.min(140, E - X)), offsetMs, "linear");
       // the panel slides slowly down the path (the climb); the streaks stream down it the whole show (a seamless loop)
@@ -240,22 +222,20 @@ export const cutIn = {
         const it = Math.max(1, Math.round(E / 640));
         waapi(streaks, [{ transform: "translateX(0px)" }, { transform: `translateX(${px(-L)})` }], { duration: E / it, delay: 0, iterations: it, easing: "linear" }, offsetMs);
       }
-      // the hollow name: both rows stream down the path at two speeds (parallax)
-      const rowGo = Math.max(0.3 * W, Math.min(0.9 * W, E * 0.12));
-      anim(rows[0], [{ transform: "translateX(0px)" }, { transform: `translateX(${px(-rowGo)})` }], 0, E, offsetMs, "linear");
-      anim(rows[1], [{ transform: `translateX(${px(-0.2 * W)})` }, { transform: `translateX(${px(-0.2 * W - rowGo * 0.55)})` }], 0, E, offsetMs, "linear");
       // the gusts: a light band runs down the path
       for (const t of gusts) once(pass, [{ transform: `translateX(${px(1.02 * L)}) skewX(-18deg)` }, { transform: `translateX(${px(-0.12 * L)}) skewX(-18deg)` }], t, 420, offsetMs, "cubic-bezier(.4,0,.6,1)");
 
       // the figure along the path: dashes in, skids, winds back, snaps on the hit; surges on every gust, hard on a boost;
       // winds back and shoots off the top right
-      const hold0 = C + 170;
+      // v10 (critique A2/A7): he snaps forward INTO the hit and HOLDS there through the hit-stop, then releases
+      const hold0 = C + HITSTOP + 170;
       const fk = [
         { t: 0, transform: along(-1.15 * W), easing: DASH },
         { t: land, transform: along(0.02 * W), easing: "cubic-bezier(.3,0,.4,1)" },
         { t: Math.min(land + 170, C - 120), transform: along(0), easing: "cubic-bezier(.5,0,.9,.5)" },
         { t: C - 90, transform: along(-0.016 * W), easing: EASE_OUT },
-        { t: C, transform: along(0.016 * W), easing: "cubic-bezier(.3,0,.4,1)" },
+        { t: C, transform: along(0.016 * W), easing: "steps(1, end)" },
+        { t: C + HITSTOP, transform: along(0.016 * W), easing: "cubic-bezier(.3,0,.4,1)" },
         { t: hold0, transform: along(0), easing: SWAY },
         // v7 (judge v6: his own flight was not visible between the boosts): he works in the air: small surges forward and
         // drops back along the path on every sway
@@ -275,7 +255,8 @@ export const cutIn = {
         { t: 0, transform: rot(7), easing: DASH },
         { t: land, transform: rot(-3), easing: SWAY },
         { t: C - 90, transform: rot(-5), easing: EASE_OUT },
-        { t: C, transform: rot(6), easing: SWAY },
+        { t: C, transform: rot(6), easing: "steps(1, end)" },
+        { t: C + HITSTOP, transform: rot(6), easing: SWAY },
         { t: hold0 + 60, transform: rot(3), easing: SWAY },
         // v6 (judge v5: the bank was not visible at table distance): a deeper bank and bob
         // v7 (judge v6: still not visible): bank 10 / -4 degrees, bob 4 % of the height
@@ -293,7 +274,7 @@ export const cutIn = {
           { t: 0, transform: along(-1.15 * W - 0.07 * W * k), opacity: op, easing: DASH },
           { t: land + 40 * k, transform: along(0.02 * W - 0.06 * W * k), opacity: op, easing: "cubic-bezier(.4,0,.6,1)" },
           { t: C - 90, transform: along(-0.016 * W - 0.035 * W * k), opacity: op, easing: "cubic-bezier(.7,0,.9,.6)" },
-          { t: C, transform: along(0.016 * W), opacity: op, easing: "linear" },
+          { t: C, transform: along(0.016 * W), opacity: 0, easing: "linear" },
           { t: C + 80, transform: along(0), opacity: 0, easing: "linear" },
           ...boosts.flatMap((t) => [
             { t: t - 10, transform: along(-0.014 * W), opacity: 0, easing: "steps(1, end)" },
@@ -311,17 +292,27 @@ export const cutIn = {
       const sw = (x, d, s = 1) => `translateX(${px(x)}) rotate(${d.toFixed(2)}deg) scaleX(${s.toFixed(3)})`;
       track(slide, E, offsetMs, [
         { t: 0, transform: sw(0, 0, 0.002) },
-        { t: Math.max(1, C - 20), transform: sw(0, 0, 0.002), easing: "cubic-bezier(.1,.9,.2,1)" },
-        { t: C + 170, transform: sw(0, -1.6, 1.04), easing: SWAY },
-        { t: C + 330, transform: sw(0, 0.8, 1), easing: SWAY },
-        ...holdKeys(C + 330 + 600, X - 200, [880, 760, 960], (i) => ({ transform: sw(0, i % 2 ? -1.1 : 1.1), easing: SWAY }), events(
+        { t: Math.max(1, C - 200), transform: sw(0, 0, 0.002), easing: "cubic-bezier(.3,.6,.2,1)" },
+        { t: C, transform: sw(0, -1.6, 1.04), easing: "steps(1, end)" },
+        { t: C + HITSTOP, transform: sw(0, -1.6, 1.04), easing: SWAY },
+        { t: C + HITSTOP + 160, transform: sw(0, 0.8, 1), easing: SWAY },
+        ...holdKeys(C + HITSTOP + 160 + 600, X - 200, [880, 760, 960], (i) => ({ transform: sw(0, i % 2 ? -1.1 : 1.1), easing: SWAY }), events(
           (t) => [{ t: t + 120, transform: sw(0, 0.4), easing: "cubic-bezier(.2,.8,.3,1)" }, { t: t + 220, transform: sw(0, -1.8, 1.012), easing: "cubic-bezier(.3,0,.3,1)" }, { t: t + 340, transform: sw(0, 0.9), easing: SWAY }, { t: t + 560, transform: sw(0, 0), easing: SWAY }],
           (t) => [{ t: t + 90, transform: sw(0, 0.6), easing: "cubic-bezier(.2,.8,.3,1)" }, { t: t + 200, transform: sw(0, -2.6, 1.025), easing: "cubic-bezier(.3,0,.3,1)" }, { t: t + 360, transform: sw(0, 1.4), easing: SWAY }, { t: t + 660, transform: sw(0, 0), easing: SWAY }]), 240),
         { t: wake + 30, transform: sw(0, 0), easing: GO },
         { t: E, transform: sw(1.15 * span, -3) }
       ]);
-      anim(titleEl, [{ transform: "translateX(-0.6em) scaleX(1.6) skewX(14deg)", opacity: 0 }, { transform: "translateX(0.04em) scaleX(0.95) skewX(-4deg)", opacity: 1, offset: 0.5 }, { transform: "none", opacity: 1 }], C + 60, 260, offsetMs);
-      if (kick) anim(kick, [{ transform: "translateX(-3em)", opacity: 0 }, { transform: "translateX(0.15em)", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], C + 200, 240, offsetMs);
+      // v10 (critique A4/A7): the name LANDS on the hit (stretched in on the unfurl, slammed at C, held through the hit-stop,
+      // settles); the epithet after it
+      track(titleEl, C + HITSTOP + 220, offsetMs, [{ t: 0, transform: "translateX(-0.6em) scale(1.5, 1) skewX(14deg)", opacity: 0 },
+        { t: Math.max(1, C - 150), transform: "translateX(-0.6em) scale(1.5, 1) skewX(14deg)", opacity: 0, easing: "cubic-bezier(.5,0,.9,.5)" },
+        { t: C, transform: "translateX(0.03em) scale(1.12, 1.12) skewX(-5deg)", opacity: 1, easing: "steps(1, end)" },
+        { t: C + HITSTOP, transform: "translateX(0.03em) scale(1.12, 1.12) skewX(-5deg)", opacity: 1, easing: EASE_OUT },
+        { t: C + HITSTOP + 220, transform: "none", opacity: 1 }]);
+      if (kick) anim(kick, [{ transform: "translateX(-3em)", opacity: 0 }, { transform: "translateX(0.15em)", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], C + HITSTOP + 60, 240, offsetMs);
+      // the figure's contact: squash, hold, overshoot, settle; the print slips and the light sweeps him on the release
+      track(figEl, E, offsetMs, [{ t: 0, transform: "scale(1, 1)" }, { t: Math.max(1, C - 1), transform: "scale(1, 1)" }, ...contactKeys(C, { squash: [0.92, 1.07], over: [1.03, 0.98] }), { t: E, transform: "scale(1, 1)" }]);
+      ffx?.play(C, E, offsetMs, this.dupDir);
       if (b) {
         // skids out from behind his head into the open sky, bobs a beat after him, flutters on the gusts, blown off in the wake
         const at = ex.balloonAt, bt = (x, y, k) => `translate(${px(x)}, ${px(y)}) skewX(${k.toFixed(1)}deg)`;
@@ -339,19 +330,9 @@ export const cutIn = {
         ]);
         if (ex.wordMs) [...b.quoteEl.querySelectorAll(".mth-in-word")].forEach((w, i) => anim(w, [{ opacity: 0 }, { opacity: 1 }], at + 200 + i * ex.wordMs, 110, offsetMs, "linear"));
       }
-      // the sonic boom: the cone of air bursts open behind him and fades down the path
-      if (boom) for (const t of boosts) once(boom, [{ transform: `rotate(${bandDeg.toFixed(2)}deg) translate(0px, 0px) scale(0.35)`, opacity: 1 },
-        { transform: `rotate(${bandDeg.toFixed(2)}deg) translate(${px(-0.03 * W)}, 0px) scale(1.1)`, opacity: 1, offset: 0.3 },
-        { transform: `rotate(${bandDeg.toFixed(2)}deg) translate(${px(-0.07 * W)}, 0px) scale(1.5)`, opacity: 1, offset: 0.7 },
-        { transform: `rotate(${bandDeg.toFixed(2)}deg) translate(${px(-0.1 * W)}, 0px) scale(1.8)`, opacity: 0 }], t + 10, 620, offsetMs, "cubic-bezier(.15,.7,.3,1)");
-      // v6 (judge v5: the rip was held still 5 frames while the path moved): the impact's layer rides down the path while
-      // it plays (it moves with the flight, never a pasted sticker)
-      // v7 (judge v6: it still barely moved, ~5 px at 1/5 scale): it is FLUNG down the path (9 % of the width in 150 ms,
-      // growing), then drifts back as the frames end
-      once(fx, [{ transform: "none" }, { transform: `${along(-0.09 * W, 0.01 * H)} scale(1.1)`, offset: 0.32 }, { transform: `${along(-0.11 * W, 0.012 * H)} scale(1.12)`, offset: 0.62 }, { transform: "none" }], C - 30, 470, offsetMs, "cubic-bezier(.15,.8,.35,1)");
-      // the clash shake: along the path (the blow came up it)
+      // v10 (critique A2): the clash shake is ONE camera jolt on the release of the hit-stop (along the path: the blow came up it)
       const s = Math.max(3, Math.min(W, H) * 0.008);
-      anim(stage, [{ transform: "none" }, { transform: along(s * 1.4) }, { transform: along(-s) }, { transform: along(s * 0.5) }, { transform: "none" }], C, 230, offsetMs, "linear");
+      anim(stage, [{ transform: "none" }, { transform: along(s * 1.6) }, { transform: along(-s * 0.7) }, { transform: "none" }], C + HITSTOP, 160, offsetMs, "linear");
       // the camera climbs with him (a slow truck up the path and a push) and kicks on a boost
       // v8 (judge v7 C5: the kick on a boost pushed a long name and its title off the left edge): the camera scales about
       // the name's left end (x) at his head's height, so the name's start never moves out of the window

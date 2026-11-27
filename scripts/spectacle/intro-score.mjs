@@ -42,7 +42,7 @@ export const SCORE_BEATS = Object.freeze({
   "cut-in": { enter: [300, 160], clash: [640, 260, 0.25], exit: [330, 120] },     // a whip: the shortest exit
   // v7 (judge v6: drop opened on 0.9 s of empty field at 8 s; smash's slit took 1.2 s; page held P1 0.7 s): the builds stop
   // growing with the length (a longer intro gets more hold events, not a longer wait)
-  drop: { enter: [270, 80], clash: [620, 140, 0.24], exit: [560, 200] },          // the floor gives way: a long, staggered fall
+  drop: { enter: [270, 80], clash: [620, 140, 0.24], exit: [380, 100] },          // v10: the floor gives way, faster than the entrance
   smash: { enter: [150, 0], clash: [680, 300, 0.22], exit: [620, 240] },          // the build; the end card flatlines
   page: { enter: [300, 100], clash: [680, 240, 0.21], exit: [580, 240] }          // the page turns
 });
@@ -83,8 +83,11 @@ function spaced(list, gap) {
 // with nothing new at 8 s): one from 4.3 s, two from 6.2 s, three from 7.6 s; each is a sonic boom: he crouches and shoots up
 // the path, a cone of air bursts behind him, the camera kicks, and a boom word (`sonicboom`) goes off and streams down the
 // path. The quote's balloon flies in already lettered (it is read at once, never typed in).
-export const FLIGHT = Object.freeze({ passFirst: 900, passGaps: [1250, 1550], passEnd: 450, slide: 1750, ghosts: 3,
-  boosts: [[7600, [0.3, 0.64, 1]], [6200, [0.38, 1]], [4300, [0.56]]], boostMs: 700, boostClear: 600, boostEnd: 1250,
+// v10 (critique A7: a row of equal pops, the boost as big as the hit): one energy curve: the hit is the peak, the hold a
+// moving climb with at most one accent every two seconds: one boost from 4.3 s, two from 6.2 s (never three), the gusts
+// sparser
+export const FLIGHT = Object.freeze({ passFirst: 1100, passGaps: [2100, 2500], passEnd: 450, slide: 1750, ghosts: 3,
+  boosts: [[6200, [0.38, 1]], [4300, [0.56]]], boostMs: 700, boostClear: 600, boostEnd: 1250,
   wordFirst: 420, wordGap: 900, fly: 240, wordOut: 320, wordRoom: 1000 });
 // v6 (judge v5 D9: at 8 s the last second after the third boost was speed lines only): the last boost of a long flight is
 // put as late as its own length allows (share 1 = held to exit - boostEnd), so its boom word streams down the path into
@@ -135,9 +138,12 @@ export function cutInScore(tl, { words = 0, pose = false } = {}) {
 // the floor at his feet, dust from his feet, his squash, the letters' ripple from the girder's root); the shocks run on to
 // the exit (the last one `lastShock` before it), the gaps capped lower; the words alternate two kinds (never one word
 // twice) and each is gone (`wordOut`) before the next breaks out
-export const GRAVITY = Object.freeze({ letterFall: 300, letterStep: 55, cascade: 520, firstLand: 90, plateFall: 240, girder: 230,
-  balloonFall: 240, balloonAfter: 260, wordFall: 300, shockAfter: 160, shockGap: 520, shockGrow: 60, shockMax: 640, shockEnd: 300,
-  lastShock: 200, ampMin: 0.7, wordMax: 5, wordLife: 1500, wordOut: 760, sagMax: 2 });
+// v10 (critique Part B drop + A7: weight is timing, not props; one energy curve): ONE long fall (fall: from C - fall, an
+// ease-in) onto the floor at the hit, the name with him; after it the hold settles: his weight shifts (`shocks`, now at
+// most one every two seconds, small), no aftershock rings, no dust, no girder, no letter rain; the words come on the shifts
+export const GRAVITY = Object.freeze({ letterFall: 300, letterStep: 55, cascade: 520, firstLand: 90, plateFall: 240, girder: 230, fall: 420,
+  balloonFall: 240, balloonAfter: 300, wordFall: 300, shockAfter: 700, shockGap: 2000, shockGrow: 200, shockMax: 2400, shockEnd: 600,
+  lastShock: 200, ampMin: 0.7, wordMax: 4, wordLife: 1500, wordOut: 760, sagMax: 2 });
 /** v8: the words' kinds in turn (two sounds of the landing: never the same word twice). */
 export const DROP_KINDS = Object.freeze({ pose: Object.freeze(["rumble", "thud"]), plain: Object.freeze(["thud", "stomp"]) });
 // v6 (judge v5 D4: at 8 s one word stood still 3.8 s and the gaps between shocks were rain only): the gaps stop at 900 ms,
@@ -154,18 +160,17 @@ export function dropScore(tl, { words = 0, pose = false, letters = 1 } = {}) {
   const lettersDown = letterAt[n - 1] + GRAVITY.letterFall;
   const plateAt = R(lettersDown + 40), plateLand = plateAt + GRAVITY.plateFall;
   const balloonAt = Math.min(Math.floor(C + GRAVITY.balloonAfter), R(Math.max(C + 120, Math.min(C + GRAVITY.balloonAfter, quoteDue(tl, words) - GRAVITY.balloonFall))));
-  const out = { ledgeAt: R(Math.max(tl.enterMs + 20, C - GRAVITY.girder)), fall0: R(Math.max(tl.enterMs + 40, C - 330)), letterAt, plateAt, plateLand,
+  const out = { ledgeAt: R(Math.max(tl.enterMs + 20, C - GRAVITY.girder)), fall0: R(Math.max(tl.enterMs + 40, C - GRAVITY.fall)), letterAt, plateAt, plateLand,
     balloonAt, full: balloonAt + GRAVITY.balloonFall, wordMs: 0, shocks: [], amps: [], big: [], menace: [], menaceEnd: [], menaceKinds: [] };
   // aftershocks: rocks (or the pose's words) landing, the gaps growing to shockMax, the jolts shrinking to ampMin
-  const first = Math.max(plateLand, out.full) + GRAVITY.shockAfter;
+  const first = Math.max(C + 300, out.full) + GRAVITY.shockAfter;
   for (let t = first, j = 0; t <= X - GRAVITY.shockEnd; t += Math.min(GRAVITY.shockMax, GRAVITY.shockGap + GRAVITY.shockGrow * j), j++) {
     const big = j % 3 === 2;
     out.shocks.push(R(t)); out.big.push(big); out.amps.push(big ? 1 : Math.max(GRAVITY.ampMin, 1 - 0.16 * j));
   }
   // v8 (judge v7 D3: 0.6 s at map-idle before every 4.5 s exit): one more shock right before the exit when the last one is
   // far from it (the floor gives way on it)
-  const lastAt = R(X - GRAVITY.lastShock), prev = out.shocks.at(-1) ?? first - GRAVITY.shockGap;
-  if (lastAt >= first && lastAt - prev >= 0.55 * GRAVITY.shockGap) { out.shocks.push(lastAt); out.big.push(true); out.amps.push(1); }
+  // (v10: no extra shock before the exit: the exit itself is the last event, faster than the entrance)
   // the words: one on a shock (v8: with or without the pose: judge v7, no word for 2 s after the landing without it), spread
   // over the whole hold, at least wordLife apart so one has left before the next breaks out
   const cand = out.shocks.filter((t) => t <= X - 500).map((t) => t - GRAVITY.wordFall);
@@ -188,9 +193,11 @@ export function dropScore(tl, { words = 0, pose = false, letters = 1 } = {}) {
 // up through them (judge v4 D2: the insert cut the quote away as it completed); without the pose a heartbeat word lands on
 // a late lub.
 // v7: `first` 260 -> 220: the shorter clash (the slit opens quicker) still leaves two beats before the hit at 2.5 s
-export const HEART = Object.freeze({ last: 140, first: 220, gap0: 170, grow: 1.24, holdFrom: 300, slowFirst: 300, slow: 1.2, beat: 780, holdEnd: 350,
-  dub: 170, dubShare: 0.35, insert: [420, 280], insertFrom: 1100, insertAfter: 600, insertEnd: 600, insertPad: 160, oneAt: 2400, twoAt: 6400,
-  chunks: 3, chunkStep: 220, chunkIn: 120, wordMax: 4, rally: 1700, rallyGap: 470, longQuote: 9, wordGapMin: 1100, wordOut: 320, wordMinMs: 420 });
+// v10 (critique A7: the hold was a row of equal pops, later ones as big as the hit): the heart after the hit is SLOWER and
+// heavier (fewer lubs, the resting beat 1.25 s), one eye-catch at most, no rally into the end (the end card is the peak-end)
+export const HEART = Object.freeze({ last: 140, first: 220, gap0: 170, grow: 1.24, holdFrom: 450, slowFirst: 520, slow: 1.3, beat: 1250, holdEnd: 350,
+  dub: 170, dubShare: 0.35, insert: [420, 280], insertFrom: 1100, insertAfter: 600, insertEnd: 600, insertPad: 160, oneAt: 2400, twoAt: Infinity,
+  chunks: 3, chunkStep: 220, chunkIn: 120, wordMax: 4, rally: Infinity, rallyGap: 470, longQuote: 9, wordGapMin: 1100, wordOut: 320, wordMinMs: 420 });
 // v6 (judge v5 D3: at 8 s the heart stopped the film, 6.5-7.4 at map-idle with a flat trace, and no word after 3.4 s;
 // D6: a long quote was complete at 2.4 s and gone at 4.1): the heart RALLIES in its last `rally` ms before the exit (the
 // gaps shrink back toward rallyGap: it races into the end card's flatline), the words are spread over the whole hold

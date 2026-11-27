@@ -9,7 +9,8 @@ import { introPalette, wordColors, WORD_COLORS, HERO_PANEL, SECONDARY, CARD, INK
   oklchOf, redShare, faceFromPixels, balloonShape, introBeats, impactColors, labDist, IMPACT_NEAR } from "../scripts/spectacle/intro-layout.mjs";
 import { cleanIntro, mergeIntro, isEmptyIntro, introPayload, withColors } from "../scripts/spectacle/intro-data.mjs";
 import { suggestColors, sampleAt, rgbHex, oklab } from "../scripts/spectacle/color-sample.mjs";
-import { smashScore } from "../scripts/spectacle/intro-score.mjs";
+import { smashScore, HEART } from "../scripts/spectacle/intro-score.mjs";
+const smashBeat = HEART.beat;
 
 let passed = 0;
 function test(name, fn) {
@@ -163,13 +164,15 @@ test("face finder: a golden figure skin from head to waist puts the face at the 
   const f = faceFromPixels(d, W, H);
   assert.ok(f && f.v * H < 40, `face at ${f && (f.v * H).toFixed(1)} px, head is at ~10..40`);
 });
-test("smash: at 6 and 8 s the heart never stops for long (largest gap between events < 900 ms)", () => {
+// v10 (critique A7: one energy curve; the hold is a slow moving hold, its events at most every resting beat): the heart
+// never stops for longer than its resting beat (plus a dub's margin); the camera and the breath move between the lubs
+test("smash: at 6 and 8 s the heart never stops for long (largest gap between events <= 1.25 resting beats)", () => {
   for (const ms of [6000, 8000]) {
     const tl = introBeats(ms);
     const s = smashScore(tl, { words: 6, pose: true });
     const ev = [...s.pulses, ...s.inserts.flatMap((i) => [i.t, i.t + i.ms]), tl.clashMs, tl.exitMs].sort((a, b) => a - b).filter((t) => t >= tl.clashMs && t <= tl.exitMs);
     let gap = 0; for (let i = 1; i < ev.length; i++) gap = Math.max(gap, ev[i] - ev[i - 1]);
-    assert.ok(gap < 900, `${ms}: gap ${gap}`);
+    assert.ok(gap <= smashBeat * 1.25, `${ms}: gap ${gap}`);
   }
 });
 test("balloon shapes: slant / plate / round give closed paths inside their box", () => {

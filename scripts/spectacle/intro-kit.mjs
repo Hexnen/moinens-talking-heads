@@ -320,18 +320,21 @@ const bakes = bakeBudget({ maxBytes: 48 * 1024 * 1024, perMap: 5 }); // all bake
 const kept = new WeakSet();   // canvases the budget keeps: shown again by the next show, never shrunk by destroy()
 export const drop = (...cs) => { for (const c of cs) { try { if (c && !kept.has(c)) { c.width = 0; c.height = 0; } } catch { /* a test double */ } } };
 /**
- * The figure's canvas: cut-out = accent duplicate (trailing `dupDir`, the way it came in: -1 = left, the original) + ink
- * outline + the picture; frame = the picture cover-fitted into the composition's frame, faded toward the panel (g.fade);
- * sil = the silhouette with an accent rim. Returns { canvas, x, y, w, h } in CSS px (outline pad included).
+ * The figure's canvas. v10 (critique A2: «sticker figure»; the pink offset duplicate read as a permanent halo): a cut-out
+ * = a SOFT CAST SHADOW on the panel (ink, offset away from the light: toward `dupDir`, -1 = left, blurred) + a THIN ink
+ * keyline + the picture; the misregistered accent copy is no longer baked in (a variant shows it on the hit frames only:
+ * figureFx). frame = the picture cover-fitted into the composition's frame, faded toward the panel (g.fade); sil = the
+ * silhouette with an accent rim. Returns { canvas, x, y, w, h } in CSS px (outline and shadow pad included).
  */
+export const FIGURE = Object.freeze({ line: 0.0042, lineMin: 2, shadow: [0.022, 0.014], blur: 0.011, shade: 0.5 });
 export function figureCanvas(pic, g, accent, dpr, used = null, dupDir = -1) {
-  const t = g.kind === "cut" ? Math.max(3, g.h * 0.0085) : g.kind === "sil" ? Math.max(2, g.h * 0.006) : 0;
-  const dup = g.kind === "cut" ? { x: dupDir * g.h * 0.017, y: g.h * 0.008 } : { x: 0, y: 0 };
-  const padX = t + Math.abs(dup.x) + 2, padT = t + Math.abs(dup.y) + 2;
+  const t = g.kind === "cut" ? Math.max(FIGURE.lineMin, g.h * FIGURE.line) : g.kind === "sil" ? Math.max(2, g.h * 0.006) : 0;
+  const sh = g.kind === "cut" ? { x: dupDir * g.h * FIGURE.shadow[0], y: g.h * FIGURE.shadow[1], b: g.h * FIGURE.blur } : { x: 0, y: 0, b: 0 };
+  const padX = t + Math.abs(sh.x) + sh.b * 2 + 2, padT = t + Math.abs(sh.y) + sh.b * 2 + 2;
   const k = g.kind === "sil" ? Math.min(dpr, 1) : Math.min(dpr, Math.max(0.25, g.sh / g.h));
   const cw = Math.max(2, Math.round((g.w + padX * 2) * k)), ch = Math.max(2, Math.round((g.h + padT * 2) * k));
-  const key = `${g.kind}|${g.fade}|${dupDir}|${Math.round(g.w)}x${Math.round(g.h)}|${accent}|${Math.round(k * 100)}|${Math.round(g.sx)},${Math.round(g.sy)}`;
-  const boxOf = (canvas) => ({ canvas, x: g.x - padX, y: g.y - padT, w: g.w + padX * 2, h: g.h + padT * 2 });
+  const key = `v10|${g.kind}|${g.fade}|${dupDir}|${Math.round(g.w)}x${Math.round(g.h)}|${accent}|${Math.round(k * 100)}|${Math.round(g.sx)},${Math.round(g.sy)}`;
+  const boxOf = (canvas) => ({ canvas, shadow: canvas.shadowCanvas ?? null, x: g.x - padX, y: g.y - padT, w: g.w + padX * 2, h: g.h + padT * 2 });
   let cache = pic?.bitmap ? baked.get(pic.bitmap) : null;
   const hit = cache ? bakes.get(cache, key) : null;
   // wave 1 perf P5: the cached canvas is the one shown (no copy per show); a copy only when it is on screen already
@@ -340,19 +343,17 @@ export function figureCanvas(pic, g, accent, dpr, used = null, dupDir = -1) {
   const out = document.createElement("canvas");
   out.width = cw; out.height = ch;
   const ox = out.getContext("2d");
-  const box = boxOf(out);
-  if (hit) { ox.drawImage(hit, 0, 0); return box; }
+  if (hit) { ox.drawImage(hit, 0, 0); if (hit.shadowCanvas) out.shadowCanvas = copyCanvas(hit.shadowCanvas); return boxOf(out); }
   const pw = Math.round(g.w * k), ph = Math.round(g.h * k), X = Math.round(padX * k), Y = Math.round(padT * k);
   const pc = new OffscreenCanvas(cw, ch), p2 = pc.getContext("2d");
   if (g.kind === "sil") { const sil = silhouette(pw, ph, accent); p2.drawImage(sil, X, Y); drop(sil); }
   else p2.drawImage(pic.bitmap, g.sx, g.sy, g.sw, g.sh, X, Y, pw, ph);
   if (g.kind === "cut") {
-    const dupC = grown(pc, t * k, accent), inkC = tinted(dupC, INK), dupInk = grown(dupC, t * 0.55 * k, INK);   // one grow, two colours
-    ox.drawImage(dupInk, dup.x * k, dup.y * k);
-    ox.drawImage(dupC, dup.x * k, dup.y * k);
+    const inkC = grown(pc, t * k, INK);
     ox.drawImage(inkC, 0, 0);
     ox.drawImage(pc, 0, 0);
-    drop(dupC, inkC, dupInk);
+    out.shadowCanvas = castShadow(inkC, sh, k, cw, ch);
+    drop(inkC);
   } else if (g.kind === "frame") {
     ox.drawImage(pc, 0, 0);
     if (g.fade !== "none") {
@@ -375,28 +376,47 @@ export function figureCanvas(pic, g, accent, dpr, used = null, dupDir = -1) {
   if (pic?.bitmap) {
     if (!cache) { cache = new Map(); baked.set(pic.bitmap, cache); }
     bakes.put(cache, key, out); kept.add(out);                          // kept as it is: no second canvas for the cache
+    if (out.shadowCanvas) kept.add(out.shadowCanvas);
     used?.add(out);
   }
-  return box;
+  return boxOf(out);
 }
+/** v10: the cut-out's soft cast shadow, its own canvas under the figure (same box): the outlined shape in ink, offset away
+ *  from the light and blurred ONCE here at half resolution (a soft shape needs no detail; no live filter). */
+function castShadow(shape, sh, k, cw, ch) {
+  const q = 0.5, c = document.createElement("canvas");
+  c.width = Math.max(2, Math.round(cw * q)); c.height = Math.max(2, Math.round(ch * q));
+  const x = c.getContext("2d");
+  try { x.filter = `blur(${Math.max(1, sh.b * k * q).toFixed(1)}px)`; } catch { /* no canvas filters: a hard shadow */ }
+  x.globalAlpha = FIGURE.shade;
+  x.drawImage(shape, sh.x * k * q, sh.y * k * q, cw * q, ch * q);
+  return c;
+}
+const copyCanvas = (src) => { const c = document.createElement("canvas"); c.width = src.width; c.height = src.height; c.getContext("2d").drawImage(src, 0, 0); return c; };
+/** The figure's layers for its element, back to front: the cast shadow (a cut-out), the figure. */
+export const figureLayers = (fig) => { fig.canvas.className = "mth-in-pic"; if (fig.shadow) fig.shadow.className = "mth-in-pic is-shadow"; return fig.shadow ? [fig.shadow, fig.canvas] : [fig.canvas]; };
 
-/** Afterimages of a figure canvas: n flat copies in `color` (DOM canvases, one per copy: each is shown once per show),
- *  cached per source canvas and colour (prepare warms them; the cut-in's dash trails them). Never more than one set per source. */
-const ghostSets = new WeakMap();   // source canvas -> { key, list: [canvas] }
+/** Flat copies of a figure canvas: n copies in `color` (DOM canvases, one per copy: each is shown once per show; v10:
+ *  color null = the figure itself, untinted), cached per source canvas, colour and count (prepare warms them; the cut-in's
+ *  dash trails them, the hit's misregistration and light sweep show them). Never more than one set per source and key. */
+const ghostSets = new WeakMap();   // source canvas -> Map(key -> [canvas])
 export function ghostCanvases(src, color, n = 2) {
   if (!src?.width) return [];
-  const key = `${color}|${n}|${src.width}x${src.height}`;
-  const got = ghostSets.get(src);
-  if (got?.key === key && got.list.every((c) => !c.isConnected)) return got.list;
+  const key = `${color ?? "self"}|${n}|${src.width}x${src.height}`;
+  let sets = ghostSets.get(src);
+  if (!sets) { sets = new Map(); ghostSets.set(src, sets); }
+  const got = sets.get(key);
+  if (got && got.every((c) => !c.isConnected)) return got;
   const list = Array.from({ length: n }, () => {
     const c = document.createElement("canvas");
     c.width = src.width; c.height = src.height;
     const x = c.getContext("2d");
-    x.drawImage(src, 0, 0); x.globalCompositeOperation = "source-in"; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(src, 0, 0);
+    if (color) { x.globalCompositeOperation = "source-in"; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height); }
     kept.add(c);                                                         // shown again by the next show: destroy() never shrinks it
     return c;
   });
-  if (got?.key !== key) ghostSets.set(src, { key, list });
+  if (!got) sets.set(key, list);
   return list;
 }
 /** A function `at` for LETR (called each frame): the resting spot moved by off(u) where u = ms since `startAt` on the page
@@ -424,37 +444,37 @@ export function edgeSvg(W, H, lines, g) {
 }
 export const edgeWidth = (W, H) => Math.max(7, Math.min(W, H) * 0.012);
 
-/* ---------------- v8: live edges ----------------
-   The owner on v7: «the edges of the backgrounds and the bars/strips. They are simply cut off, there is nothing there. So
-   when they slide in without any effect on the edge, it looks like a plain sheet of paper» and «It doesn't have to be
-   explosive. It's enough that something is happening.» A moving edge gets a SMEAR: the edge breaks into tapered teeth of
-   its own colour (inked) stretched along the motion, a few loose speed dashes off their tips; the teeth stretch while it
-   travels and pull back into the edge as it lands (a leading edge), or grow out of it as it is dragged away (a trailing
-   edge). One svg per edge (1 x 1 px box, overflow visible: its coordinates are the parent's px), one or two animations. */
-/** The teeth along the segment a -> b, stretched toward unit vector d (pure geometry: the polygons and dashes, parent px).
- *  reach = the longest tooth; n teeth cover the whole edge (overlapping) so the cut is never seen; inset = how far each
- *  tooth's base reaches back into the panel. */
-export function smearGeom(a, b, d, { reach, n = 7, inset = 6, seed = 1 } = {}) {
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ex = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-  let s = (seed * 9301 + 49297) % 233280;
-  const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
-  const w = (len / n) * 1.3, teeth = [], dashes = [];
-  for (let i = 0; i < n; i++) {
-    const c = (i + 0.5) / n * len + (r() - 0.5) * w * 0.3, L = reach * (0.35 + 0.65 * ((i * 5 + 2) % n) / Math.max(1, n - 1)) * (0.85 + 0.3 * r());
-    const P = (u, v) => [a[0] + ex[0] * u + d[0] * v, a[1] + ex[1] * u + d[1] * v];
-    const half = w / 2, tip = half * 0.18;
-    teeth.push([P(c - half, -inset), P(c + half, -inset), P(c + half * 0.8, L * 0.55), P(c + tip, L), P(c - tip, L), P(c - half * 0.8, L * 0.55)]);
-    if (i % 2 === 0) { const g0 = L * (1.08 + 0.1 * r()), g1 = g0 + reach * (0.25 + 0.25 * r()); dashes.push([P(c + (r() - 0.5) * half, g0), P(c + (r() - 0.5) * half, g1)]); }
-  }
-  return { teeth, dashes, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], deg: (Math.atan2(d[1], d[0]) * 180) / Math.PI };
+/* ---------------- v10: live edges (critique A1, option 1: a smear of the edge itself) ----------------
+   The owner on v7: «the edges of the backgrounds and the bars/strips. They are simply cut off, there is nothing there»
+   and «It doesn't have to be explosive. It's enough that something is happening.» v8 answered with TEETH (a row of tapered
+   units in the panel's colour, each inked): they read as objects (an awning, a mouth, scales). v10: the moving edge is
+   SMEARED, nothing new is drawn: the edge's own strip is dragged along the motion as a falloff (the edge colour fading out
+   over the reach, the way a long exposure or an axis blur drags a hard edge) and three copies of its keyline at falling
+   opacity. No repeating unit, no tips, no outline per piece; only while the edge moves (the window's own keys), gone at rest.
+   One svg per edge (1 x 1 px box, overflow visible: its coordinates are the parent's px), one track. */
+let smearSeq = 0;
+/** The smear's geometry along the segment a -> b, dragged toward unit vector d (pure: parent px). reach = how far the drag
+ *  reaches; inset = how far it starts back inside the panel (covers the cut). -> { band (the falloff quad), lines (the
+ *  keyline copies [[p, q], opacity, width share]), from / to (the falloff's gradient ends), mid, deg } */
+export function smearGeom(a, b, d, { reach, inset = 6 } = {}) {
+  const P = (p, v) => [p[0] + d[0] * v, p[1] + d[1] * v];
+  const band = [P(a, -inset), P(b, -inset), P(b, reach), P(a, reach)];
+  const lines = [[0.22, 0.55, 1], [0.5, 0.32, 0.8], [0.84, 0.15, 0.6]].map(([f, op, w]) => [[P(a, reach * f), P(b, reach * f)], op, w]);
+  const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  return { band, lines, from: P(m, -inset), to: P(m, reach), mid: m, deg: (Math.atan2(d[1], d[0]) * 180) / Math.PI };
 }
-/** The smear's svg (hidden until played): fill = the panel's colour, ink outline, paper dashes (or `dash`). */
-export function smearEdge(a, b, d, { reach, n, inset, seed, fill, ink = INK, dash = PAPER, line = 4 } = {}) {
-  const geo = smearGeom(a, b, d, { reach, n, inset, seed });
+/** The smear's svg (hidden until played): the falloff in `fill` (the edge's colour), the keyline copies in `ink`
+ *  (`dash` = a second colour for the far copy, e.g. the paper of a paper keyline; default the ink). */
+export function smearEdge(a, b, d, { reach, inset, fill, ink = INK, dash = null, line = 4 } = {}) {
+  const geo = smearGeom(a, b, d, { reach, inset });
   const svg = svgEl("svg", { class: "mth-in-smear", viewBox: "0 0 1 1", width: "1", height: "1" });
-  const pts = (p) => p.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-  for (const t of geo.teeth) svg.append(svgEl("polygon", { points: pts(t), fill, stroke: ink, "stroke-width": String(line), "stroke-linejoin": "round", "paint-order": "stroke" }));
-  for (const [p, q] of geo.dashes) svg.append(svgEl("line", { x1: p[0].toFixed(1), y1: p[1].toFixed(1), x2: q[0].toFixed(1), y2: q[1].toFixed(1), stroke: dash, "stroke-width": String(Math.max(2, line * 0.7)), "stroke-linecap": "round" }));
+  const id = `mth-sm-${++smearSeq}`, pts = (p) => p.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const grad = svgEl("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: geo.from[0].toFixed(1), y1: geo.from[1].toFixed(1), x2: geo.to[0].toFixed(1), y2: geo.to[1].toFixed(1) });
+  for (const [o, op] of [[0, 0.85], [0.18, 0.6], [0.55, 0.22], [1, 0]]) grad.append(svgEl("stop", { offset: String(o), "stop-color": fill, "stop-opacity": String(op) }));
+  const defs = svgEl("defs"); defs.append(grad);
+  svg.append(defs, svgEl("polygon", { points: pts(geo.band), fill: `url(#${id})` }));
+  geo.lines.forEach(([[p, q], op, w], i) => svg.append(svgEl("line", { x1: p[0].toFixed(1), y1: p[1].toFixed(1), x2: q[0].toFixed(1), y2: q[1].toFixed(1),
+    stroke: i === 2 && dash ? dash : ink, "stroke-opacity": String(op), "stroke-width": String(Math.max(1.5, line * w)), "stroke-linecap": "butt" })));
   svg.style.transformOrigin = `${geo.mid[0].toFixed(1)}px ${geo.mid[1].toFixed(1)}px`;
   svg.dataset.deg = geo.deg.toFixed(2);
   return svg;
@@ -497,19 +517,30 @@ export function smearTrack(svg, windows, endMs, offsetMs) {
   track(svg, endMs, offsetMs, keys);
 }
 
-/* ---------------- the title hit ---------------- */
-// Every variant has its own impact language (judge 2026-11-26: one shared burst package made the four feel the same from
-// the hit on): its own LETR frames, kind and tone, fired round its own anchor. The anchor is a SMALL box at a point the
-// variant chooses (the engine moves the hit point to the subject's rim along the blow: a wide name box put the star at the
-// screen's left edge), held inside the middle of the window so the star stays on screen.
-export const HIT_HOUSE = Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.0,
-  frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }] });
-export const hitSpec = (seed, impact = HIT_HOUSE, colors = null) => ({ kind: impact.kind ?? "hit", magnitude: impact.magnitude ?? 1.0, seed: `intro:${seed}`, tone: impact.tone ?? "hero",
+/* ---------------- the title hit: ONE impact grammar (v10) ----------------
+   v2-v8 gave every variant its own impact language and banned any frame type another variant used: each was left with a
+   weaker drawing (lines + a rip, a shock ring, a chroma split, a `rest` and a home-made blob). The owner 2026-11-27 (item 4):
+   the variants MAY share the strongest grammar and differ by camera and layout. v10 (critique A3): every intro hits with
+   LETR's full-force frames: the scene slammed to its black-and-white NEGATIVE, then the SHADOW frame (black, the struck figure
+   inked on a paper silhouette, enlarged, on a two-colour star), then speed / focus lines held a beat longer. No residue frame: LETR's `fade` throws puffs and specks of dust (white
+   blobs that read as pebbles on the panel; owner: no pebbles), so the lines are the last drawing. Two flash drawings:
+   exactly LETR's ration per impact. The subject is the FIGURE (a hidden stand-in of the pose at its rest box: standIn), so
+   the shadow frame draws him, not a star; a show without a cut-out keeps the anchor box (the frames draw a star there). The
+   intro's own motion holds still under the frames (HITSTOP: the variants' contact keys), and the name lands on the hit. */
+export const IMPACT = Object.freeze({ kind: "hit", tone: "hero", magnitude: 1.3,
+  frames: Object.freeze([{ type: "slam", ticks: 1 }, { type: "shadow", ticks: 2 }, { type: "lines", ticks: 4 }]) });
+/** The grammar along a variant's own blow direction (deg; null = radial). */
+export const impactAlong = (dir = null) => Object.freeze({ ...IMPACT, ...(Number.isFinite(dir) ? { dir } : {}) });
+export const HIT_HOUSE = IMPACT;
+/** How long the intro's own motion stands still at the contact (ms): under the two full-field drawings (3 ticks of 41.7 ms)
+ *  and one more frame of the scene, so the held picture is SEEN before the release (anime hit-stop: 3-6 frames). */
+export const HITSTOP = 150;
+export const hitSpec = (seed, impact = IMPACT, colors = null) => ({ kind: impact.kind ?? "hit", magnitude: impact.magnitude ?? 1.0, seed: `intro:${seed}`, tone: impact.tone ?? "hero",
   frames: impact.frames.map((f) => ({ ...f })), ...(Number.isFinite(impact.dir) ? { dir: impact.dir } : {}), ...(Array.isArray(colors) && colors.length === 2 ? { colors: [...colors] } : {}),
   hitstop: false, punch: false, figures: false });
 const tonesMemo = new WeakMap();   // bitmap -> the figure's telling colours (#rrggbb, up to 3) on a <= 48 px copy
 /** v7: the picture's own telling colours (color-sample suggestColors on a small copy), for impact colours that never melt
- *  into the figure; [] without a picture or when it cannot be read. */
+ *  into the figure (v10: and the panel's separation, intro-layout separatePanel); [] without a picture or when it cannot be read. */
 export function figureTones(pic) {
   if (!pic?.bitmap) return [];
   if (tonesMemo.has(pic.bitmap)) return tonesMemo.get(pic.bitmap);
@@ -531,20 +562,90 @@ export function hitPoint(x, y, W, H, { side = 0.11, mx = 0.2, my = 0.24 } = {}) 
 /** The early call's key: the window and the anchor box rounded to 2 px (fonts that came late move it: no match). */
 export const hitKey = (W, H, box) => `${W}x${H}|${[box.x, box.y, box.w, box.h].map((v) => Math.round(v / 2)).join(",")}`;
 export const ahead = impactAhead();
-/** The impact frame at the title hit (LETR, non-scene frames only: plan §3.5 pt 3) round the variant's anchor box; the one
- *  prepare() called in the lead when it matches (wave 1 perf P4, impact-ahead.mjs), else a fresh one. */
-export function titleHit(ctx, fx, box, seed, W, H, impact = HIT_HOUSE, colors = null) {
+/* The struck figure for LETR: a hidden canvas of the pose (at most 256 px: LETR reads no more) at the figure's rest box in
+   window px, in a hidden fixed host on the body, one per show (prepare makes it for the early call, the mount reuses it;
+   release / destroy remove it). LETR reads its picture for the silhouette and its box for the place. */
+const stands = new Map();   // showId -> host
+export function standIn(showId, pic, g) {
+  if (showId == null || g?.kind !== "cut" || !pic?.bitmap || !globalThis.document?.body) return null;
+  const had = stands.get(showId);
+  if (had?.isConnected) return had.firstChild;
+  try {
+    const k = Math.min(1, 256 / Math.max(1, g.w, g.h)), c = document.createElement("canvas");
+    c.width = Math.max(2, Math.round(g.w * k)); c.height = Math.max(2, Math.round(g.h * k));
+    c.getContext("2d").drawImage(pic.bitmap, g.sx, g.sy, g.sw, g.sh, 0, 0, c.width, c.height);
+    Object.assign(c.style, { position: "absolute", left: px(g.x), top: px(g.y), width: px(g.w), height: px(g.h) });
+    const host = el("div", "mth-in-standin");
+    host.setAttribute("aria-hidden", "true");
+    Object.assign(host.style, { position: "fixed", left: "0px", top: "0px", width: "0px", height: "0px", visibility: "hidden", pointerEvents: "none" });
+    host.append(c); document.body.append(host);
+    stands.set(showId, host);
+    while (stands.size > 4) dropStandIn(stands.keys().next().value);
+    return c;
+  } catch { return null; }
+}
+export function dropStandIn(showId) { const h = stands.get(showId); if (!h) return; stands.delete(showId); try { h.firstChild.width = 0; h.remove(); } catch { /* gone */ } }
+/** The impact frame at the title hit (LETR, non-scene frames only: plan §3.5 pt 3) on the struck figure (`subject`, a
+ *  stand-in canvas) or round the variant's anchor box; the one prepare() called in the lead when it matches (wave 1 perf
+ *  P4, impact-ahead.mjs), else a fresh one. */
+export function titleHit(ctx, fx, box, seed, W, H, impact = IMPACT, colors = null, subject = null) {
   const { timeline: tl, reduced, offsetMs, startPage } = ctx;
   const I = ctx.letters?.impact;
   const pre = ahead.take(ctx.root?.dataset?.show, hitKey(W, H, box), startPage + tl.clashMs);
   if (!I?.play || reduced || offsetMs > tl.clashMs + 200) { if (pre) { try { pre.handle.stop?.(); } catch { /* gone */ } } return null; }
   if (pre) { adoptLayer(pre.layer, fx); return pre.handle; }
-  const anchor = el("div", "mth-in-anchor");
+  const anchor = el("div", "mth-in-anchor");                                     // the blow's point (the figure is the subject when there is one)
   Object.assign(anchor.style, { left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h) });
   fx.append(anchor);
   try {
-    return I.play({ ...hitSpec(seed, impact, colors), subject: anchor, parent: fx, blowAt: startPage + tl.clashMs }) ?? null;
+    return I.play({ ...hitSpec(seed, impact, colors), subject: subject ?? anchor, parent: fx, blowAt: startPage + tl.clashMs }) ?? null;
   } catch (e) { console.warn(`${MODULE_ID} | intro impact`, e); return null; }
+}
+
+/* ---------------- v10: the figure's contact, light and print (critique A2) ---------------- */
+/** The figure element's own keys round the contact C (on top of whatever carries it there): it lands squashed, HOLDS
+ *  through the hit-stop, springs past its shape and settles (1.06 -> 0.98 -> 1, exponential ease-out). `pre` = a transform
+ *  in front of the scale (e.g. its lean). -> keys for track() (from C to the settle). */
+export function contactKeys(C, { squash = [1.08, 0.9], over = [0.96, 1.05], hold = HITSTOP, settle = 300, pre = "" } = {}) {
+  const sc = ([x, y]) => `${pre} scale(${x}, ${y})`.trim();
+  return [
+    { t: C, transform: sc(squash), easing: "steps(1, end)" },
+    { t: C + hold, transform: sc(squash), easing: "cubic-bezier(.2,.9,.3,1)" },
+    { t: C + hold + settle * 0.35, transform: sc(over), easing: EASE_OUT },
+    { t: C + hold + settle, transform: sc([1, 1]) }
+  ];
+}
+/** The hit's print and light on the figure (a cut-out only), inside its element: a MISREGISTERED accent copy behind it for
+ *  the release frames (the print slipping on the blow), and one SPECULAR SWEEP clipped to his own alpha (a paper-white
+ *  copy seen through a moving slanted window that counter-moves it, so the light travels over a still figure; transforms
+ *  only). play(C, E, offsetMs, dir) schedules both. -> { play } */
+export function figureFx(figEl, fig, pal, g) {
+  if (g.kind !== "cut" || !fig?.canvas?.width) return { play() {} };
+  const [mis] = ghostCanvases(fig.canvas, pal.accent, 1), [lit] = ghostCanvases(fig.canvas, "#fffaf0", 1);
+  if (!mis || !lit) return { play() {} };
+  const misEl = el("div", "mth-in-misreg");
+  mis.className = "mth-in-pic"; misEl.append(mis);
+  const front = figEl.children ? [...figEl.children].indexOf(fig.canvas) : -1;
+  if (front >= 0 && figEl.insertBefore) figEl.insertBefore(misEl, fig.canvas); else figEl.prepend(misEl);
+  const ww = fig.w * 0.34, skew = -17;
+  const win = el("div", "mth-in-sheen"), inner = el("div", "mth-in-sheenpic");
+  Object.assign(win.style, { left: "0px", top: "0px", width: px(ww), height: px(fig.h) });
+  Object.assign(inner.style, { left: "0px", top: "0px", width: px(fig.w), height: px(fig.h) });
+  lit.className = "mth-in-pic"; inner.append(lit); win.append(inner); figEl.append(win);
+  return {
+    play(C, E, offsetMs, dir = -1) {
+      const t0 = C + HITSTOP - 20, ox = -dir * g.h * 0.011, oy = g.h * 0.006;
+      const sh = (k) => `translate(${px(ox * k)}, ${px(oy * k)})`;
+      track(misEl, E, offsetMs, [{ t: 0, opacity: 0, transform: sh(1.6) }, { t: t0, opacity: 0, transform: sh(1.6), easing: "steps(1, end)" },
+        { t: t0 + 1, opacity: 0.9, transform: sh(1.6), easing: "steps(2, end)" }, { t: t0 + 84, opacity: 0.9, transform: sh(0.6), easing: "linear" },
+        { t: t0 + 170, opacity: 0, transform: sh(0) }, { t: E, opacity: 0, transform: sh(0) }]);
+      const x0 = -ww * 1.3, x1 = fig.w + ww * 0.3, s0 = t0 + 40, s1 = s0 + 380;
+      const w = (x) => `translateX(${px(x)}) skewX(${skew}deg)`, i = (x) => `skewX(${-skew}deg) translateX(${px(-x)})`;
+      track(win, E, offsetMs, [{ t: 0, transform: w(x0), opacity: 0 }, { t: s0, transform: w(x0), opacity: 0.5, easing: "cubic-bezier(.3,.1,.3,1)" },
+        { t: s1, transform: w(x1), opacity: 0.5, easing: "steps(1, end)" }, { t: s1 + 1, transform: w(x1), opacity: 0 }, { t: E, transform: w(x1), opacity: 0 }]);
+      track(inner, E, offsetMs, [{ t: 0, transform: i(x0) }, { t: s0, transform: i(x0), easing: "cubic-bezier(.3,.1,.3,1)" }, { t: s1, transform: i(x1) }, { t: E, transform: i(x1) }]);
+    }
+  };
 }
 
 /* ---------------- the ribbon: the NAME on yellow, the title on the black plate ---------------- */
