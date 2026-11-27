@@ -526,3 +526,21 @@ materials (icon FX, a default condensed grotesque, Komika, the figure's own-hue 
 | `page-2-hold-still-4.0.png` | the best still in the set; one picture used three times |
 | `page-3-exit-30fps.png` | 4.40–5.00: the page "turn" as dim plus skew |
 | `all-holds-3.0s-nopose-colors-longname.png` | a 4x4 grid, variants x (no pose, colors-a, colors-b, long name) at 3.0 s: figure-ground with a counter colour vs own hue, the no-pose style clash, the long-name floor, the drop dust on the shin |
+
+---
+
+## Owner decisions (2026-11-27)
+
+1. Name: a SEPARATE title face (not LETR). The name keeps its own voice; it still has to be treated, sized and
+   staged as the main deliverable, and the three competing display faces must be resolved into a clear system.
+2. Panel colour: stays the CHARACTER'S OWN colour (not the counter colour). Solve "red hero on maroon" and the pink fills
+   within this rule (value, saturation, texture, separation), not by switching to the counter colour.
+3. drop: REDESIGN as a centred drop with weight (not retired).
+4. Variants MAY share the strongest impact grammar (slam, shadow frame, hit-stop, ink) and differ by camera and layout.
+5. References: the owner asked me to propose them. Proposal (orchestrator, 2026-11-27):
+   - Persona 5 (Atlus): menu/All-Out Attack cut-ins: graphic design, bold type as image, two-colour palette, snap timing.
+   - Arc System Works fighters (Guilty Gear Strive, Dragon Ball FighterZ): super and intro cut-ins: a 2D figure on depth
+     planes under a moving camera, anticipation, hit-stop, animation held on 2s/3s, camera shake with intent.
+   - Spider-Man: Into the Spider-Verse: comic language in motion: halftone, misregistration, impact frames, panels and
+     sound words that feel printed, not UI.
+   Use them as a quality target from knowledge only (no downloading or copying footage or assets).
