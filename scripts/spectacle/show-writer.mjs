@@ -70,6 +70,12 @@ async function opIntro(op) {
   return { ok: true, id: show.id, at: show.at, variant };
 }
 
+/** { type: "logo" }: the logo intro for everyone (every scene); the picture is the world's "logoIntroImage" setting. */
+async function opLogo() {
+  const show = await write({ kind: "logo", combatId: null, sceneId: null, payload: { img: get("logoIntroImage", "") } });
+  return { ok: true, id: show.id, at: show.at };
+}
+
 async function opStop() {
   const next = stopShow(readShow(), tableNow());
   if (!next) return { ok: false, reason: "nothingLive" };
@@ -82,6 +88,7 @@ function applyHere(op) {
     switch (op?.type) {
       case "vs": return opVs(op);
       case "intro": return opIntro(op);
+      case "logo": return opLogo();
       case "stop": return opStop();
       default: throw new Error("badOp");
     }

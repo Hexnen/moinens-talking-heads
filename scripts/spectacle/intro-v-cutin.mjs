@@ -24,12 +24,23 @@
 import { flightBandGeom, notchDepth, slamOrigin } from "./intro-layout.mjs";
 import { wordDrift } from "./intro-score.mjs";
 import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, smearEdge, smearPlay, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostCanvases, driftAt, INK, waapi } from "./intro-kit.mjs";
+  balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, holdU, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostCanvases, driftAt, INK, waapi } from "./intro-kit.mjs";
 
 const DASH = "cubic-bezier(.12,.9,.2,1)";    // in fast, skidding to a stop
 const GO = "cubic-bezier(.55,0,.95,.4)";     // accelerating away
 const SWAY = "cubic-bezier(.45,0,.55,1)";
 const SLAM = 1.12;                            // the name's scale on the hit frame (held through the hit-stop)
+/** v11: the name's unfurl pose (stretched UNFURL x 1, leaning UNFURL_SKEW, coming in from his side) */
+export const UNFURL = 1.3, UNFURL_SKEW = 10;
+/** v11 (dev/intro-v10b-fit.md "Not verified": while the streamer unfurled, the name, stretched 1.5x about its slam origin
+ *  and pushed 0.6 em toward the tail, ran over the swallow-tail): the least shift d (px, toward him) that keeps the first
+ *  letter's leftmost ink at or right of its rest start under `translateX(d) scale(sx, 1) skewX(k)` about (ox, 60 % of th).
+ *  The strip itself scales about his end and carries the name along, so the name's rest start (clear of the V by
+ *  streamerTextFrom) is the bound at every frame of the unfurl. Pure. */
+export function unfurlShift(ox, th, sx = UNFURL, k = UNFURL_SKEW) {
+  const t = Math.tan((k * Math.PI) / 180);
+  return Math.max(0, ox * (sx - 1) + sx * Math.max(t * 0.6 * th, -t * 0.4 * th));
+}
 
 /** A deterministic random for a show (every seat draws the same streaks). */
 function rand(seed) {
@@ -55,13 +66,31 @@ function holdKeys(from, to, gaps, base, events, clear = 300) {
   return [...out, ...ev.map(({ ev: _e, ...k }) => k)].filter((k) => k.t > from - 1 && k.t < to).sort((a, b) => a.t - b.t);
 }
 
+/** v12: the cut-in blow's direction (deg): level, see `impact` below. */
+export const CUTIN_BLOW = 0;
+/** v12: the struck figure's box for LETR (the hidden stand-in): his rest box, its middle moved (by the least) into
+ *  CUTIN_MID of the window's middle height. A level blow's lines keep off a channel round that middle; a big figure's
+ *  channel covers the whole height only when the middle is near the window's (a thick line's edge showed at the top
+ *  otherwise). The shadow frame draws him enlarged on its star: the few px are not seen. */
+export const CUTIN_MID = 0.012;
+export function cutinStand(g, W, H) {
+  const cy = g.y + g.h / 2, lo = H * (0.5 - CUTIN_MID), hi = H * (0.5 + CUTIN_MID);
+  const dy = cy < lo ? lo - cy : cy > hi ? hi - cy : 0;
+  return dy ? { ...g, y: g.y + dy } : g;
+}
+
 export const cutIn = {
   id: "cut-in",
   dupDir: -1,
   letters: false,
   // v10 (critique A3, owner 2026-11-27 item 4): the shared impact grammar (slam, shadow frame, lines, residue) along the
-  // path's rise; the rip and the private frame set are gone
-  impact: impactAlong(-13),
+  // path's rise; the rip and the private frame set are gone. v12 (dev/intro-variants-v12.md, defect 4): the blow runs level
+  // (CUTIN_BLOW). Along the rise (-13) LETR's speed lines skip a channel 1.3 x the figure's R wide round the figure (R = 0.45
+  // of the short side), so on this big figure only a broken corner of them was left, hanging off the top-left edge in the
+  // slam and lines frames. Level, the channel covers the whole height: no stray fragment at any size; the slam is the scene's
+  // negative and the burst, the panel's own streaks carry the speed. A small figure (no stand-in) still gets its lines.
+  impact: impactAlong(CUTIN_BLOW),
+  standGeom: (g, W, H) => cutinStand(g, W, H),
   // v5 (judge v4 shared item 4): the words are air: pale sky colours, zipping in and out, buzzing, tilted with the climb
   wordLook: Object.freeze({ id: "cut-in", colors: ["#f2fcff", "#aee8ff", "#58b9ea"], in: "zip", holdKind: "buzz", out: "zipout", rotation: (i) => (i % 2 ? -9 : -15), size: 1.05 }),
   /** The surfaces prepare bakes ahead and the mount shows: the window's panel. */
@@ -167,6 +196,7 @@ export const cutIn = {
       // end reaches the window's edge (its room along the path from its spot's box)
       motion: (i, rest, at, sp) => driftAt(rest, at, (u) => wordDrift("cut-in", u, { W, H, slope: band.slope,
         room: sp ? Math.max(0, (sp.x - 0.015 * W) * Math.hypot(1, band.slope)) : Infinity })) } };
+    const unf = { ox: 0, th: 0 };                                               // v11: the slam origin and the name's height (the unfurl's bound)
     const layoutText = () => {
       const t = layRibbon(els, W, H, rib, comp.text(g), span, bw);
       lay.titleBox = t.titleBox; lay.kickBox = t.kickBox;
@@ -182,7 +212,8 @@ export const cutIn = {
       // v10b (owner: the name ran onto the notch): the name's start is clear of the V (comp.text); its slam on the hit
       // (scale 1.12, skew -5) grows about a point chosen so its first letter stays clear of the V too
       const tw = parseFloat(els.tbox.style.width) || 0, th = parseFloat(els.tbox.style.height) || 0;
-      titleEl.style.transformOrigin = `${px(slamOrigin((t.left - nd - bw) / 2, tw, th, SLAM))} 60%`;      // (half the gap kept)
+      unf.ox = slamOrigin((t.left - nd - bw) / 2, tw, th, SLAM); unf.th = th;
+      titleEl.style.transformOrigin = `${px(unf.ox)} 60%`;      // (half the gap kept)
       // (the polygon reaches far above the strip: the title plate standing over it is the face's child and must not be cut)
       const cut = `polygon(0px -400%, 100% -400%, 100% 100%, 0px 100%, ${px(nd)} 50%, 0px 0px)`;
       els.face.style.clipPath = cut; els.dupEl.style.clipPath = cut;
@@ -240,6 +271,12 @@ export const cutIn = {
       // winds back and shoots off the top right
       // v10 (critique A2/A7): he snaps forward INTO the hit and HOLDS there through the hit-stop, then releases
       const hold0 = C + HITSTOP + 170;
+      // v11 (critique A7, the moving hold): the camera trucks up the path through the hold (its track below); he keeps pace
+      // with it, so he holds his place on screen while the path, its streaks and his streamer slide on under him (the planes
+      // at three rates: the streaks fastest, the path with the camera, he with the eye); his balloon and afterimages with him
+      const ox0 = Math.max(0.02 * W, Math.min(g.head.x, (lay.kickBox ? Math.min(lay.titleBox.x, lay.kickBox.x) : lay.titleBox?.x) ?? g.head.x));
+      const pace = Math.min(0.035 * W, Math.max(0, (ox0 - 0.015 * W) / Math.max(0.5, ux)));
+      const withGl = (keys) => keys.map((k) => ({ ...k, transform: `${along(pace * holdU(k.t, hold0, X))} ${k.transform}` }));
       const fk = [
         { t: 0, transform: along(-1.15 * W), easing: DASH },
         { t: land, transform: along(0.02 * W), easing: "cubic-bezier(.3,0,.4,1)" },
@@ -259,7 +296,7 @@ export const cutIn = {
         { t: out, transform: along(1.35 * W), easing: "linear" },
         { t: E, transform: along(1.35 * W) }
       ];
-      track(figIn, E, offsetMs, fk);
+      track(figIn, E, offsetMs, withGl(fk));
       // the bank and the bob (a portrait in the path only bobs: a turned frame would show its corners)
       const bank = g.kind === "frame" ? 0 : 1, rot = (d, y = 0) => `translateY(${px(y)}) rotate(${(d * bank).toFixed(2)}deg)`;
       track(drift, E, offsetMs, [
@@ -281,7 +318,7 @@ export const cutIn = {
       // the afterimages: trail the dash in, catch up on the hit, flash out behind him on a boost, trail the dash out
       ghosts.forEach((n, i) => {
         const k = i + 1, op = 0.62 - 0.22 * i;
-        track(n, E, offsetMs, [
+        track(n, E, offsetMs, withGl([
           { t: 0, transform: along(-1.15 * W - 0.07 * W * k), opacity: op, easing: DASH },
           { t: land + 40 * k, transform: along(0.02 * W - 0.06 * W * k), opacity: op, easing: "cubic-bezier(.4,0,.6,1)" },
           { t: C - 90, transform: along(-0.016 * W - 0.035 * W * k), opacity: op, easing: "cubic-bezier(.7,0,.9,.6)" },
@@ -296,7 +333,7 @@ export const cutIn = {
           { t: whip, transform: along(-0.026 * W), opacity: op, easing: GO },
           { t: out + 40 * k, transform: along(1.35 * W), opacity: op * 0.6, easing: "linear" },
           { t: E, transform: along(1.35 * W), opacity: 0 }
-        ]);
+        ]));
       });
       // the streamer: unfurls from him down the path on the hit, sways a beat after his bank, snaps on the gusts, cracks on a
       // boost; dragged off up the path in his wake
@@ -315,8 +352,11 @@ export const cutIn = {
       ]);
       // v10 (critique A4/A7): the name LANDS on the hit (stretched in on the unfurl, slammed at C, held through the hit-stop,
       // settles); the epithet after it
-      track(titleEl, C + HITSTOP + 220, offsetMs, [{ t: 0, transform: "translateX(-0.6em) scale(1.5, 1) skewX(14deg)", opacity: 0 },
-        { t: Math.max(1, C - 150), transform: "translateX(-0.6em) scale(1.5, 1) skewX(14deg)", opacity: 0, easing: "cubic-bezier(.5,0,.9,.5)" },
+      // v11: it comes in from his side, stretched back toward him (the smear trails the motion), its first letter never left
+      // of its rest start, so never on the swallow-tail while the strip unfurls under it
+      const pre = `translateX(${px(unfurlShift(unf.ox, unf.th) + 0.03 * unf.th)}) scale(${UNFURL}, 1) skewX(${UNFURL_SKEW}deg)`;
+      track(titleEl, C + HITSTOP + 220, offsetMs, [{ t: 0, transform: pre, opacity: 0 },
+        { t: Math.max(1, C - 150), transform: pre, opacity: 0, easing: "cubic-bezier(.5,0,.9,.5)" },
         { t: C, transform: `translateX(0.03em) scale(${SLAM}, ${SLAM}) skewX(-5deg)`, opacity: 1, easing: "steps(1, end)" },
         { t: C + HITSTOP, transform: `translateX(0.03em) scale(${SLAM}, ${SLAM}) skewX(-5deg)`, opacity: 1, easing: EASE_OUT },
         { t: C + HITSTOP + 220, transform: "none", opacity: 1 }]);
@@ -327,7 +367,7 @@ export const cutIn = {
       if (b) {
         // skids out from behind his head into the open sky, bobs a beat after him, flutters on the gusts, blown off in the wake
         const at = ex.balloonAt, bt = (x, y, k) => `translate(${px(x)}, ${px(y)}) skewX(${k.toFixed(1)}deg)`;
-        track(b.balloon, E, offsetMs, [
+        track(b.balloon, E, offsetMs, withGl([
           { t: 0, transform: bt(0.16 * W, 0.03 * H, 14), opacity: 0 },
           { t: at, transform: bt(0.16 * W, 0.03 * H, 14), opacity: 0, easing: DASH },
           { t: at + 230, transform: bt(-0.012 * W, 0, -5), opacity: 1, easing: SWAY },
@@ -338,7 +378,7 @@ export const cutIn = {
           { t: X + 10, transform: bt(0, 0, 0), opacity: 1, easing: GO },
           { t: Math.min(E, X + 10 + Math.max(80, (E - X) * 0.5)), transform: bt(0.3 * W, -0.1 * H, -14), opacity: 0 },
           { t: E, transform: bt(0.3 * W, -0.1 * H, -14), opacity: 0 }
-        ]);
+        ]));
         if (ex.wordMs) [...b.quoteEl.querySelectorAll(".mth-in-word")].forEach((w, i) => anim(w, [{ opacity: 0 }, { opacity: 1 }], at + 200 + i * ex.wordMs, 110, offsetMs, "linear"));
       }
       // v10 (critique A2): the clash shake is ONE camera jolt on the release of the hit-stop (along the path: the blow came up it)

@@ -138,6 +138,20 @@ export function warm(url) {
   trimCache();
   return e.promise;
 }
+/** The same decode as warm() WITHOUT keeping it (stand-warm.mjs, dev/intro-perf-lead-letr.md): a cached picture as it is
+ *  ({ pic, own: false }), else a fresh decode the caller closes ({ pic, own: true }); null = failed. */
+export async function decodeOnce(url) {
+  if (!url) return null;
+  const had = cache.get(url);
+  if (had) { const pic = await had.promise; return pic ? { pic, own: false } : null; }
+  try {
+    const src = route(url);
+    let bitmap = null;
+    try { bitmap = await decodeBlob(src); } catch { bitmap = null; }
+    if (!bitmap) bitmap = await decodeImg(src);
+    return { pic: { bitmap, w: bitmap.width, h: bitmap.height }, own: true };
+  } catch { return null; }
+}
 /** Evict the least recently used pictures (never one a run here needs) until both the count and the byte budget hold. */
 function trimCache() {
   if (cache.size <= CACHE_MAX && cacheBytes <= CACHE_BYTES) return;
@@ -155,7 +169,7 @@ const pictureNow = (url) => cache.get(url)?.pic ?? null;
 const looks = new Map();
 /** Replace the look of a kind ("vs" | "intro"). Returns the previous one. */
 export function registerLook(kind, look) {
-  if (!["vs", "intro"].includes(kind) || typeof look?.mount !== "function") throw new Error("badLook");
+  if (!["vs", "intro", "logo"].includes(kind) || typeof look?.mount !== "function") throw new Error("badLook");
   const prev = looks.get(kind);
   looks.set(kind, look);
   return prev;
@@ -325,6 +339,7 @@ const addEscape = () => { if (!escOn) { window.addEventListener("keydown", onKey
 const removeEscape = () => { if (escOn) { window.removeEventListener("keydown", onKey, true); escOn = false; } };
 
 function playSound(kind) {
+  if (kind === "logo") return;                             // the logo intro plays its own soundtrack (logo-intro.mjs)
   const src = get(kind === "vs" ? "vsSound" : "introSound", "");
   if (!src) return;
   try {

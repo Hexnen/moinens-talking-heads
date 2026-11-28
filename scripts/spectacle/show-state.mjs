@@ -20,12 +20,12 @@
 import { sanitizePayload } from "./cast-pure.mjs";
 
 export const SHOW_VERSION = 1;
-export const KINDS = Object.freeze(["vs", "intro"]);
+export const KINDS = Object.freeze(["vs", "intro", "logo"]);   // logo: the logo intro (logo-intro.mjs), a fixed 23 s film (its music + the logo's hold)
 /** Show lengths (ms); world settings choose inside these. VS 3.5-10 s, default 6 s; intro 2.5-8 s, default 4.5 s (the
  *  user 2026-11-25: "i vs i intro mogą być dłuższe"; was 3.5-4.5 / 2.5-3.5, plan §3.5, §4.1). The looks scale their beats
  *  over the whole range (vs-layout vsBeats / vsSurges, intro-layout introBeats / introExtras), so a longer show gets more
  *  motion, not a longer still. plus-ultra's gate mirrors vs.max (spectacle-gate.mjs VS_MAX). */
-export const LENGTH = Object.freeze({ vs: { min: 3500, max: 10000, def: 6000 }, intro: { min: 2500, max: 8000, def: 4500 } });
+export const LENGTH = Object.freeze({ vs: { min: 3500, max: 10000, def: 6000 }, intro: { min: 2500, max: 8000, def: 4500 }, logo: { min: 23000, max: 23000, def: 23000 } });
 /** Lead: time between the write and the start, for every seat to receive the setting and decode the pictures. */
 export const LEAD = Object.freeze({ min: 300, max: 5000, def: 1200 });
 /** A start further ahead of this seat's clock than this is another clock's time (a broken clock): refused. */

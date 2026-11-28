@@ -324,3 +324,77 @@
 .mth-in-ribbon.is-floor .mth-in-dup { display: none; }
 .mth-in-ribbon.is-floor .mth-in-title { color: var(--in-sec-lit, #ffe72a); text-shadow: .025em .035em 0 var(--in-accent), .05em .07em 0 #000; }
 .mth-in-inkdust { position: absolute; overflow: visible; pointer-events: none; opacity: 0; will-change: transform, opacity; }
+
+/* super (intro-v-super.mjs, dev/intro-variant-super.md): depth planes under one camera (each a full-window box on the
+   camera's path), the light on him (shade, rim), the rush lines; the name on a card: no strip, paper letters extruded in
+   the accent and ink over the dark stage, the signature-colour blade cut under them toward him */
+.mth-in-su-plane, .mth-in-su-layer { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+.mth-in-su-plane.is-stage .mth-in-su-layer, .mth-in-su-plane.is-aura .mth-in-su-layer { will-change: opacity; }
+.mth-in-su-layer > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mth-in-su-lit { position: absolute; inset: 0; pointer-events: none; will-change: opacity; }
+.mth-in-su-plane .mth-in-sheen { display: none; }   /* super: his own rim light carries the hit; the kit's sheen read as a pale glass slab over real art */
+.mth-in-su-night { position: absolute; inset: 0; pointer-events: none; background: #0b0d16; opacity: 0; will-change: opacity; }
+.mth-in-su-rush { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mth-in-ribbon.is-sucard .mth-in-face { background: transparent; border-block-color: transparent; }
+.mth-in-ribbon.is-sucard .mth-in-dup {
+  background: var(--in-sec, #ffe72a); border: 0; transform-origin: 100% 50%; will-change: transform;
+  clip-path: polygon(0 46%, 100% 0, 100% 100%, 0 54%);
+}
+.mth-in-ribbon.is-sucard .mth-in-title {
+  color: #fffdf3; transform-origin: 0% 60%;
+  text-shadow: .028em .036em 0 var(--in-accent), .056em .072em 0 #0b0d16, 0 0 .02em #0b0d16;
+}
+
+/* ---------------- intro variant "collage" (intro-v-collage.mjs; dev/intro-variant-collage.md): a two-colour poster cut on
+   the diagonal: his colour's field, an ink shard with a paper slash, his name as cut-out letters ---------------- */
+.mth-in-csnap, .mth-in-cscene, .mth-in-cplane { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+.mth-in-cscene { will-change: opacity; }
+.mth-in-cfill, .mth-in-cshard, .mth-in-cwipe { position: absolute; }
+.mth-in-cfill canvas { position: absolute; display: block; }
+.mth-in-cfin { position: absolute; inset: 0; }
+.mth-in-cslash { position: absolute; left: 0; top: 0; overflow: visible; will-change: transform; }
+.mth-in-csil { position: absolute; inset: 0; will-change: opacity; }
+.mth-in-csil canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mth-in-cmove, .mth-in-cname { position: absolute; pointer-events: none; }
+.mth-in-cmove { inset: 0; will-change: transform; }
+/* the name: no shared extrude (each tile is its own cut paper) */
+.mth-in-v-collage .mth-in-title.mth-in-ctitle { line-height: 1.02; letter-spacing: 0; text-shadow: none; color: #0b0d16; overflow-wrap: normal; will-change: auto; }
+.mth-in-ctitle.is-stacked .mth-in-crow { display: block; white-space: nowrap; }
+.mth-in-ctitle.is-flow .mth-in-crow { display: inline; }
+.mth-in-tile {
+  display: inline-block; padding: .03em .07em 0; margin: 0 .012em; line-height: .92; vertical-align: baseline;
+  font-family: Titles, Comic, "Arial Narrow", sans-serif; will-change: transform, opacity;
+  box-shadow: .035em .05em 0 #0b0d16;
+}
+.mth-in-tile.is-serif { font-family: Amiri, Georgia, "Times New Roman", serif; font-weight: 700; padding: .05em .06em 0; line-height: .82; }
+.mth-in-tile.is-paper { background: #fffdf3; color: #0b0d16; }
+.mth-in-tile.is-ink { background: #0b0d16; color: #fffdf3; box-shadow: .035em .05em 0 #fffdf3; }
+.mth-in-tile.is-hot { background: var(--in-hot); color: var(--in-hot-ink); box-shadow: 0 0 0 .03em #0b0d16, .05em .065em 0 #0b0d16; }
+.mth-in-tile.is-sec { background: var(--in-csec); color: var(--in-csec-ink); box-shadow: 0 0 0 .03em #0b0d16, .05em .065em 0 #0b0d16; }
+.mth-in-tile.is-bare { background: none; box-shadow: none; color: #fffdf3; padding: 0 .02em; text-shadow: .05em .06em 0 #0b0d16; }
+/* the epithet: tracked paper capitals on an ink strip over the name */
+.mth-in-v-collage .mth-in-kicker.mth-in-ckick {
+  padding: .22em .55em .2em; letter-spacing: .2em; color: #fffdf3; background: #0b0d16; text-shadow: none;
+  box-shadow: .12em .14em 0 var(--in-hot-deep, #0b0d16); will-change: transform, opacity;
+}
+
+/* ---------------- "press" (intro-v-press.mjs): OFF THE PRESS, plates arriving out of register ---------------- */
+.mth-in-sheet, .mth-in-back { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+.mth-in-fplate { position: absolute; inset: 0; will-change: transform, opacity; }
+.mth-in-fplate canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* the name printed straight on the sheet: no strip; a paper key with a thin ink ring over two coloured plates (colour only:
+   the metrics stay the shared ones, the early impact measures the name without this class) */
+.mth-in-ribbon.is-print .mth-in-face { background: transparent; border-block-color: transparent; }
+.mth-in-ribbon.is-print .mth-in-dup { display: none; }
+.mth-in-v-press .mth-in-ribbon.is-print .mth-in-title {
+  color: #fffdf3; will-change: transform, opacity;
+  text-shadow: .022em 0 0 #0b0d16, -.022em 0 0 #0b0d16, 0 .022em 0 #0b0d16, 0 -.022em 0 #0b0d16, .016em .016em 0 #0b0d16, -.016em -.016em 0 #0b0d16, .016em -.016em 0 #0b0d16, -.016em .016em 0 #0b0d16;
+}
+.mth-in-v-press .mth-in-ribbon.is-print .mth-in-title.is-plate { text-shadow: none; }
+.mth-in-v-press .mth-in-title.is-plate.is-a { color: var(--in-plate-a, #ffd21f); }
+.mth-in-v-press .mth-in-title.is-plate.is-b { color: var(--in-plate-b, #14b4e6); }
+/* the epithet: a narration caption box (the light plate's ink, an ink keyline, the cool plate printed off register under it) */
+.mth-in-v-press .mth-in-ribbon.is-print .mth-in-kicker {
+  padding: .24em .5em .2em; letter-spacing: .12em; color: #0b0d16; background: var(--in-plate-a, #ffd21f); text-shadow: none;
+  border: max(2px, .09em) solid #0b0d16; box-shadow: .2em .18em 0 var(--in-plate-b, #14b4e6); transform: rotate(-2deg); transform-origin: 0% 100%;
+}

@@ -9,7 +9,7 @@
 // A seat that does not know a variant id (an older client) plays the default one: the id travels as any id-like string.
 
 /** The variants, in the order the intro window lists them. */
-export const INTRO_VARIANTS = Object.freeze(["cut-in", "drop", "smash", "page"]);
+export const INTRO_VARIANTS = Object.freeze(["cut-in", "drop", "smash", "page", "super", "collage", "press"]);
 export const DEFAULT_VARIANT = "cut-in";
 /** How many of the last played variants a random pick avoids: half of them, at least one (4 variants: the last two). */
 export const avoidCount = (n) => (n <= 1 ? 0 : Math.max(1, Math.floor(n / 2)));

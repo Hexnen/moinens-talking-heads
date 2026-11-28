@@ -1,0 +1,166 @@
+[
+ {
+  "variant": "press",
+  "runs": [
+   {
+    "run": "cold",
+    "all": {
+     "n": 741,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 18.2,
+     "drops": 2
+    },
+    "clash": {
+     "n": 82,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.1,
+     "max": 6.1,
+     "drops": 0
+    },
+    "top": [
+     {
+      "d": 24.2,
+      "ms": -653,
+      "ph": "lead"
+     },
+     {
+      "d": 18.2,
+      "ms": 2720,
+      "ph": "hold"
+     },
+     {
+      "d": 12.2,
+      "ms": -629,
+      "ph": "lead"
+     },
+     {
+      "d": 12.1,
+      "ms": -1168,
+      "ph": "lead"
+     }
+    ],
+    "trace": [
+     {
+      "gapMs": 539.4,
+      "top": [
+       "CrRendererMain|RunTask 539.4",
+       "CrRendererMain|ProxyMain::BeginMainFrame 539.4",
+       "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 539.4",
+       "CrRendererMain|Blink.Animate.UpdateTime 539.4",
+       "CrRendererMain|PageAnimator::serviceScriptedAnimations 539.4",
+       "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 539.4",
+       "CrRendererMain|FireAnimationFrame 539.4",
+       "CrRendererMain|AsyncTask Run 539.4",
+       "CrRendererMain|v8.callFunction 539.4",
+       "CrRendererMain|FunctionCall 539.4",
+       "GpuVSyncThread|RunTask 539.3",
+       "CrRendererMain|CpuProfiler::StartProfiling 539.0",
+       "CrGpuMain|RunTask 20.9",
+       "CrGpuMain|Scheduler::RunTask 20.7"
+      ],
+      "js": []
+     },
+     {
+      "gapMs": 26.7,
+      "top": [
+       "GpuVSyncThread|RunTask 26.7",
+       "CrRendererMain|RunTask 26.6",
+       "CrRendererMain|AsyncTask Run 26.2",
+       "CrRendererMain|FireIdleCallback 26.2",
+       "CrRendererMain|v8.callFunction 26.2",
+       "CrGpuMain|RunTask 3.1",
+       "CrGpuMain|Scheduler::RunTask 3.0",
+       "CrGpuMain|SkiaOutputSurfaceImplOnGpu::SwapBuffers 1.5",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 1.3",
+       "CrGpuMain|GPUTask 1.3",
+       "CrGpuMain|CommandBuffer::Flush 1.3",
+       "CrGpuMain|CommandBufferStub::OnAsyncFlush 1.3",
+       "CrGpuMain|CommandBufferService:PutChanged 1.3",
+       "CrRendererMain|GetImageData 1.0"
+      ],
+      "js": [
+       "(program) :undefined x49",
+       "inkPixels draw.mjs:148 x25",
+       "updateTransform pixi.min.js:528 x5",
+       "getImageData :undefined x5",
+       "(anon) draw.mjs:152 x5",
+       "render pixi.min.js:528 x4",
+       "oklchOf design.mjs:194 x4",
+       "linC design.mjs:192 x4",
+       "STACK x17: inkPixels@draw.mjs:148 < figureOf@draw.mjs:187 < warmBase@draw.mjs:520 < (anon)@index.mjs:738 < forStep@index.mjs:719 < (root)@:undefined",
+       "STACK x8: inkPixels@draw.mjs:148 < figPix@draw.mjs:474 < warmFigs@draw.mjs:502 < warm@index.mjs:696 < prepare@look-intro.mjs:163 < (root)@:undefined",
+       "STACK x4: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528"
+      ]
+     },
+     {
+      "gapMs": 15.5,
+      "top": [
+       "ThreadPoolForegroundWorker|V8.GC_MC_BACKGROUND_MARKING 87.7",
+       "GpuVSyncThread|RunTask 15.5",
+       "CrRendererMain|RunTask 13.8",
+       "CrRendererMain|V8.GCIncrementalMarking 12.2",
+       "CrRendererMain|V8.GC_MC_INCREMENTAL 12.2",
+       "CrGpuMain|RunTask 1.1",
+       "CrGpuMain|Scheduler::RunTask 1.1",
+       "CrRendererMain|ProxyMain::BeginMainFrame 1.1",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 0.6",
+       "CrGpuMain|GPUTask 0.6",
+       "CrGpuMain|WebGL 0.6",
+       "CrGpuMain|CommandBuffer::Flush 0.6",
+       "CrGpuMain|CommandBufferStub::OnAsyncFlush 0.6",
+       "CrGpuMain|CommandBufferService:PutChanged 0.6"
+      ],
+      "js": [
+       "(program) :undefined x29",
+       "(idle) :undefined x7",
+       "_renderWithCulling pixi.min.js:528 x2",
+       "calculateVertices pixi.min.js:528 x1",
+       "(garbage collector) :undefined x1",
+       "get layer foundry.mjs:38895 x1",
+       "updateTransform pixi.min.js:528 x1",
+       "render pixi.min.js:528 x1",
+       "STACK x1: calculateVertices@pixi.min.js:528 < _calculateBounds@pixi.min.js:528 < getBounds@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528",
+       "STACK x1: get layer@foundry.mjs:38895 < get layer@foundry.mjs:54518 < tick@pin.mjs:251 < sharedTick@pin.mjs:16 < L.emit@view-smooth.mjs:103 < update@pixi.min.js:491 < Pt._tick@pixi.min.js:491",
+       "STACK x1: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528"
+      ]
+     },
+     {
+      "gapMs": 13.8,
+      "top": [
+       "GpuVSyncThread|RunTask 13.8",
+       "CrRendererMain|RunTask 13.7",
+       "CrRendererMain|AsyncTask Run 12.5",
+       "CrRendererMain|FireIdleCallback 12.5",
+       "CrRendererMain|v8.callFunction 12.5",
+       "CrRendererMain|FunctionCall 12.5",
+       "CrGpuMain|RunTask 2.2",
+       "CrGpuMain|Scheduler::RunTask 2.2",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 1.4",
+       "CrGpuMain|GPUTask 1.4",
+       "CrGpuMain|CommandBuffer::Flush 1.4",
+       "CrGpuMain|CommandBufferStub::OnAsyncFlush 1.4",
+       "CrGpuMain|CommandBufferService:PutChanged 1.4",
+       "CrRendererMain|GetImageData 1.1"
+      ],
+      "js": [
+       "(program) :undefined x40",
+       "layRibbon intro-kit.mjs:724 x6",
+       "getBounds pixi.min.js:528 x3",
+       "updateTransform pixi.min.js:528 x2",
+       "renderAdvanced pixi.min.js:528 x1",
+       "uniformMatrix3fv :undefined x1",
+       "objStr store.mjs:33 x1",
+       "updateRings ripples.mjs:127 x1",
+       "STACK x6: layRibbon@intro-kit.mjs:724 < titleBoxAhead@intro-kit.mjs:770 < prepare@look-intro.mjs:163 < (root)@:undefined",
+       "STACK x2: getBounds@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528",
+       "STACK x1: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < render@pixi.min.js:528"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+]

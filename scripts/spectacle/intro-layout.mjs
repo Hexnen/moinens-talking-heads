@@ -9,6 +9,9 @@
 // right, its tail at the head.
 import { safeAccent, lengthShare } from "./vs-layout.mjs";
 import { scoreBeats } from "./intro-score.mjs";
+import { superComposition, superWordColors } from "./intro-super.mjs";   // the "super" variant (its own pure file)
+import { collageComposition, collageWordColors, collageImpactColors } from "./intro-collage.mjs";   // the "collage" variant's pure part
+import { pressComposition, pressWordColors, pressImpactColors } from "./intro-press.mjs";   // the "press" variant's pure part
 
 export const INTRO = Object.freeze({
   band: { mid: 0.47, h: 0.54, deg: 5, rise: 0.2 },        // middle line (share of H at x = W / 2), height, tilt, max total rise (share of H)
@@ -75,6 +78,8 @@ export function slamOrigin(room, tw, th, scale = 1.12, skewDeg = 5) {
 /** v4 smash (HEARTBEAT): after the hit the shutter stays as a LETTERBOX (each bar this share of H): the cinema frame the
  *  heart beats in; the NAME is lettered in the lower bar, the heart's trace runs in the upper one. */
 export const LETTERBOX = 0.15;
+/** v12: smash's balloon: the share of the height kept clear above it (it hangs on the upper bar; 0.02 read as flush). */
+export const SMASH_BALLOON_TOP = 0.05;
 
 /** The ribbon's centre line: y at x, the angle (deg, negative = rising to the right) and the centre point. */
 export function ribbonGeom(W, H) {
@@ -287,6 +292,9 @@ export function separatePanel(pal, tones = [], near = SEPARATE_NEAR, steps = 4) 
 export const WORD_COLORS = Object.freeze({ "cut-in": Object.freeze(["#f2fcff", "#aee8ff", "#58b9ea"]), drop: Object.freeze(["#ffc58a", "#f07a35", "#a8401a"]),
   smash: Object.freeze(["#fff27a", "#ffc23a", "#ff8a1e"]), page: Object.freeze(["#fff3b0", "#ffe072", "#f2c94c"]) });
 export function wordColors(id, pal) {
+  if (id === "super") return superWordColors(pal);
+  if (id === "collage") return collageWordColors(pal);
+  if (id === "press") return pressWordColors(pal);
   const def = WORD_COLORS[id] ?? WORD_COLORS["cut-in"];
   const src = id === "cut-in" ? (pal?.c1 ? pal.accent : "") : pal?.c2 ? pal.sec : "";
   if (!src) return [...def];
@@ -314,6 +322,8 @@ export function labDist(a, b) {
  *  paper, the volt yellow (a ring that never melts into the figure); page: the secondary's slab and the accent (a print). */
 export const IMPACT_NEAR = 0.16;
 export function impactColors(id, pal, tones = [], near = IMPACT_NEAR) {
+  if (id === "collage") return collageImpactColors(pal, tones, near);
+  if (id === "press") return pressImpactColors(pal, tones, near);
   const fig = (Array.isArray(tones) ? tones : []).filter((t) => /^#[0-9a-f]{6}$/i.test(t));
   const far = (c) => (fig.length ? Math.min(...fig.map((t) => labDist(c, t))) : 1);
   const pick = (list, not = null) => {
@@ -532,6 +542,9 @@ export function pageGeom(W, H, quote = true, pad = 0) {
  * v4: the cut-in no longer uses INTRO's band and ribbon (FLY_BAND, STREAMER); bandGeom / ribbonGeom stay for the tests.
  */
 export function introComposition(id, W, H, { quote = true } = {}) {
+  if (id === "super") return superComposition(W, H, { quote });
+  if (id === "collage") return collageComposition(W, H, { quote });
+  if (id === "press") return pressComposition(W, H);
   if (id === "drop") {
     // v10 (critique Part B drop, owner 2026-11-27 item 3: a CENTRED drop with weight): full bleed, no pillar, no field. The
     // panel falls in over the whole window; the figure drops into its middle and lands on the FLOOR (an ink slab across the
@@ -569,8 +582,11 @@ export function introComposition(id, W, H, { quote = true } = {}) {
       balloon: (g, head) => {
         const clear = 0.05 * W + 0.06 * (g?.h ?? H), bottom = () => 0.42 * H;
         const roomR = 0.965 * W - (head.x + clear), roomL = head.x - clear - 0.035 * W;
-        return roomR >= roomL ? { side: "right", left: Math.max(head.x + clear, 0.4 * W), right: 0.965 * W, top: 0.02 * H, bottom }
-          : { side: "left", left: 0.035 * W, right: Math.min(head.x - clear, 0.6 * W), top: 0.02 * H, bottom };
+        // v12 (judge v11: a long quote sat flush on the window's top edge): the balloon's highest place keeps SMASH_BALLOON_TOP
+        // of the height clear above it (its keyline, its pop's stretch and the shadow all inside)
+        const top = SMASH_BALLOON_TOP * H;
+        return roomR >= roomL ? { side: "right", left: Math.max(head.x + clear, 0.4 * W), right: 0.965 * W, top, bottom }
+          : { side: "left", left: 0.035 * W, right: Math.min(head.x - clear, 0.6 * W), top, bottom };
       },
       menace: () => ({ left: 0.03 * W, right: 0.97 * W, top: LB + 0.03 * H, bottom: H - LB - 0.03 * H }),
       hit: (g) => ({ x: (g.face ?? g.head).x, y: (g.face ?? g.head).y })   // the hit lands on the eyes the slit showed
@@ -636,6 +652,60 @@ export function placeBalloonSide(w, h, head, room, side = "right") {
   const floorY = Math.min(room.bottom(x), room.bottom(x + w));
   const y = clamp(head.y - h * 0.55, room.top, Math.max(room.top, floorY - h));
   return { x, y, w, h, tail: { x: head.x, y: head.y } };
+}
+
+/* v12 (dev/intro-variants-v12.md, defect 1): the EYES of a portrait (no pose: the picture fills the frame). The skin-patch
+   face above is its top (a forehead, or white hair read as skin): page's eye close-up then showed hair. The eye line is
+   found from luminance, not skin colour (a grey or blue skin has eyes too): two small dark marks side by side (0.1-0.4 of
+   the width apart), each darker than its surroundings and lighter above and below (lids, brows, cheeks), in a band from
+   just over the face point to EYE_DOWN under it; the highest row near the strongest pair (a mouth or a chin line under the
+   eyes reads as a pair too). d = RGBA of an nw x nh copy (eyesOf: 192 px, high-quality scaling: steady across browsers),
+   f = faceFromPixels' { u, v } on that copy. -> { u, v, strength } shares of the picture, or null (no clear pair). */
+export const EYE_DOWN = 0.15;
+export function eyeLineFromPixels(d, nw, nh, f, { down = EYE_DOWN, up = 0.03, keep = 0.6 } = {}) {
+  if (!f || !(nw > 8 && nh > 8)) return null;
+  const L = new Float32Array(nw * nh);
+  for (let k = 0; k < nw * nh; k++) L[k] = 0.299 * d[k * 4] + 0.587 * d[k * 4 + 1] + 0.114 * d[k * 4 + 2];
+  const I = new Float64Array((nw + 1) * (nh + 1)), S = nw + 1;
+  for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) I[(y + 1) * S + x + 1] = L[y * nw + x] + I[y * S + x + 1] + I[(y + 1) * S + x] - I[y * S + x];
+  const box = (x0, y0, x1, y1) => {
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(nw, x1); y1 = Math.min(nh, y1);
+    return (I[y1 * S + x1] - I[y0 * S + x1] - I[y1 * S + x0] + I[y0 * S + x0]) / Math.max(1, (x1 - x0) * (y1 - y0));
+  };
+  const r = Math.max(2, Math.round(nw * 0.035));
+  const y0 = Math.max(1, Math.round((f.v - up) * nh)), y1 = Math.min(nh - 2, Math.round((f.v + down) * nh));
+  if (y1 < y0) return null;
+  const row = (y) => {
+    const p = new Float32Array(nw);
+    for (let x = 0; x < nw; x++) {
+      const v = L[y * nw + x], m = box(x - 2 * r, y - r, x + 2 * r + 1, y + r + 1);
+      if (m > 60 && v < 0.6 * m && box(x - r, y - 2 * r, x + r + 1, y - r) > 1.4 * v && box(x - r, y + r + 1, x + r + 1, y + 2 * r + 1) > 1.4 * v) p[x] = (m - v) / m;
+    }
+    return p;
+  };
+  const rows = new Map();
+  for (let y = y0 - 1; y <= y1 + 1; y++) rows.set(y, row(y));
+  const res = [];
+  for (let y = y0; y <= y1; y++) {
+    const a = rows.get(y - 1), b = rows.get(y), c = rows.get(y + 1), blobs = [];
+    let s = -1, m = 0;
+    for (let x = 0; x <= nw; x++) {
+      const on = x < nw && b[x] + 0.5 * (a[x] + c[x]) > 0.05;
+      if (on && s < 0) { s = x; m = 0; }
+      if (on) m += b[x] + 0.5 * (a[x] + c[x]);
+      if (!on && s >= 0) { if (x - s <= 0.16 * nw) blobs.push({ c: (s + x - 1) / 2, m }); s = -1; }
+    }
+    let best = 0, cx = null;
+    for (let i = 0; i < blobs.length; i++) for (let j = i + 1; j < blobs.length; j++) {
+      const dx = (blobs[j].c - blobs[i].c) / nw, w = Math.min(blobs[i].m, blobs[j].m);
+      if (dx >= 0.1 && dx <= 0.4 && w > best) { best = w; cx = (blobs[i].c + blobs[j].c) / 2; }
+    }
+    res.push({ y, w: best, cx });
+  }
+  const max = Math.max(0, ...res.map((q) => q.w));
+  if (!(max > 1)) return null;
+  const hit = res.find((q) => q.w >= keep * max);
+  return { u: (hit.cx + 0.5) / nw, v: (hit.y + 0.5) / nh, strength: max };
 }
 
 /* ---------------- the face: where the close-ups aim ---------------- */

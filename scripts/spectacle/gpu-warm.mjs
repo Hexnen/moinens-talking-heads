@@ -19,8 +19,8 @@ import { lookOf, letters, showing, busyMs, seatMode } from "./player.mjs";
 import { edgeFade, reducedMotion } from "../constants.mjs";
 
 export const WARM_KEY = "mth.gpuWarm";
-export const WARM_VERSION = 2;                      // v10: the smear gradient, the cast shadow, the sheen clip, the shared impact; bump when the looks gain new kinds of draws: every seat rehearses again
-export const WARM_VARIANTS = Object.freeze(["cut-in", "drop", "smash", "page"]);
+export const WARM_VERSION = 5;                      // + the press variant's draws (plates, the graded sheet); v12: + the super variant's draws (planes, light canvases); v11: + the collage variant's draws; v10: the smear gradient, the cast shadow, the sheen clip, the shared impact; bump when the looks gain new kinds of draws: every seat rehearses again
+export const WARM_VARIANTS = Object.freeze(["cut-in", "drop", "smash", "page", "collage", "super", "press"]);
 export const WARM_MS = 2500;                        // each rehearsal's length (the shortest intro: the same draws, sooner)
 export const CLASH_GAP = 1100;                      // ms between two rehearsals' blows (LETR's flash window is 1000 ms)
 

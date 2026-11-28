@@ -298,6 +298,8 @@ export function sanitizePayload(kind, raw) {
       variant: typeof p.variant === "string" && /^[a-z0-9-]{1,24}$/.test(p.variant.trim()) ? p.variant.trim() : ""
     };
   }
+  // logo: { img } the logo intro's picture (logo-intro.mjs; "" = the default logo)
+  if (kind === "logo") return { img: usablePicture(p.img) };
   return null;
 }
 
@@ -306,5 +308,6 @@ export function payloadImages(kind, payload) {
   // the no-names VS (eye strips) draws only strips and the pictures of manual eye frames (no outline guess any more)
   if (kind === "vs") return [...new Set([...(payload?.sides?.heroes ?? []), ...(payload?.sides?.foes ?? [])].flatMap((c) => (payload?.names === false ? [c.strip, c.eyes ? c.img : ""] : [c.img, c.strip])).filter(Boolean))];
   if (kind === "intro") return [...new Set([payload?.pose, payload?.img].filter(Boolean))];
+  // logo: none here; the logo intro loads and keeps its own picture (a GPU texture with mipmaps, logo-intro.mjs logoOf)
   return [];
 }

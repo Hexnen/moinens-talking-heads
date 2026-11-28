@@ -74,16 +74,7 @@ await test("smear (A1): no repeating unit: one falloff band and three keylines w
   }
 });
 
-await test("drop dust: two plumes thrown out of the contact, inside their box, one to each side", () => {
-  const w = 800, h = 140, p = DR.dustPlumes(w, h);
-  for (const [d, s] of [[p.left, -1], [p.right, 1]]) {
-    const nums = d.match(/-?[\d.]+/g).map(Number), xs = nums.filter((_, i) => i % 2 === 0), ys = nums.filter((_, i) => i % 2 === 1);
-    assert.ok(xs.every((x) => x >= -0.5 && x <= w + 0.5) && ys.every((y) => y >= -0.5 && y <= h + 0.5), "inside the box");
-    assert.ok(xs.every((x) => s * (x - w / 2) >= 0), `on its side ${s}`);
-    assert.match(d, /Z$/);
-  }
-});
-
+// v11: the plumes (two filled shapes read as blue ovals) became dry-brush streaks: dev/test-intro-v11.mjs
 await test("drop composition: the floor, the slab and the name sizes hold together", () => {
   const d = IL.introComposition("drop", 1600, 900);
   assert.ok(IL.DROP.slab > IL.DROP.floor && IL.DROP.slab < 1, "the slab under the floor line");

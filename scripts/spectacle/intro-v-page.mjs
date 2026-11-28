@@ -14,7 +14,7 @@
 // stage = the clash shake and the page turn; shade = the turn's darkening.
 import { pageViews, viewTransform, PUSH_MAX } from "./intro-layout.mjs";
 import { el, px, poly, anim, track, once, EASE_OUT, EASE_IN, edgeSvg, edgeWidth, smearEdge, smearPlay, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, surfaceCanvas, mouthOf, ghostCanvases, INK, panelSpec, halftone, dotPitch, silhouette, drop, onFonts, layerEl, captionEls, layCaption } from "./intro-kit.mjs";
+  figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, breathKeys, surfaceCanvas, mouthOf, ghostCanvases, INK, panelSpec, halftone, dotPitch, silhouette, drop, onFonts, layerEl, captionEls, layCaption, eyesOf } from "./intro-kit.mjs";
 
 /** v8: the push k on a LEFT-held view of scale s that keeps x = nameR (the name's right end, plus a margin) on a W-wide
  *  screen: k as asked, or less (never under a 1:1 view); no name (nameR <= 0) leaves k alone. */
@@ -25,18 +25,66 @@ export function leftHeldPush(k, s, W, nameR) {
 export const CLOSE_MAX = 1.7;
 /** v8: where P3's face sits down its panel (a share of the panel's height). */
 export const P3_AY = 0.64;
+/** v12: the figure's breath in the hold (scaleY share from his feet). */
+export const BREATH = 0.02;
+
+/** v11: the caption's beat as a TWO-SHOT (v10 framed P3 alone, and the strip of P2 it showed was a cropped piece of cape:
+ *  the figure must read in every panel it is seen in). The view holds the page's bottom and takes P3 with the caption at
+ *  its left and, across the gutter, his head and shoulders at its right: as close as the head allows (its top `headR`
+ *  margins inside), its top edge never cutting the name's ribbon (below `ribBottom(x)` over the ribbon's visible stretch,
+ *  ribL = its left end), the caption pushed right by x0 at most `maxX0`. Pure. -> { s, cx, cy, x0, mast } | null (no
+ *  clean shot: the old P3 view stays)
+ *  v12 (judge v11: the cut-out's hair was cropped by the top edge): the it2 fallback that let the top edge come down to the
+ *  hair is gone. His head (the full margin, plus `rise`: how far his breathing lifts it during the beat) is always whole.
+ *  When it does not fit under the ribbon (a head right under the name), the shot is the MASTHEAD two-shot instead: the view
+ *  holds the page's TOP, the name's ribbon and title (its right end `nameR`, a margin inside, at the push's end too) with
+ *  the caption at the left and his head between; `push` = the beat's push on top of the view (its end must still hold
+ *  the name). Without `nameR` there is no masthead shot (null). */
+export function p3TwoShot(W, H, P, g, ribBottom, ribL, { maxX0 = 0.12 * W, smin = 1.12, smax = 1.6, rise = 0, nameR = 0, push = 1.035, dx = 0.012 * W } = {}) {
+  if (!P?.p3 || !g) return null;
+  const f = g.face ?? g.head, headR = (g.kind === "frame" ? 0.15 : 0.085) * g.h;
+  const topMax = f.y - 1.35 * headR - rise, want = Math.max(P.gy(0), P.meet.y) - 0.01 * H;
+  for (let top = Math.min(topMax, want); top > 0; top -= 0.01 * H) {
+    const s = H / (H - top);
+    if (s < smin) break;
+    if (s > smax) continue;
+    const vw = W / s, x0 = Math.max(0, f.x + 1.5 * headR - vw);
+    if (x0 > maxX0) continue;
+    if (top < ribBottom(Math.max(x0, ribL)) + 0.012 * H) break;   // the top edge would cut the ribbon: no higher
+    return { s, cx: x0 + vw / 2, cy: top + H / s / 2, x0, mast: false };
+  }
+  if (!(nameR > 0)) return null;
+  // the masthead two-shot: the largest view (at the push's end) whose right edge keeps the name's end and his face in
+  // while its left edge stays within the caption's column
+  const needR = Math.max(nameR + 0.015 * W, f.x + 1.5 * headR);
+  const sEnd = Math.min(smax, Math.max(1, W / Math.max(1, needR - maxX0)));     // s x push at the end
+  const s = Math.max(1, sEnd / push), vwEnd = W / (s * push);
+  // the end view is centred dx / s right of the start (the plan's drift toward him): x0 is the START view's left edge
+  // (x0 = the further right of the start's and the end's left edges: the caption stays inside both)
+  const x0End = Math.min(maxX0, Math.max(0, needR - vwEnd)), cx = x0End + vwEnd / 2 - dx / s, x0 = Math.max(0, cx - W / s / 2, x0End);
+  return { s, cx, cy: H / (2 * s * push), x0, mast: true };
+}
 
 /** The close-up panel (P1): its box on screen, where the eyes go in it and how big (the head's width fills most of the
  *  panel: the eyes, not the whole face; not blown up past ~3x the figure's own scale). */
-export function closeUpGeom(W, H, comp, g) {
+export function closeUpGeom(W, H, comp, g, eyes = null) {
   const P = comp.page;
   const w = P.gx(0) + 2, h = P.gy ? Math.max(P.gy(0), P.meet.y) + 2 : H;
   const f = g.face ?? g.head, headSrc = { x: g.sx + ((f.x - g.x) / Math.max(1, g.w)) * g.sw, y: g.sy + ((f.y - g.y) / Math.max(1, g.h)) * g.sh };
   const headH = g.sh * (g.kind === "frame" ? 0.32 : 0.14);
   // v8 (judge v7 P7: the no-pose close-up was soft): never more than CLOSE_MAX screen px per picture px
   const scale = Math.min((g.h / Math.max(1, g.sh)) * 3, (0.95 * w) / Math.max(1, headH * 0.85), CLOSE_MAX);
-  return { x: 0, y: 0, w, h, scale, headSrc, at: { x: w * 0.5, y: h * (P.gy ? 0.5 : 0.36) } };
+  const at = { x: w * 0.5, y: h * (P.gy ? 0.5 : 0.36) };
+  // v12 (defect 1): without a pose P1 aims at the picture's eyes (eyes: source px, kit eyesOf), a little over the middle (the brows to
+  // the nose), and shows at least EYE_SPAN of the picture's height: the eye line's few-percent error stays inside.
+  // eyeSrc / eyeScale are P1's only: P3 keeps headSrc / scale.
+  if (g.kind === "sil" || !eyes) return { x: 0, y: 0, w, h, scale, headSrc, at };
+  const eyeSrc = { x: Math.min(g.sx + g.sw, Math.max(g.sx, eyes.x)), y: Math.min(g.sy + g.sh, Math.max(g.sy, eyes.y + EYE_AIM * g.sh)) };
+  const eyeScale = Math.min(scale, (P.gy ? h : 0.5 * h) / Math.max(1, EYE_SPAN * g.sh));
+  return { x: 0, y: 0, w, h, scale, headSrc, at, eyeSrc, eyeScale };
 }
+/** v12: a portrait's eye close-up: the share of its height it shows at least, and how far under the eye line it aims. */
+export const EYE_SPAN = 0.14, EYE_AIM = 0.035;
 
 /** A duotone print of a crop of the picture: grey, multiplied by `light` (the lights), screened with `dark` (the shadows). */
 function duotone(x, w, h, light, dark) {
@@ -48,9 +96,12 @@ function duotone(x, w, h, light, dark) {
 
 /** The surfaces of the page: the window's panel (P2), the close-up (P1: the eyes in a paper duotone, halftone) and, with a
  *  quote, the caption's panel (P3: a detail of the figure, the chest, in an accent duotone, halftone). */
-function pageSurfaces(W, H, pal, comp, g, pic) {
+function pageSurfaces(W, H, pal, comp, g, pic, posed = true) {
   const main = panelSpec(W, H, pal, comp, g), pitch = dotPitch(W, H);
-  const cu = closeUpGeom(W, H, comp, g);
+  // v12 (defect 1): without a pose the close-up aims at the portrait's (or its cutout's) eyes; a pose keeps its face point
+  // (the poses' faces read right; a raised hand over a pose's face reads as an eye line too low)
+  const eyes = !posed && g.kind !== "sil" ? eyesOf(pic) : null;
+  const cu = closeUpGeom(W, H, comp, g, eyes ? { x: eyes.u * pic.w, y: eyes.v * pic.h } : null);
   const src = pic?.bitmap ?? null;
   const crop = (w, h, s, sx, sy, ax, ay) => {
     // v7 perf (v6: 30 ms frames all through the lead, every show): a SOFTWARE crop. A GPU one was read back from the GPU
@@ -63,10 +114,10 @@ function pageSurfaces(W, H, pal, comp, g, pic) {
   let face = null;   // the picture at the close-up's scale, drawn once (its first stripe)
   const srcKey = `${g.kind}|${Math.round(g.sx)},${Math.round(g.sy)},${Math.round(g.sw)}|${src ? `${src.width}x${src.height}` : "sil"}`;
   const p1 = {
-    key: `page1|${W}x${H}|${pal.dark}${pal.accent}|${srcKey}`,
+    key: `page1|${W}x${H}|${pal.dark}${pal.accent}|${srcKey}${cu.eyeSrc ? `|e${Math.round(cu.eyeSrc.x)},${Math.round(cu.eyeSrc.y)}` : ""}`,
     w: cu.w, h: cu.h, stripes: 3,                                   // a fifth of the window: fewer, smaller read-backs
     painters: [
-      (x, w, h) => { x.fillStyle = pal.dark; x.fillRect(0, 0, w, h); face ??= crop(w, h, cu.scale, cu.headSrc.x, cu.headSrc.y, cu.at.x, cu.at.y); x.drawImage(face, 0, 0); },
+      (x, w, h) => { x.fillStyle = pal.dark; x.fillRect(0, 0, w, h); face ??= crop(w, h, cu.eyeScale ?? cu.scale, (cu.eyeSrc ?? cu.headSrc).x, (cu.eyeSrc ?? cu.headSrc).y, cu.at.x, cu.at.y); x.drawImage(face, 0, 0); },
       (x, w, h) => duotone(x, w, h, "#efe2bf", pal.dark),
       (x, w, h) => { x.globalAlpha = 0.4; halftone(x, w, h, pal.dark, pitch * 0.8); x.globalAlpha = 1; drop(face); face = null; }
     ]
@@ -125,7 +176,7 @@ export const page = {
     const { W, H, dpr, pal, comp, g, pic, main, kicker, quoteWords, ex, rib, layers: { dim, cam, stage } } = S;
     const C = tl.clashMs, X = tl.exitMs, E = tl.endMs;
     const P = comp.page, pad = 60, gEdge = edgeWidth(W, H);
-    const [s2, s1, s3] = pageSurfaces(W, H, pal, comp, g, pic);
+    const [s2, s1, s3] = pageSurfaces(W, H, pal, comp, g, pic, S.posed !== false);
     const padded = (pts) => pts.map(([x, y]) => [x <= 0 ? -pad : x >= W ? W + pad : x, y <= 0 ? -pad : y >= H ? H + pad : y]);
     const views = pageViews(W, H, P, g);
     if (!reduced) dim.style.display = "none";                                      // the page covers the scene (till it turns)
@@ -241,14 +292,22 @@ export const page = {
       const hs = g.sh * (g.kind === "frame" ? 0.32 : 0.14) * cu.scale * 0.62, cx = s3.w * 0.68, cy = s3.top + s3.h * P3_AY;
       return { x: cx - hs * 0.75, y: cy - hs * 0.9, w: hs * 1.5, h: hs * 1.6 };
     })();
+    let shot;                                                                    // v11: the caption's two-shot (the first layout's)
     const layoutText = () => {
       const t = layRibbon(els, W, H, rib, comp.text(g), span, bw);
       lay.titleBox = t.titleBox; lay.kickBox = t.kickBox;
       lay.keepOff = p3Face ? [p3Face] : [];
       let capBottom = 0;
       if (c) {
-        // the caption: at the top of P3, left of the column gutter
-        const top = Math.max(P.gy(0), P.meet.y) + 0.045 * H, left = 0.035 * W, bottom = 0.6 * H;
+        if (shot === undefined) {
+          // v12: his breath lifts the head by up to BREATH x his height over the feet (the push keeps the face's height)
+          const nR = Math.max(t.titleBox ? t.titleBox.x + t.titleBox.w : 0, t.kickBox ? t.kickBox.x + t.kickBox.w : 0);
+          shot = p3TwoShot(W, H, P, g, (x) => rib.y(x) + (0.7 * t.rh) / rib.cos + bw, rib.cx - (span / 2) * rib.cos,
+            { rise: BREATH * (H - (g.face ?? g.head).y) + 2, nameR: nR });
+          if (shot) { views.p3 = { s: shot.s, cx: shot.cx, cy: shot.cy }; if (inP3) m3.left = Math.max(m3.left, shot.x0 + 0.03 * W); }
+        }
+        // the caption: at the top of P3, left of the column gutter (v11: inside the two-shot's left edge)
+        const top = Math.max(P.gy(0), P.meet.y) + 0.045 * H, left = Math.max(0.035 * W, (shot?.x0 ?? 0) + 0.03 * W), bottom = 0.6 * H;
         // v6 (judge v5 D12: 17 px letters in the whole-page view): the caption's lettering a third bigger
         lay.balloon = layCaption(c, W, H, { left, right: P.gx(bottom) - 0.04 * W, top, bottom }, 1.3);
         capBottom = lay.balloon.y + lay.balloon.h;
@@ -298,7 +357,13 @@ export const page = {
       // the hold never stops: the rays push, the eyes pan (Ken Burns), the figure pushes
       anim(push, [{ transform: "scale(1)" }, { transform: "scale(1.12)" }], 0, E, offsetMs, "linear");
       anim(pan, [{ transform: `translate(${px(0.02 * W)}, 0px) scale(1.04)` }, { transform: `translate(${px(-0.03 * W)}, ${px(0.008 * H)}) scale(1.2)` }], land1, Math.max(1, E - land1), offsetMs, "linear");
-      anim(drift, [{ transform: "none" }, { transform: `translate(${px(-0.014 * W)}, ${px(-0.01 * H)}) scale(1.045)` }], land2, Math.max(1, E - land2), offsetMs, "linear");
+      // v11 (critique A7, the moving hold): he breathes under the slow push (from his feet: the chest rises)
+      const dv = (t) => Math.min(1, Math.max(0, (t - land2) / Math.max(1, E - land2)));
+      // v12 (judge v11: the two-shot cropped his hair): the push grows him from the feet but keeps his FACE at its height
+      // (the push lifted his head ~0.03 H through the hold, into the two-shot's top edge); only the breath lifts it
+      const fy = (g.face ?? g.head).y;
+      const dAt = (_u, p, t) => { const v = dv(t), k = 1 + 0.045 * v; return `translate(${px(-0.014 * W * v)}, ${px((k - 1) * (H - fy))}) scale(${(k * (1 - 0.006 * p)).toFixed(4)}, ${(k * (1 + BREATH * p)).toFixed(4)})`; };
+      track(drift, E, offsetMs, [{ t: 0, transform: dAt(0, 0, 0) }, { t: land2, transform: dAt(0, 0, land2), easing: "linear" }, ...breathKeys(C + HITSTOP + 520, X, dAt, 2200), { t: E, transform: dAt(0, 0, E) }]);
       if (pan3) anim(pan3, [{ transform: `translate(${px(-0.02 * W)}, ${px(0.01 * H)}) scale(1.03)` }, { transform: `translate(${px(0.025 * W)}, ${px(-0.015 * H)}) scale(1.16)` }], land3, Math.max(1, E - land3), offsetMs, "linear");
       // the camera reads the page: a view per stop, a move between them, a slow push and drift through each stay; with an
       // inset it moves to it; the exit pulls out to the whole page while the page turns
@@ -325,9 +390,11 @@ export const page = {
         // v5 (judge v4: the stops were held by a push too slow to see; P1 opened on a still): a push you see on every
         // stop (8 %, a drift of 2.5 % of the width), P1 opening from a wide push-in
         // v8 (judge v7 P4: P2 and P3 still read as slow stops at 8 s): their push goes to PUSH_MAX and their drift doubles
-        const close = s.panel === "p2" || s.panel === "p3";
-        const k0 = i === 0 ? 0.9 : 1, k1 = i === 0 ? 1.1 : close ? PUSH_MAX : 1.08;
-        ck.push({ t: s.at, transform: T(s.v, k0, 0), easing: i === 0 ? "cubic-bezier(.2,.6,.3,1)" : "linear" }, { t: Math.max(s.at + 1, end), transform: T(s.v, k1, dir * (close ? 0.05 : 0.025) * W), easing: close ? "cubic-bezier(.3,0,.5,1)" : "cubic-bezier(.45,0,.2,1)" });
+        // v11: the caption's two-shot gets a gentle push drifting toward him (a bigger one would cut his head or the caption)
+        const two = s.panel === "p3" && !!shot, close = s.panel === "p2" || (s.panel === "p3" && !two);
+        const k0 = i === 0 ? 0.9 : 1, k1 = i === 0 ? 1.1 : close ? PUSH_MAX : two ? 1.035 : 1.08;
+        const dx = two ? 0.012 * W : dir * (close ? 0.05 : 0.025) * W;
+        ck.push({ t: s.at, transform: T(s.v, k0, 0), easing: i === 0 ? "cubic-bezier(.2,.6,.3,1)" : "linear" }, { t: Math.max(s.at + 1, end), transform: T(s.v, k1, dx), easing: close || two ? "cubic-bezier(.3,0,.5,1)" : "cubic-bezier(.45,0,.2,1)" });
       });
       const back = X + exitLen * 0.4;
       ck.push({ t: back, transform: T(views.page) }, { t: E, transform: T(views.page) });

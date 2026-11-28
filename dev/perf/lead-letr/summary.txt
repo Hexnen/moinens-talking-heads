@@ -1,0 +1,42 @@
+f1-gm-on-cut-in        leadMax   12.2@  -931  w(-1400..-500) 12.2@-931 12.1@-1173  | show max 6.3 drops 0 | lead spikes 12.2@-931 12.1@-1173 | warmed Y passes [["done",823]] letrWF 16/89.6ms max 15.5
+f1-gm-on-press         leadMax   12.2@  -811  w(-1400..-500) 12.2@-811  | show max 6.2 drops 0 | lead spikes 12.2@-811 | warmed Y passes [["done",925]] letrWF 16/116.5ms max 20.2
+f1-pl-on-collage       leadMax   12.1@  -979  w(-1400..-500) 12.1@-979  | show max 6.3 drops 0 | lead spikes 12.1@-979 | warmed Y passes [["done",997]] letrWF 16/147.3ms max 28.8
+f1-pl-on-press         leadMax   12.2@  -870  w(-1400..-500) 12.2@-870  | show max 6.3 drops 0 | lead spikes 12.2@-870 | warmed Y passes [["done",857]] letrWF 16/112.9ms max 27.3
+r1-gm-off-collage      leadMax   30.3@  -925  w(-1400..-500) 30.3@-925 18.2@-962 12.2@-895 12.1@-1168 12.1@-907  | show max 6.3 drops 0 | lead spikes 30.3@-925 18.2@-962 12.2@-895 12.2@-296 12.1@-1168 12.1@-907 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r1-gm-off-cut-in       leadMax   24.2@  -914  w(-1400..-500) 24.2@-914 12.2@-950 12.2@-883 12.1@-1174  | show max 6.3 drops 0 | lead spikes 24.2@-914 12.2@-950 12.2@-883 12.1@-1174 12@-296 | warmed n passes [["skip",1]] letrWF 0/0ms max 0
+r1-gm-off-press        leadMax   24.3@  -732  w(-1400..-500) 24.3@-732 18.2@-768 12.1@-1174 12.1@-708 12.1@-696  | show max 6.3 drops 0 | lead spikes 24.3@-732 18.2@-768 12.1@-1174 12.1@-708 12.1@-696 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r1-gm-on-collage       leadMax     12@  -962  w(-1400..-500) 12@-962  | show max 6.3 drops 0 | lead spikes 12@-962 | warmed Y passes [["done",886]] letrWF 16/114.2ms max 19.9
+r1-gm-on-cut-in        leadMax   12.1@ -1113  w(-1400..-500) 12.1@-1113 12.1@-871  | show max 6.3 drops 0 | lead spikes 12.1@-1113 12.1@-871 | warmed Y passes [["done",857]] letrWF 16/130.4ms max 20
+r1-gm-on-press         leadMax   12.1@ -1174  w(-1400..-500) 12.1@-1174 12.1@-828  | show max 6.3 drops 0 | lead spikes 12.1@-1174 12.1@-828 12.1@-296 | warmed Y passes [["done",909]] letrWF 16/122ms max 20
+r1-pl-off-collage      leadMax   24.2@  -883  w(-1400..-500) 24.2@-883 12.2@-926 12.2@-913 12.1@-865 12.1@-847  | show max 6.3 drops 0 | lead spikes 24.2@-883 12.2@-926 12.2@-913 12.1@-865 12.1@-847 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r1-pl-off-cut-in       leadMax   24.3@  -877  w(-1400..-500) 24.3@-877 18.1@-907 12.3@-847  | show max 6.3 drops 0 | lead spikes 24.3@-877 18.1@-907 12.3@-847 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r1-pl-off-press        leadMax   24.3@  -847  w(-1400..-500) 24.3@-847 18.1@-878 12@-823  | show max 6.3 drops 0 | lead spikes 24.3@-847 18.1@-878 12@-823 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r1-pl-on-collage       leadMax   12.1@  -979  w(-1400..-500) 12.1@-979  | show max 6.3 drops 0 | lead spikes 12.1@-979 | warmed Y passes [["done",874]] letrWF 16/113.8ms max 25.4
+r1-pl-on-cut-in        leadMax   12.2@  -943  w(-1400..-500) 12.2@-943  | show max 6.3 drops 0 | lead spikes 12.2@-943 | warmed Y passes [["done",885]] letrWF 16/116.3ms max 25.1
+r1-pl-on-press         leadMax   12.1@  -852  w(-1400..-500) 12.1@-852  | show max 6.3 drops 0 | lead spikes 12.1@-852 | warmed Y passes [["done",845]] letrWF 16/116.1ms max 25.7
+r2-gm-off-collage      leadMax   24.3@  -871  w(-1400..-500) 24.3@-871 18.2@-901 12.2@-834 12.1@-1173 12@-847  | show max 6.3 drops 0 | lead spikes 24.3@-871 18.2@-901 12.2@-834 12.1@-1173 12@-847 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r2-gm-off-cut-in       leadMax   24.1@  -852  w(-1400..-500) 24.1@-852 18.1@-883 12.1@-816 12@-1173  | show max 6.3 drops 0 | lead spikes 24.1@-852 18.1@-883 12.1@-816 12.1@-301 12@-1173 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r2-gm-off-press        leadMax   24.2@  -786  w(-1400..-500) 24.2@-786 18.1@-816 12.2@-761  | show max 6.3 drops 0 | lead spikes 24.2@-786 18.1@-816 12.2@-761 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r2-gm-on-collage       leadMax   12.2@  -967  w(-1400..-500) 12.2@-967  | show max 6.3 drops 0 | lead spikes 12.2@-967 | warmed Y passes [["done",807]] letrWF 16/106.4ms max 20
+r2-gm-on-cut-in        leadMax   12.2@  -937  w(-1400..-500) 12.2@-937 12.1@-1173  | show max 6.3 drops 0 | lead spikes 12.2@-937 12.1@-1173 | warmed Y passes [["done",899]] letrWF 16/110.2ms max 19
+r2-gm-on-press         leadMax     12@  -834  w(-1400..-500) 12@-834  | show max 6.3 drops 0 | lead spikes 12@-834 | warmed Y passes [["done",814]] letrWF 16/92.3ms max 15.7
+r2-pl-off-collage      leadMax   24.2@  -902  w(-1400..-500) 24.2@-902 18.2@-932 12.1@-877  | show max 6.3 drops 0 | lead spikes 24.2@-902 18.2@-932 12.1@-877 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r2-pl-off-cut-in       leadMax   24.2@  -925  w(-1400..-500) 24.2@-925 12.1@-956  | show max 6.3 drops 0 | lead spikes 24.2@-925 12.1@-956 | warmed n passes [["skip",1]] letrWF 0/0ms max 0
+r2-pl-off-press        leadMax   24.1@  -780  w(-1400..-500) 24.1@-780 18.2@-810 12.1@-762 12@-1179  | show max 6.3 drops 0 | lead spikes 24.1@-780 18.2@-810 12.1@-762 12@-1179 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r2-pl-on-collage       leadMax     12@  -973  w(-1400..-500) 12@-973  | show max 6.3 drops 0 | lead spikes 12@-973 | warmed Y passes [["done",912]] letrWF 16/150.9ms max 31.6
+r2-pl-on-cut-in        leadMax      0@undefined  w(-1400..-500) -  | show max 6.3 drops 0 | lead spikes  | warmed Y passes [["done",861]] letrWF 16/112ms max 25.4
+r2-pl-on-press         leadMax     12@  -876  w(-1400..-500) 12@-876  | show max 6.3 drops 0 | lead spikes 12@-876 | warmed Y passes [["done",886]] letrWF 16/114.2ms max 25.8
+r3-gm-off-collage      leadMax   24.3@  -943  w(-1400..-500) 24.3@-943 18.1@-974 12.2@-919 12.2@-901 12@-1173  | show max 6.3 drops 0 | lead spikes 24.3@-943 18.1@-974 12.2@-919 12.2@-901 12@-1173 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r3-gm-off-cut-in       leadMax   30.3@  -907  w(-1400..-500) 30.3@-907 18.1@-943 12.1@-1161 12@-804  | show max 6.3 drops 0 | lead spikes 30.3@-907 18.1@-943 12.1@-1161 12.1@-302 12@-804 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r3-gm-off-press        leadMax   24.2@  -732  w(-1400..-500) 24.2@-732 18.2@-835 12.2@-719 12.1@-1174 12@-701  | show max 6.3 drops 0 | lead spikes 24.2@-732 18.2@-835 12.2@-719 12.1@-1174 12@-701 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r3-gm-on-collage       leadMax   12.1@ -1156  w(-1400..-500) 12.1@-1156 12.1@-968 12.1@-956  | show max 6.3 drops 0 | lead spikes 12.1@-1156 12.1@-968 12.1@-956 | warmed Y passes [["done",870]] letrWF 16/97ms max 17.7
+r3-gm-on-cut-in        leadMax   12.2@  -938  w(-1400..-500) 12.2@-938 12@-1174  | show max 6.3 drops 0 | lead spikes 12.2@-938 12.1@-302 12@-1174 | warmed Y passes [["done",1036]] letrWF 16/177.4ms max 27
+r3-gm-on-press         leadMax     12@  -828  w(-1400..-500) 12@-828  | show max 6.3 drops 0 | lead spikes 12@-828 | warmed Y passes [["done",1053]] letrWF 16/169.2ms max 26.1
+r3-pl-off-collage      leadMax   24.3@  -896  w(-1400..-500) 24.3@-896 18.2@-926 12.1@-871  | show max 6.3 drops 0 | lead spikes 24.3@-896 18.2@-926 12.1@-871 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r3-pl-off-cut-in       leadMax   24.1@  -926  w(-1400..-500) 24.1@-926 18.2@-956  | show max 6.3 drops 0 | lead spikes 24.1@-926 18.2@-956 | warmed n passes [["skip",0]] letrWF 0/0ms max 0
+r3-pl-off-press        leadMax   24.1@  -847  w(-1400..-500) 24.1@-847 18.2@-877 12.1@-817  | show max 6.3 drops 0 | lead spikes 24.1@-847 18.2@-877 12.1@-817 | warmed n passes [["skip",1]] letrWF 0/0ms max 0
+r3-pl-on-collage       leadMax   12.1@  -980  w(-1400..-500) 12.1@-980  | show max 6.3 drops 0 | lead spikes 12.1@-980 | warmed Y passes [["done",867]] letrWF 16/113ms max 26.5
+r3-pl-on-cut-in        leadMax   12.1@  -943  w(-1400..-500) 12.1@-943 12@-1179  | show max 6.3 drops 0 | lead spikes 12.1@-943 12@-1179 | warmed Y passes [["done",860]] letrWF 16/111.7ms max 25.4
+r3-pl-on-press         leadMax   12.3@  -876  w(-1400..-500) 12.3@-876  | show max 6.3 drops 0 | lead spikes 12.3@-876 | warmed Y passes [["done",968]] letrWF 16/145.5ms max 30
+tr-gm-on-cut-in        leadMax   12.1@  -308  w(-1400..-500) 12@-920  | show max 6.2 drops 0 | lead spikes 12.1@-308 12.1@-296 12@-920 | warmed Y passes [["done",807]] letrWF 16/95.3ms max 16.3
+tr-pl-on-collage       leadMax   12.2@ -1173  w(-1400..-500) 12.2@-1173 12@-979  | show max 6.2 drops 0 | lead spikes 12.2@-1173 12.2@-307 12@-979 | warmed Y passes [["done",958]] letrWF 16/150.4ms max 31

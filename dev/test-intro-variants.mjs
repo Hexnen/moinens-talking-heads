@@ -143,7 +143,8 @@ const inside = (b, W, H, tol = 1) => b && b.x >= -tol && b.y >= -tol && b.x + b.
 
 /* ---------------- the choice ---------------- */
 await test("variants: four ids, cut-in the default; unknown ids play the default, the payload keeps any id-like string", () => {
-  assert.deepEqual([...V.INTRO_VARIANTS], ["cut-in", "drop", "smash", "page"]);
+  assert.deepEqual([...V.INTRO_VARIANTS].slice(0, 4), ["cut-in", "drop", "smash", "page"], "the four first, newer variants after them");
+  assert.equal(new Set(V.INTRO_VARIANTS).size, V.INTRO_VARIANTS.length, "no id twice");
   assert.equal(V.DEFAULT_VARIANT, "cut-in");
   for (const v of V.INTRO_VARIANTS) { assert.equal(V.cleanVariant(v), v); assert.equal(V.playable(v), v); }
   for (const bad of ["", "nope", "<b>", "CUT-IN", null, 7, "x".repeat(30)]) assert.equal(V.cleanVariant(bad), "");
@@ -163,7 +164,7 @@ await test("rotation: a random pick never repeats any of the last two different 
     for (const g of got) assert.ok(!last.includes(g), `${recent} -> ${g}`);
     assert.deepEqual([...got].sort(), V.INTRO_VARIANTS.filter((v) => !last.includes(v)).sort(), `${recent}: every eligible variant`);
   }
-  assert.deepEqual(new Set(rands.map((r) => V.pickVariant([], () => r))).size, 4, "no history: any");
+  assert.deepEqual(new Set(rands.map((r) => V.pickVariant([], () => r))).size, V.INTRO_VARIANTS.length, "no history: any");
   // a long simulated session: no variant twice in a row, and none of the last two again
   let recent = [];
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -174,7 +175,7 @@ await test("rotation: a random pick never repeats any of the last two different 
     seen[v] = (seen[v] ?? 0) + 1;
     recent = V.pushRecent(recent, v);
   }
-  for (const v of V.INTRO_VARIANTS) assert.ok(seen[v] > 60, `${v} played ${seen[v]} of 400`);
+  for (const v of V.INTRO_VARIANTS) assert.ok(seen[v] > 240 / V.INTRO_VARIANTS.length, `${v} played ${seen[v]} of 400`);   // 60 of 400 with four
   assert.ok(recent.length <= V.RECENT_MAX);
 });
 
@@ -214,8 +215,8 @@ await test("beats: every variant keeps the timeline's order over the whole lengt
   // v3: no shared clock: at every length each variant hits and leaves at its own time, and the exits are four lengths
   for (const ms of [2500, 4500, 8000]) {
     const b = V.INTRO_VARIANTS.map((v) => IL.variantBeats(v, ms));
-    assert.equal(new Set(b.map((x) => Math.round(x.clashMs))).size, 4, `${ms}: four hit times`);
-    assert.equal(new Set(b.map((x) => Math.round(x.endMs - x.exitMs))).size, 4, `${ms}: four exit lengths`);
+    assert.equal(new Set(b.map((x) => Math.round(x.clashMs))).size, b.length, `${ms}: every variant its own hit time`);
+    assert.equal(new Set(b.map((x) => Math.round(x.endMs - x.exitMs))).size, b.length, `${ms}: every variant its own exit length`);
   }
   const ex = (v) => { const b = IL.variantBeats(v, 4500); return b.endMs - b.exitMs; };
   assert.ok(ex("cut-in") < ex("drop") && ex("cut-in") < ex("smash") && ex("cut-in") < ex("page"), "the flight's whip is the shortest exit");
@@ -224,7 +225,7 @@ await test("beats: every variant keeps the timeline's order over the whole lengt
 /* ---------------- the scores (v3: each variant's own events over the hold) ---------------- */
 const SC = await import("../scripts/spectacle/intro-score.mjs");
 const tlOf = (v, ms, reduced = false) => T.normalizeTimeline(IL.variantBeats(v, ms, reduced), ms, reduced);
-const events = (v, sc) => (v === "cut-in" ? [...sc.passes, ...sc.boosts] : v === "drop" ? sc.shocks : v === "smash" ? [...sc.pulses, ...sc.inserts.map((s) => s.t)] : sc.stops.map((s) => s.at));
+const events = (v, sc) => (v === "cut-in" ? [...sc.passes, ...sc.boosts] : v === "drop" ? sc.shocks : v === "smash" ? [...sc.pulses, ...sc.inserts.map((s) => s.t)] : v === "page" ? sc.stops.map((s) => s.at) : sc.events ?? []);   // a newer variant: its score's own events
 
 await test("scores: every variant has its own events through the hold, more of them when longer; none in the static version", () => {
   for (const v of V.INTRO_VARIANTS) for (const pose of [false, true]) {
@@ -250,7 +251,7 @@ await test("scores: every variant has its own events through the hold, more of t
   }
   // no shared hold clock: the four variants' event times at 8 s never line up as one schedule
   const at8 = V.INTRO_VARIANTS.map((v) => events(v, SC.scoreOf(v, tlOf(v, 8000), { words: 4, pose: true, quote: true, letters: 7 })).map(Math.round).join(","));
-  assert.equal(new Set(at8).size, 4, `four schedules: ${at8.join(" | ")}`);
+  assert.equal(new Set(at8).size, at8.length, `own schedules: ${at8.join(" | ")}`);
 });
 
 await test("scores: the flight's passes never on a clock; the drop's aftershocks settle; the heart accelerates into the hit", () => {
@@ -584,11 +585,11 @@ await test("v10 impacts and looks: ONE impact grammar (slam, the figure's shadow
     assert.equal(im.frames.filter((f) => ["slam", "shadow"].includes(f.type)).length, 2, `${v}: two flash drawings (LETR's ration)`);
   }
   const panels = V.INTRO_VARIANTS.map((v) => IL.introComposition(v, 1600, 900).panel);
-  assert.equal(new Set(panels).size, 4, `four backdrops ${panels}`);
+  assert.equal(new Set(panels).size, panels.length, `own backdrops ${panels}`);
   const looks = V.INTRO_VARIANTS.map((v) => IN.VARIANT_LOOKS[v].wordLook);
   assert.ok(looks.every(Boolean), "every variant letters its words its own way");
-  for (const k of ["in", "holdKind", "out"]) assert.equal(new Set(looks.map((l) => l[k])).size, 4, `four ${k}: ${looks.map((l) => l[k])}`);
-  assert.equal(new Set(looks.map((l) => l.colors.join())).size, 4, "four word colourings");
+  for (const k of ["in", "holdKind", "out"]) assert.equal(new Set(looks.map((l) => l[k])).size, looks.length, `own ${k}: ${looks.map((l) => l[k])}`);
+  assert.equal(new Set(looks.map((l) => l.colors.join())).size, looks.length, "own word colourings");
   // the look reaches LETR (caller pins over the sound's motion row)
   for (const v of V.INTRO_VARIANTS) {
     const r = mount(pay(v), 8000), w = r.plays.filter((p) => !String(p.o.seed).startsWith("bar:"));

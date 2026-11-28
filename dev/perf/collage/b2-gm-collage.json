@@ -1,0 +1,456 @@
+{
+ "variant": "collage",
+ "info": {
+  "w": 1584,
+  "h": 892,
+  "dpr": 1,
+  "pacing": "display",
+  "len": 4500
+ },
+ "runs": [
+  {
+   "variant": "collage",
+   "endMs": 4500,
+   "tl": {
+    "enter": 180.9090909090909,
+    "clash": 543.6363636363636,
+    "exit": 4145.454545454545
+   },
+   "all": {
+    "n": 743,
+    "p50": 6.1,
+    "p95": 6.2,
+    "p99": 6.2,
+    "max": 12,
+    "drops": 1
+   },
+   "phases": {
+    "lead": {
+     "n": 195,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 24.2,
+     "max": 30.3,
+     "drops": 6
+    },
+    "enter": {
+     "n": 48,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "clash": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 552,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 12,
+     "drops": 1
+    },
+    "exit": {
+     "n": 59,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 66,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "spikes": [
+    {
+     "d": 30.3,
+     "ms": -914,
+     "ph": "lead"
+    },
+    {
+     "d": 24.2,
+     "ms": -291,
+     "ph": "lead"
+    },
+    {
+     "d": 18.1,
+     "ms": -957,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": -1163,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": -896,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": -884,
+     "ph": "lead"
+    },
+    {
+     "d": 12,
+     "ms": 2179,
+     "ph": "hold"
+    }
+   ],
+   "gl": [],
+   "loafs": [],
+   "trace": [
+    {
+     "gapMs": 544.4,
+     "top": [
+      "CrRendererMain|RunTask 544.4",
+      "CrRendererMain|ProxyMain::BeginMainFrame 544.4",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 544.4",
+      "CrRendererMain|Blink.Animate.UpdateTime 544.4",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 544.4",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 544.4",
+      "CrRendererMain|FireAnimationFrame 544.4",
+      "CrRendererMain|AsyncTask Run 544.3",
+      "CrRendererMain|v8.callFunction 544.3",
+      "CrRendererMain|FunctionCall 544.3",
+      "GpuVSyncThread|RunTask 544.2",
+      "CrRendererMain|CpuProfiler::StartProfiling 543.9",
+      "CrGpuMain|RunTask 30.7",
+      "CrGpuMain|Scheduler::RunTask 30.2"
+     ],
+     "js": []
+    },
+    {
+     "gapMs": 28.3,
+     "top": [
+      "GpuVSyncThread|RunTask 28.3",
+      "CrRendererMain|RunTask 28.2",
+      "CrRendererMain|AsyncTask Run 27.8",
+      "CrRendererMain|FireIdleCallback 27.8",
+      "CrRendererMain|v8.callFunction 27.8",
+      "CrGpuMain|RunTask 5.7",
+      "CrGpuMain|Scheduler::RunTask 5.7",
+      "CrGpuMain|GpuChannel::ExecuteDeferredRequest 3.5",
+      "CrGpuMain|GPUTask 3.5",
+      "CrGpuMain|CommandBuffer::Flush 3.5",
+      "CrGpuMain|CommandBufferStub::OnAsyncFlush 3.5",
+      "CrGpuMain|CommandBufferService:PutChanged 3.5",
+      "CrRendererMain|GetImageData 3.3",
+      "CrRendererMain|RasterImplementation::ReadbackImagePixels 3.3"
+     ],
+     "js": [
+      "inkPixels draw.mjs:148 x28",
+      "(program) :undefined x25",
+      "getImageData :undefined x11",
+      "oklchOf design.mjs:194 x5",
+      "figureOf draw.mjs:187 x4",
+      "updateTransform pixi.min.js:528 x4",
+      "unpinkRgb draw.mjs:331 x4",
+      "redSafePixels draw.mjs:311 x3",
+      "STACK x19: inkPixels@draw.mjs:148 < figureOf@draw.mjs:187 < warmBase@draw.mjs:520 < (anon)@index.mjs:738 < forStep@index.mjs:719 < (root)@:undefined",
+      "STACK x9: inkPixels@draw.mjs:148 < figPix@draw.mjs:474 < warmFigs@draw.mjs:502 < warm@index.mjs:696 < prepare@look-intro.mjs:163 < (root)@:undefined",
+      "STACK x6: getImageData@:undefined < figPix@draw.mjs:474 < warmFigs@draw.mjs:502 < warm@index.mjs:696 < prepare@look-intro.mjs:163 < (root)@:undefined"
+     ]
+    },
+    {
+     "gapMs": 18.1,
+     "top": [
+      "GpuVSyncThread|RunTask 18.1",
+      "CrRendererMain|RunTask 18.1",
+      "CrRendererMain|TimerBase::run 17.7",
+      "CrRendererMain|TimerFire 17.7",
+      "CrRendererMain|AsyncTask Run 17.7",
+      "CrRendererMain|v8.callFunction 17.7",
+      "CrRendererMain|FunctionCall 17.6",
+      "CrRendererMain|Document::UpdateStyleAndLayout 12.0",
+      "CrRendererMain|Blink.ForcedStyleAndLayout.UpdateTime 12.0",
+      "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 12.0",
+      "CrRendererMain|Blink.Layout.UpdateTime 10.6",
+      "CrRendererMain|LocalFrameView::layout 10.6",
+      "CrRendererMain|Layout 10.6",
+      "CrRendererMain|LocalFrameView::performLayout 10.3"
+     ],
+     "js": [
+      "animate :undefined x238",
+      "(program) :undefined x45",
+      "(idle) :undefined x17",
+      "layName intro-v-collage.mjs:93 x5",
+      "packInterleavedGeometry pixi.min.js:347 x3",
+      "updateTransform pixi.min.js:528 x2",
+      "calculateVertices pixi.min.js:528 x1",
+      "(anon) ripples.mjs:79 x1",
+      "STACK x238: animate@:undefined < make@intro-kit.mjs:50 < step@intro-kit.mjs:61 < drainAnimations@intro-kit.mjs:58 < mount@look-intro.mjs:250 < mount@player.mjs:222 < (anon)@player.mjs:218",
+      "STACK x5: layName@intro-v-collage.mjs:93 < layoutText@intro-v-collage.mjs:234 < mount@intro-v-collage.mjs:156 < mountIntro@look-intro.mjs:50 < mount@look-intro.mjs:250 < mount@player.mjs:222 < (anon)@player.mjs:218",
+      "STACK x2: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528"
+     ]
+    },
+    {
+     "gapMs": 16.5,
+     "top": [
+      "GpuVSyncThread|RunTask 16.5",
+      "CrRendererMain|RunTask 16.4",
+      "CrRendererMain|AsyncTask Run 15.5",
+      "CrRendererMain|FireIdleCallback 15.5",
+      "CrRendererMain|v8.callFunction 15.5",
+      "CrRendererMain|FunctionCall 15.5",
+      "CrGpuMain|RunTask 9.2",
+      "CrGpuMain|Scheduler::RunTask 4.6",
+      "CrGpuMain|GpuChannel::ExecuteDeferredRequest 3.1",
+      "CrGpuMain|GPUTask 3.1",
+      "CrGpuMain|CommandBuffer::Flush 3.1",
+      "CrGpuMain|CommandBufferStub::OnAsyncFlush 3.1",
+      "CrGpuMain|CommandBufferService:PutChanged 3.1",
+      "CrRendererMain|GetImageData 3.0"
+     ],
+     "js": [
+      "(program) :undefined x77",
+      "layRibbon intro-kit.mjs:724 x8",
+      "updateTransform pixi.min.js:528 x6",
+      "render pixi.min.js:528 x4",
+      "(idle) :undefined x4",
+      "_renderWithCulling pixi.min.js:528 x3",
+      "calculateVertices pixi.min.js:528 x2",
+      "bufferSubData :undefined x2",
+      "STACK x8: layRibbon@intro-kit.mjs:724 < titleBoxAhead@intro-kit.mjs:770 < prepare@look-intro.mjs:163 < (root)@:undefined",
+      "STACK x5: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528",
+      "STACK x2: render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528"
+     ]
+    },
+    {
+     "gapMs": 14.8,
+     "top": [
+      "GpuVSyncThread|RunTask 14.8",
+      "CrRendererMain|RunTask 14.7",
+      "CrRendererMain|v8.callFunction 14.2",
+      "CrRendererMain|FunctionCall 14.1",
+      "CrRendererMain|GetImageData 9.1",
+      "CrRendererMain|ProxyMain::BeginMainFrame 8.9",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 8.5",
+      "CrRendererMain|Blink.Animate.UpdateTime 8.5",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 8.5",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 8.4",
+      "CrRendererMain|FireAnimationFrame 8.4",
+      "CrRendererMain|AsyncTask Run 8.4",
+      "CrGpuMain|RunTask 6.1",
+      "CrGpuMain|Scheduler::RunTask 6.1"
+     ],
+     "js": [
+      "(program) :undefined x23",
+      "getImageData :undefined x12",
+      "updateTransform pixi.min.js:528 x4",
+      "drawImage :undefined x4",
+      "render pixi.min.js:528 x3",
+      "setTransform :undefined x3",
+      "update pixi.min.js:528 x1",
+      "getStackLength pixi.min.js:421 x1",
+      "STACK x8: getImageData@:undefined < rasterNow@index.mjs:457 < paint@index.mjs:428 < feed@index.mjs:658 < play@index.mjs:584 < call@impact-ahead.mjs:21 < (anon)@look-intro.mjs:236",
+      "STACK x4: getImageData@:undefined < rasterNow@index.mjs:457 < paint@index.mjs:428 < loop@index.mjs:537 < (anon)@index.mjs:643 < (root)@:undefined",
+      "STACK x3: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528"
+     ]
+    }
+   ],
+   "wall": [
+    1795813449919,
+    1795813463090
+   ],
+   "warmState": "v5|Chromium/158.0.8127.37,Not.A/Brand/24.0.0.0,Google Chrome/158.0.8127.37|ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  {
+   "variant": "collage",
+   "endMs": 4500,
+   "tl": {
+    "enter": 180.9090909090909,
+    "clash": 543.6363636363636,
+    "exit": 4145.454545454545
+   },
+   "all": {
+    "n": 743,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 6.2,
+    "drops": 0
+   },
+   "phases": {
+    "lead": {
+     "n": 203,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 12,
+     "max": 12.3,
+     "drops": 3
+    },
+    "enter": {
+     "n": 49,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "clash": {
+     "n": 82,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 554,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "exit": {
+     "n": 58,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 67,
+     "p50": 6,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "spikes": [
+    {
+     "d": 12.3,
+     "ms": -495,
+     "ph": "lead"
+    },
+    {
+     "d": 12.2,
+     "ms": -961,
+     "ph": "lead"
+    },
+    {
+     "d": 12,
+     "ms": -973,
+     "ph": "lead"
+    }
+   ],
+   "gl": [],
+   "loafs": [],
+   "wall": [
+    1795813465600,
+    1795813472130
+   ],
+   "warmState": "v5|Chromium/158.0.8127.37,Not.A/Brand/24.0.0.0,Google Chrome/158.0.8127.37|ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  {
+   "variant": "collage",
+   "endMs": 4500,
+   "tl": {
+    "enter": 180.9090909090909,
+    "clash": 543.6363636363636,
+    "exit": 4145.454545454545
+   },
+   "all": {
+    "n": 743,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 12.1,
+    "drops": 1
+   },
+   "phases": {
+    "lead": {
+     "n": 204,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 2
+    },
+    "enter": {
+     "n": 49,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "clash": {
+     "n": 82,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 553,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 1
+    },
+    "exit": {
+     "n": 58,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 67,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "spikes": [
+    {
+     "d": 12.1,
+     "ms": -979,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": -967,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": 3338,
+     "ph": "hold"
+    }
+   ],
+   "gl": [],
+   "loafs": [],
+   "wall": [
+    1795813474634,
+    1795813481164
+   ],
+   "warmState": "v5|Chromium/158.0.8127.37,Not.A/Brand/24.0.0.0,Google Chrome/158.0.8127.37|ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  }
+ ],
+ "loadWall": 1795813449899
+}

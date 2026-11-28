@@ -31,6 +31,9 @@
 // `wordMs` / `full` (the quote: it pops, its words' spacing, when the whole of it stands), and its own event lists. The
 // static version (reduced) has none of them.
 import { lengthShare } from "./vs-layout.mjs";
+import { superScore } from "./intro-super.mjs";   // the "super" variant's score (its own pure file)
+import { COLLAGE_BEATS, collageScore } from "./intro-collage.mjs";   // the "collage" variant's beats and score (its own pure file)
+import { pressScore } from "./intro-press.mjs";   // the "press" variant's score (its own pure file)
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const R = Math.round;
@@ -44,10 +47,12 @@ export const SCORE_BEATS = Object.freeze({
   // growing with the length (a longer intro gets more hold events, not a longer wait)
   drop: { enter: [270, 80], clash: [620, 140, 0.24], exit: [380, 100] },          // v10: the floor gives way, faster than the entrance
   smash: { enter: [150, 0], clash: [680, 300, 0.22], exit: [620, 240] },          // the build; the end card flatlines
-  page: { enter: [300, 100], clash: [680, 240, 0.21], exit: [580, 240] }          // the page turns
+  page: { enter: [300, 100], clash: [680, 240, 0.21], exit: [580, 240] },         // the page turns
+  press: { enter: [260, 60], clash: [560, 220, 0.23], exit: [400, 120] },         // intro-press.mjs PRESS_BEATS: the plates register on the hit
+  super: { enter: [200, 60], clash: [820, 220, 0.28], exit: [460, 140] }          // the build and the rush; the dolly through (= intro-super SUPER_BEATS)
 });
 export function scoreBeats(id, tableMs, reduced = false) {
-  const b = SCORE_BEATS[id] ?? SCORE_BEATS["cut-in"];
+  const b = id === "collage" ? COLLAGE_BEATS : SCORE_BEATS[id] ?? SCORE_BEATS["cut-in"];
   const T = Math.max(0, Number(tableMs) || 0), k = lengthShare("intro", T);
   const clashMs = Math.min(b.clash[0] + b.clash[1] * k, T * b.clash[2]);
   const exitMs = reduced ? T : Math.max(clashMs, T - (b.exit[0] + b.exit[1] * k));
@@ -360,9 +365,12 @@ export function pageScore(tl, { words = 0, pose = false, quote = true } = {}) {
 
 /** The score of a variant id (an unknown id: the cut-in's). opts: { words, pose, quote, letters } */
 export function scoreOf(id, tl, opts = {}) {
+  if (id === "collage") return collageScore(tl, opts);
   if (id === "drop") return dropScore(tl, opts);
   if (id === "smash") return smashScore(tl, opts);
   if (id === "page") return pageScore(tl, opts);
+  if (id === "press") return pressScore(tl, opts);
+  if (id === "super") return superScore(tl, opts);
   return cutInScore(tl, opts);
 }
 

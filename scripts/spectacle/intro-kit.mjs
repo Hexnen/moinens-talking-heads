@@ -15,7 +15,7 @@ import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { impactAhead, adoptLayer } from "./impact-ahead.mjs";
 import { suggestColors } from "./color-sample.mjs";
-import { INTRO, fitTitle, fitKicker, kickLeft, fitQuote, placeBalloonSide, balloonShape, balloonTail, faceFromPixels } from "./intro-layout.mjs";
+import { INTRO, fitTitle, fitKicker, kickLeft, fitQuote, placeBalloonSide, balloonShape, balloonTail, faceFromPixels, eyeLineFromPixels } from "./intro-layout.mjs";
 
 export const INK = "#0b0d16", PAPER = "#fffdf3";
 export const EASE_OUT = "cubic-bezier(.16,1,.3,1)";
@@ -105,6 +105,27 @@ export function faceOf(pic, cut) {
   } catch { f = null; }
   faces.set(pic.bitmap, f);
   return f;
+}
+/* v12 (dev/intro-variants-v12.md, defect 1), opt-in: the eyes of a picture that fills its frame (intro-layout
+   eyeLineFromPixels), from its own 192 px copy scaled at high quality (the 128 px copy above is scaled at the browser's
+   default, close to nearest-pixel: its small features move from browser to browser). Cached per bitmap.
+   -> { u, v } shares of the picture, or null (keep the face point). */
+const eyesMemo = new WeakMap();
+export function eyesOf(pic) {
+  if (!pic?.bitmap) return null;
+  if (eyesMemo.has(pic.bitmap)) return eyesMemo.get(pic.bitmap);
+  let e = null;
+  try {
+    const k = 192 / Math.max(pic.w, pic.h), nw = Math.max(2, Math.round(pic.w * k)), nh = Math.max(2, Math.round(pic.h * k));
+    const c = new OffscreenCanvas(nw, nh), x = c.getContext("2d", { willReadFrequently: true });
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+    x.drawImage(pic.bitmap, 0, 0, nw, nh);
+    const d = x.getImageData(0, 0, nw, nh).data, f = faceFromPixels(d, nw, nh), l = eyeLineFromPixels(d, nw, nh, f);
+    e = l ? { u: l.u, v: l.v } : null;
+    c.width = 0;
+  } catch { e = null; }
+  eyesMemo.set(pic.bitmap, e);
+  return e;
 }
 /** The face point in CSS px for a figure geometry (its head estimate when no face is found or it falls outside the
  *  drawn part). */
@@ -575,26 +596,42 @@ export const ahead = impactAhead();
    but it moved LETR's shadow drawing to the CPU (a steady 16-17 ms raster in the lead). The read-backs of it happen in
    the prepare's idle slots instead (look-intro: I.warmFor, I.warm), early and once per kept stand-in.
    It is KEPT per picture and rest box (standKey), not per show: LETR keeps the art it works out per picture element, so
-   the next show of the same figure in the same window reads nothing again. At most STAND_MAX are kept (oldest out). */
-const STAND_MAX = 4;
+   the next show of the same figure in the same window reads nothing again. At most STAND_MAX are kept (oldest out).
+   Lead LETR (dev/intro-perf-lead-letr.md): the stand-in's PIXELS depend only on the picture, its crop and the canvas size
+   (the long side is always 256, the box keeps the crop's aspect), never on the box's place: the key holds only those, and
+   a kept stand-in is moved to the box asked for (standAt). So one stand-in (and LETR's art of it, 25-45 ms of pixel work
+   on a real pose) serves every variant and window size, and stand-warm.mjs can make it at world load. A picture named
+   with nameBitmap(pic, url) is keyed by its url, so the same file decoded again (cache trimmed) still finds it. */
+const STAND_MAX = 12;
 const stands = new Map();   // standKey -> host (insertion order = age)
 const bitmapIds = new WeakMap();
+const bitmapUrls = new WeakMap();
 let bitmapSeq = 0;
+/** The picture `pic` was decoded from `url` (decoding is deterministic: the same file gives the same pixels). */
+export const nameBitmap = (pic, url) => { if (pic?.bitmap && typeof url === "string" && url) bitmapUrls.set(pic.bitmap, url); };
+const standSize = (g) => { const k = Math.min(1, 256 / Math.max(1, g.w, g.h)); return [Math.max(2, Math.round(g.w * k)), Math.max(2, Math.round(g.h * k))]; };
 export const standKey = (pic, g) => {
-  let id = bitmapIds.get(pic.bitmap);
+  let id = bitmapUrls.has(pic.bitmap) ? `u:${bitmapUrls.get(pic.bitmap)}` : bitmapIds.get(pic.bitmap);
   if (!id) { id = ++bitmapSeq; bitmapIds.set(pic.bitmap, id); }
-  return `${id}|${[g.sx, g.sy, g.sw, g.sh, g.x, g.y, g.w, g.h].map((v) => Math.round(v * 4) / 4).join(",")}`;
+  return `${id}|${[g.sx, g.sy, g.sw, g.sh].map((v) => Math.round(v * 4) / 4).join(",")}|${standSize(g).join("x")}`;
 };
+/** Put a stand-in canvas at the box g (window px). */
+export function standAt(c, g) {
+  if (!c?.style || !g) return;
+  Object.assign(c.style, { position: "absolute", left: px(g.x), top: px(g.y), width: px(g.w), height: px(g.h) });
+}
+/** Is a stand-in for this picture and crop kept already? */
+export const hasStand = (pic, g) => { const h = pic?.bitmap && g ? stands.get(standKey(pic, g)) : null; return !!(h?.isConnected && h.firstChild?.width); };
 export function standIn(showId, pic, g) {
   if (showId == null || g?.kind !== "cut" || !pic?.bitmap || !globalThis.document?.body) return null;
   const key = standKey(pic, g), had = stands.get(key);
-  if (had?.isConnected && had.firstChild?.width) { stands.delete(key); stands.set(key, had); return had.firstChild; }
+  if (had?.isConnected && had.firstChild?.width) { stands.delete(key); stands.set(key, had); standAt(had.firstChild, g); return had.firstChild; }
   if (had) dropStand(key);
   try {
-    const k = Math.min(1, 256 / Math.max(1, g.w, g.h)), c = document.createElement("canvas");
-    c.width = Math.max(2, Math.round(g.w * k)); c.height = Math.max(2, Math.round(g.h * k));
+    const [cw, ch] = standSize(g), c = document.createElement("canvas");
+    c.width = cw; c.height = ch;
     c.getContext("2d").drawImage(pic.bitmap, g.sx, g.sy, g.sw, g.sh, 0, 0, c.width, c.height);
-    Object.assign(c.style, { position: "absolute", left: px(g.x), top: px(g.y), width: px(g.w), height: px(g.h) });
+    standAt(c, g);
     const host = el("div", "mth-in-standin");
     host.setAttribute("aria-hidden", "true");
     Object.assign(host.style, { position: "fixed", left: "0px", top: "0px", width: "0px", height: "0px", visibility: "hidden", pointerEvents: "none" });
@@ -634,6 +671,33 @@ export function contactKeys(C, { squash = [1.08, 0.9], over = [0.96, 1.05], hold
     { t: C + hold + settle * 0.35, transform: sc(over), easing: EASE_OUT },
     { t: C + hold + settle, transform: sc([1, 1]) }
   ];
+}
+/* v11 (dev/intro-variants-v11.md, critique A7): the MOVING HOLD, opt-in for a variant's own planes. One continuous camera
+   travel from the release of the hit to the exit (out of the hit a little faster, never stopping), each plane at its own
+   rate (far slow, near fast: parallax), and the figure breathing. Pure keys for track(). */
+/** The hold's travel 0..1 at t between a (the release) and b (the exit): a steady glide blended with an ease-out, so its
+ *  speed falls from the hit but never reaches zero before b. */
+export function holdU(t, a, b) {
+  if (!(b > a)) return t >= b ? 1 : 0;
+  const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
+  return 0.6 * u + 0.4 * (1 - (1 - u) ** 2);
+}
+/** Keys sampling f(u) (a transform string) from a to b every `step` ms (linear between: the glide's curve), u = holdU. */
+export function glideKeys(a, b, f, step = 240) {
+  if (!(b > a)) return [];
+  const n = Math.max(1, Math.ceil((b - a) / step)), out = [];
+  for (let i = 0; i <= n; i++) { const t = a + ((b - a) * i) / n; out.push({ t, transform: f(holdU(t, a, b), t), easing: "linear" }); }
+  return out;
+}
+/** Breathing keys from a to b: rest at a, then in / out every period / 2 (sine-like ease), back to rest by b; f(u, p, t)
+ *  makes the transform at glide share u and breath p (0 rest .. 1 full in) at t. */
+export function breathKeys(a, b, f, period = 2200) {
+  if (!(b > a)) return [];
+  const half = Math.max(200, period / 2), out = [{ t: a, transform: f(0, 0, a), easing: "cubic-bezier(.45,0,.55,1)" }];
+  let t = a + half, i = 1;
+  for (; t + half <= b; t += half, i++) out.push({ t, transform: f(holdU(t, a, b), i % 2, t), easing: "cubic-bezier(.45,0,.55,1)" });
+  out.push({ t: b, transform: f(1, 0, b), easing: "linear" });
+  return out;
 }
 /** The hit's print and light on the figure (a cut-out only), inside its element: a MISREGISTERED accent copy behind it for
  *  the release frames (the print slipping on the blow), and one SPECULAR SWEEP clipped to his own alpha (a paper-white

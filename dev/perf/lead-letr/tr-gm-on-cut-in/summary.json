@@ -1,0 +1,109 @@
+[
+ {
+  "variant": "cut-in",
+  "runs": [
+   {
+    "run": "cold",
+    "all": {
+     "n": 744,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "clash": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "top": [
+     {
+      "d": 12.1,
+      "ms": -308,
+      "ph": "lead"
+     },
+     {
+      "d": 12.1,
+      "ms": -296,
+      "ph": "lead"
+     },
+     {
+      "d": 12,
+      "ms": -920,
+      "ph": "lead"
+     }
+    ],
+    "trace": [
+     {
+      "gapMs": 12.3,
+      "top": [
+       "GpuVSyncThread|RunTask 12.3",
+       "CrRendererMain|RunTask 9.0",
+       "CrRendererMain|TimerBase::run 8.6",
+       "CrRendererMain|TimerFire 8.6",
+       "CrRendererMain|AsyncTask Run 8.6",
+       "CrRendererMain|v8.callFunction 8.6",
+       "CrRendererMain|FunctionCall 8.6",
+       "CrRendererMain|Document::UpdateStyleAndLayout 2.5",
+       "CrRendererMain|Blink.ForcedStyleAndLayout.UpdateTime 2.5",
+       "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 2.5",
+       "CrGpuMain|RunTask 2.1",
+       "CrGpuMain|Scheduler::RunTask 2.1",
+       "CrRendererMain|Blink.Style.UpdateTime 1.2",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 1.2"
+      ],
+      "js": [
+       "animate :undefined x80",
+       "(program) :undefined x36",
+       "(idle) :undefined x18",
+       "updateTransform pixi.min.js:528 x2",
+       "render pixi.min.js:528 x2",
+       "layRibbon intro-kit.mjs:761 x2",
+       "applyPose pin.mjs:205 x1",
+       "_render pixi.min.js:928 x1",
+       "STACK x76: animate@:undefined < make@intro-kit.mjs:50 < step@intro-kit.mjs:61 < drainAnimations@intro-kit.mjs:58 < mount@look-intro.mjs:260 < mount@player.mjs:236 < (anon)@player.mjs:232",
+       "STACK x4: animate@:undefined < mount@player.mjs:236 < (anon)@player.mjs:232 < (root)@:undefined",
+       "STACK x2: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528"
+      ]
+     },
+     {
+      "gapMs": 10.9,
+      "top": [
+       "GpuVSyncThread|RunTask 10.9",
+       "CrRendererMain|RunTask 10.8",
+       "CrRendererMain|ProxyMain::BeginMainFrame 10.8",
+       "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 10.4",
+       "CrRendererMain|Blink.Animate.UpdateTime 10.4",
+       "CrRendererMain|PageAnimator::serviceScriptedAnimations 10.4",
+       "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 10.4",
+       "CrRendererMain|FireAnimationFrame 10.4",
+       "CrRendererMain|AsyncTask Run 10.4",
+       "CrRendererMain|v8.callFunction 10.3",
+       "CrRendererMain|FunctionCall 10.3",
+       "CrGpuMain|RunTask 7.6",
+       "CrGpuMain|Scheduler::RunTask 7.6",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 7.1"
+      ],
+      "js": [
+       "(program) :undefined x22",
+       "(idle) :undefined x4",
+       "setTransform :undefined x4",
+       "updateTransform pixi.min.js:528 x2",
+       "render pixi.min.js:528 x2",
+       "_renderWithCulling pixi.min.js:528 x2",
+       "play index.mjs:584 x1",
+       "periodNow view-smooth.mjs:142 x1",
+       "STACK x3: setTransform@:undefined < paint@index.mjs:428 < loop@index.mjs:537 < (anon)@index.mjs:643 < (root)@:undefined",
+       "STACK x1: play@index.mjs:584 < call@impact-ahead.mjs:21 < (anon)@look-intro.mjs:245 < (anon)@impact-ahead.mjs:63 < (root)@:undefined",
+       "STACK x1: periodNow@view-smooth.mjs:142 < ticker._tick@view-smooth.mjs:120 < (root)@:undefined"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+]

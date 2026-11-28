@@ -27,15 +27,18 @@ import { introPalette, separatePanel, introText, introComposition, ribbonAt, var
 import { scoreOf } from "./intro-score.mjs";
 import { playable } from "./intro-variants.mjs";
 import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
-  ahead, menace, menaceOpts, figureTones, standIn, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
+  ahead, menace, menaceOpts, figureTones, standIn, standAt, nameBitmap, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
 import { dropIn } from "./intro-v-drop.mjs";
 import { smash } from "./intro-v-smash.mjs";
 import { page } from "./intro-v-page.mjs";
+import { superMove } from "./intro-v-super.mjs";
+import { collage } from "./intro-v-collage.mjs";
+import { press } from "./intro-v-press.mjs";
 
 /** The variants' looks by id (intro-variants.mjs INTRO_VARIANTS). */
-export const VARIANT_LOOKS = Object.freeze({ "cut-in": cutIn, drop: dropIn, smash, page });
+export const VARIANT_LOOKS = Object.freeze({ "cut-in": cutIn, drop: dropIn, smash, page, collage, super: superMove, press });
 const variantOf = (p) => VARIANT_LOOKS[playable(p?.variant)] ?? cutIn;
 const wordsOf = (p) => (p?.quote ? p.quote.split(/\s+/).filter(Boolean) : []);
 /** The variant's own score (intro-score.mjs): its events over the whole show, from the timeline and the texts. */
@@ -50,6 +53,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
   showClock(ctx.startPage);                                                  // v7 perf: every animation on the show's clock
   const V = variantOf(p);
   const posePic = picOf(ctx, p.pose), pic = posePic ?? picOf(ctx, p.img);     // ctx.picture may wrap anew per call
+  nameBitmap(posePic, p.pose); if (!posePic) nameBitmap(pic, p.img);            // the stand-in kept by file (dev/intro-perf-lead-letr.md)
   // v10 (critique A5): the panel in the own colour, deepened until the figure separates from it (prepare: the same)
   const pal = separatePanel(introPalette(p.color, p.color2), figureTones(pic));
   const { main, kicker } = introText(p);                                     // the name big, the title on the plate
@@ -169,11 +173,12 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const load = async (url) => (!url || /\.svg([?#]|$)/i.test(url) ? null : await warm(url));
   const posePic = await load(payload.pose);
   const pic = posePic ?? (await load(payload.img));
+  nameBitmap(posePic, payload.pose); if (!posePic) nameBitmap(pic, payload.img);   // the stand-in kept by file: stand-warm.mjs made it at load (dev/intro-perf-lead-letr.md)
   const comp = introComposition(V.id, W, H, { quote: wordsOf(payload).length > 0 });
   const g = figureGeom(pic, W, H, comp), pal = separatePanel(introPalette(payload.color, payload.color2), figureTones(pic));
   if (posePic) alphaOf(posePic);                                                // the rumble words' free-space mask
   if (pic) figureTones(pic);                                                    // v7: the impact's colours dodge the figure's
-  for (const s of V.surfaces(W, H, pal, comp, g, pic)) {
+  for (const s of V.surfaces(W, H, pal, comp, g, pic, !!posePic)) {   // v12: + posed (page's eye close-up without a pose)
     for (let done = false; !done;) { await idle(); if (late()) return; done = surfaceStep(s.key, s.w, s.h, s.painters, s.stripes); claimSurface(s.key, showId); }
   }
   if (pic) {
@@ -181,6 +186,13 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
     if (late()) return;
     const fig = figureCanvas(pic, g, pal.accent, dpr, null, V.dupDir);
     if (V.warm && !reduced) { await idle(); if (late()) return; V.warm(fig, pal); }   // a variant's own copies of the figure (cut-in: the afterimages)
+  }
+  // a variant's own layout made ahead (collage: its tile name on a hidden copy; dev/intro-perf-collage.md), opt-in
+  if (V.ahead && !reduced) {
+    await idle(); if (late()) return;
+    let more = null;
+    try { more = V.ahead({ W, H, payload, pal, comp }); } catch { /* the mount lays it out */ }
+    if (typeof more === "function") { await idle(); try { more(!late()); } catch { /* the mount lays it out */ } if (late()) return; }
   }
   const tl = normalizeTimeline(variantBeats(V.id, tableMs, reduced), tableMs, reduced);
   // the sound words (the pose's, and v5 the variant's own without a pose: a boost's boom, a debris rock, a heartbeat):
@@ -232,6 +244,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
     await idle();
   }
   callBeforeStart(startPage, () => {
+    if (spec.subject !== box) standAt(spec.subject, V.standGeom ? V.standGeom(g, W, H, comp) : g);   // one stand-in serves every box: this show's
     ahead.call(showId, I, spec, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
   });
 }

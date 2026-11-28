@@ -1,0 +1,46 @@
+{
+ "firstPiece": null,
+ "tPlay": 14871,
+ "tEnd": 21406,
+ "busyFrom": 15273,
+ "busyTo": 20871,
+ "piecesDuringShow": [],
+ "piecesTotal": 0,
+ "passes": [
+  {
+   "at": 14852,
+   "end": 14852,
+   "result": "skip"
+  }
+ ],
+ "done": 0,
+ "leadSpikes": [
+  {
+   "d": 24.3,
+   "ms": -191,
+   "ph": "lead"
+  },
+  {
+   "d": 24.1,
+   "ms": -930,
+   "ph": "lead"
+  },
+  {
+   "d": 12.1,
+   "ms": -179,
+   "ph": "lead"
+  },
+  {
+   "d": 12.1,
+   "ms": -167,
+   "ph": "lead"
+  },
+  {
+   "d": 12,
+   "ms": -960,
+   "ph": "lead"
+  }
+ ],
+ "showMax": 6.3,
+ "log": []
+}

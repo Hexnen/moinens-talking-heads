@@ -1,0 +1,244 @@
+{
+ "variant": "logo",
+ "info": {
+  "w": 1584,
+  "h": 892,
+  "dpr": 1,
+  "pacing": "display",
+  "len": 3000
+ },
+ "runs": [
+  {
+   "variant": "logo",
+   "here": true,
+   "endMs": 10000,
+   "before": {
+    "warmed": "systems/invincible/assets/invincible-logo.webp|1584x892",
+    "made": true
+   },
+   "all": {
+    "n": 1651,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 12,
+    "drops": 1
+   },
+   "phases": {
+    "lead": {
+     "n": 206,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "dark": {
+     "n": 387,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12,
+     "drops": 1
+    },
+    "impact": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "rally": {
+     "n": 396,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hit": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 528,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "exit": {
+     "n": 174,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 74,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.3,
+     "max": 6.3,
+     "drops": 0
+    }
+   },
+   "renderCpu": {
+    "n": 1651,
+    "p50": 0.1,
+    "p95": 0.1,
+    "p99": 0.2,
+    "max": 0.3,
+    "drops": 0
+   },
+   "spikes": [
+    {
+     "d": 12,
+     "ms": 699,
+     "ph": "dark"
+    }
+   ],
+   "loafs": [],
+   "sound": {
+    "lastSound": {
+     "when": 2.9541079999999997,
+     "offset": 0,
+     "at": 2.552,
+     "startPage": 19470.799999952316,
+     "page": 19022.5
+    },
+    "soundLagMs": -0.3,
+    "ctxState": "running",
+    "outputLatency": 0.04
+   },
+   "gl": {
+    "floatRT": true,
+    "size": [
+     1584,
+     892
+    ],
+    "lost": false
+   }
+  },
+  {
+   "variant": "logo",
+   "here": true,
+   "endMs": 10000,
+   "before": {
+    "warmed": "systems/invincible/assets/invincible-logo.webp|1584x892",
+    "made": true
+   },
+   "all": {
+    "n": 1652,
+    "p50": 6.1,
+    "p95": 6.2,
+    "p99": 6.2,
+    "max": 6.2,
+    "drops": 0
+   },
+   "phases": {
+    "lead": {
+     "n": 206,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "dark": {
+     "n": 388,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "impact": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "rally": {
+     "n": 396,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hit": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 528,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "exit": {
+     "n": 174,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 74,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "renderCpu": {
+    "n": 1652,
+    "p50": 0,
+    "p95": 0.1,
+    "p99": 0.2,
+    "max": 0.2,
+    "drops": 0
+   },
+   "spikes": [],
+   "loafs": [],
+   "sound": {
+    "lastSound": {
+     "when": 17.540530999999998,
+     "offset": 0,
+     "at": 17.141333333333332,
+     "startPage": 34056.799999952316,
+     "page": 33607.90000009537
+    },
+    "soundLagMs": -0.3,
+    "ctxState": "running",
+    "outputLatency": 0.04
+   },
+   "gl": {
+    "floatRT": true,
+    "size": [
+     1584,
+     892
+    ],
+    "lost": false
+   }
+  }
+ ]
+}

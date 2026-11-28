@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Logo intro render rig</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+// Offline rig for the logo intro (dev/render-logo.mjs drives it): the real renderer, drawn at exact times, read back.
+import { createLogoRenderer, glintsOf } from "/modules/moinens-talking-heads/scripts/spectacle/logo-gl.mjs";
+import { pickGlints } from "/modules/moinens-talking-heads/scripts/spectacle/logo-score.mjs";
+const q = new URLSearchParams(location.search);
+const W = Number(q.get("w") || 1600), H = Number(q.get("h") || 900), src = q.get("logo") || "/systems/invincible/assets/invincible-logo.webp";
+const c = document.getElementById("c");
+c.style.width = W + "px"; c.style.height = H + "px";
+const R = createLogoRenderer(c);
+R.setSize(W, H);
+window.__info = { floatRT: R.floatRT, gpu: (() => { const gl = R.gl, e = gl.getExtension("WEBGL_debug_renderer_info"); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); })() };
+const blob = await (await fetch(src)).blob();
+const bmp = await createImageBitmap(blob, { premultiplyAlpha: "none" });
+R.setLogo(bmp, await glintsOf(bmp, pickGlints));
+await R.ready();
+// over black, as the show sits over a dark table (the canvas itself is premultiplied with the show's opacity)
+const out = Object.assign(document.createElement("canvas"), { width: W, height: H }), x = out.getContext("2d");
+window.renderAt = async (t) => { R.render(t); x.fillStyle = "#000"; x.fillRect(0, 0, W, H); x.drawImage(c, 0, 0); return out.toDataURL("image/png"); };
+window.__ready = true;
+</script></body></html>

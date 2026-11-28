@@ -14,22 +14,30 @@
 // hitEl = his stretch in the fall, the contact, the shifts; drift = a slow sink; title = its fall and contact; plate = a
 // stamp; dust = one throw; balloon = the pop and the exit; stage = the jolt; cam = one slow push.
 import { lengthShare } from "./vs-layout.mjs";
-import { el, svgEl, px, anim, track, once, EASE_OUT, EASE_IN, smearEdge, smearPlay, ribbonEls, ribbonSpan, ribbonBw, layRibbon, INK, PAPER,
-  balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, surfaceCanvas, panelSpec, mouthOf, layerEl } from "./intro-kit.mjs";
+import { el, svgEl, px, anim, track, once, EASE_OUT, EASE_IN, smearEdge, smearPlay, ribbonEls, ribbonSpan, ribbonBw, layRibbon, PAPER,
+  balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, glideKeys, breathKeys, surfaceCanvas, panelSpec, mouthOf, layerEl } from "./intro-kit.mjs";
 
 const FALL = "cubic-bezier(.55,0,.9,.45)";   // accelerating: a fall, not a slide
 const OUT = "cubic-bezier(.6,0,.95,.5)";     // the drop through the floor: faster still
 
-/** The ink dust thrown along the floor from his feet: two tapered plumes (left, right), the panel's own light tone with an ink keyline (it2: solid ink read as two black ovals),
- *  one svg in a box w x h centred on the contact (its own px). Pure geometry: -> { left, right } path data. */
-export function dustPlumes(w, h) {
-  const cx = w / 2, by = h * 0.86, top = h * 0.12;
-  const side = (s) => {
-    const x0 = cx + s * w * 0.05, x1 = cx + s * w * 0.5;
-    return `M ${x0.toFixed(1)} ${by.toFixed(1)} C ${(x0 + s * w * 0.1).toFixed(1)} ${(top + h * 0.1).toFixed(1)} ${(x0 + s * w * 0.3).toFixed(1)} ${top.toFixed(1)} ${x1.toFixed(1)} ${(by - h * 0.32).toFixed(1)}`
-      + ` C ${(x1 - s * w * 0.06).toFixed(1)} ${(by - h * 0.12).toFixed(1)} ${(x1 - s * w * 0.14).toFixed(1)} ${by.toFixed(1)} ${(x1 - s * w * 0.2).toFixed(1)} ${by.toFixed(1)} Z`;
-  };
-  return { left: side(-1), right: side(1) };
+/** v11: the dust kicked along the floor from his feet, drawn as DRY-BRUSH STREAKS (critique A1 option 2; v10's two
+ *  filled plumes read as blue ovals, blobs, not dust): per side `n` tapered strokes in one svg of w x h centred on the
+ *  contact, each from near his feet outward, irregular in length (1x to 3.5x) and height, rising a little as it leaves,
+ *  tapered to a hairline, no fill shape and no keyline. Seeded (every seat draws the same). Pure geometry: -> [path d]. */
+export function dustStrokes(w, h, seed = "", n = 5) {
+  let k = 2166136261;
+  for (const c of String(seed)) k = Math.imul(k ^ c.charCodeAt(0), 16777619);
+  const r = () => { k = Math.imul(k ^ (k >>> 15), 2246822507); k = Math.imul(k ^ (k >>> 13), 3266489909); k ^= k >>> 16; return (k >>> 0) / 4294967296; };
+  const cx = w / 2, floor = h * 0.94, out = [], f = (v) => v.toFixed(1);
+  for (const s of [-1, 1]) for (let i = 0; i < n; i++) {
+    const y0 = floor - h * (0.04 + 0.5 * (i / Math.max(1, n - 1)) ** 1.3 * (0.75 + 0.25 * r()));    // low strokes first, a few higher
+    const x0 = cx + s * w * (0.035 + 0.03 * r()), len = (w / 2 - Math.abs(x0 - cx)) * (0.28 + 0.72 * r());
+    const x1 = x0 + s * len, y1 = Math.max(h * 0.03, y0 - len * (0.05 + 0.12 * r()));            // rising a little outward
+    const th = h * (0.025 + 0.035 * r()) * (1 - 0.45 * (i / n));                                   // the root's thickness
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - th * 0.35;
+    out.push(`M ${f(x0)} ${f(y0 - th / 2)} Q ${f(mx)} ${f(my - th * 0.4)} ${f(x1)} ${f(y1)} Q ${f(mx)} ${f(my + th * 0.6)} ${f(x0)} ${f(y0 + th / 2)} Z`);
+  }
+  return out;
 }
 
 export const dropIn = {
@@ -82,9 +90,9 @@ export const dropIn = {
     const dw = Math.max(0.5 * W, g.w * 1.6), dh = 0.16 * H;
     const dust = reduced ? null : svgEl("svg", { class: "mth-in-inkdust", width: dw.toFixed(0), height: dh.toFixed(0), viewBox: `0 0 ${dw.toFixed(0)} ${dh.toFixed(0)}` });
     if (dust) {
-      const pl = dustPlumes(dw, dh);
-      for (const d of [pl.left, pl.right]) dust.append(svgEl("path", { d, fill: pal.dot, stroke: INK, "stroke-width": (lw * 0.8).toFixed(1), "stroke-linejoin": "round" }));
-      Object.assign(dust.style, { left: px(feet.x - dw / 2), top: px(floorY - dh * 0.86), transformOrigin: `50% 86%` });
+      // v11: paper streaks (the panel is the character's mid/dark colour, the slab under them ink)
+      dust.append(svgEl("path", { d: dustStrokes(dw, dh, `dust:${S.seed}`).join(" "), fill: PAPER }));
+      Object.assign(dust.style, { left: px(feet.x - dw / 2), top: px(floorY - dh * 0.94), transformOrigin: `50% 94%` });
       floor.append(dust);
     }
     stage.append(floor);
@@ -124,7 +132,14 @@ export const dropIn = {
       track(pan, E, offsetMs, panKeys);
       track(floor, E, offsetMs, panKeys);
       if (sm) { smearPlay(sm.in, 0, Math.min(E - 1, land + 90), offsetMs, "lead", Math.max(2, land - 40)); smearPlay(sm.out, at(0.3), E - 1, offsetMs, "trail"); }
-      anim(push, [{ transform: "scale(1.02)" }, { transform: "scale(1.08)" }], 0, E, offsetMs, "linear");
+      // v11 (critique A7, the moving hold): ONE camera move from the settle to the exit with the planes at their own rates:
+      // the camera arcs round him toward the balloon's side (dir), so the far panel slides with it, he stays planted on the
+      // floor (breathing), the near plane (the sound words) slides against it; the push goes on under all of it
+      const hold0 = C + HITSTOP + 200, dir = lay.balloon && lay.balloon.x + lay.balloon.w / 2 < g.head.x ? -1 : 1;
+      // (it2: the first amounts did not read; the slide is kept inside the panel's overscan at the side it uncovers)
+      const bx = Math.min(0.04 * W, 0.8 * 0.12 * (dir > 0 ? g.head.x : W - g.head.x)), by = Math.min(0.012 * H, 0.8 * 0.12 * (H - g.head.y));
+      const bgAt = (u) => `translate(${px(dir * bx * u)}, ${px(-by * u)}) scale(${(1.05 + 0.07 * u).toFixed(4)})`;
+      track(push, E, offsetMs, [{ t: 0, transform: "translate(0px, 0px) scale(1.02)", easing: "linear" }, ...glideKeys(hold0, X, bgAt), { t: E, transform: bgAt(1) }]);
       // his fall: one long ease-in from above the window onto the floor at the hit; through the floor first at the exit
       track(figIn, E, offsetMs, [
         { t: 0, transform: `translateY(${px(-1.25 * H)})` },
@@ -146,7 +161,9 @@ export const dropIn = {
         once(shift, [{ transform: "scale(1, 1) rotate(0deg)" }, { transform: `scale(${(1 + 0.035 * k).toFixed(4)}, ${(1 - 0.05 * k).toFixed(4)}) rotate(${r.toFixed(2)}deg)`, offset: 0.25 },
           { transform: `scale(${(1 - 0.01 * k).toFixed(4)}, ${(1 + 0.016 * k).toFixed(4)}) rotate(${(-r * 0.4).toFixed(2)}deg)`, offset: 0.6 }, { transform: "scale(1, 1) rotate(0deg)" }], t, 560, offsetMs, "cubic-bezier(.3,0,.4,1)");
       });
-      anim(drift, [{ transform: "none" }, { transform: `translateY(${px(0.006 * H)}) scale(1.02)` }], C + HITSTOP, Math.max(1, X - C - HITSTOP), offsetMs, "linear");
+      // v11: his breath under the slow sink (from his feet: the chest rises, the floor line stays)
+      const br = (u, p) => `translateY(${px(0.01 * H * u)}) scale(${((1 + 0.03 * u) * (1 - 0.01 * p)).toFixed(4)}, ${((1 + 0.03 * u) * (1 + 0.028 * p)).toFixed(4)})`;
+      track(drift, E, offsetMs, [{ t: 0, transform: br(0, 0) }, ...breathKeys(hold0, X, br, 1800), { t: E, transform: br(1, 0) }]);
       ffx?.play(C, E, offsetMs, this.dupDir);
       // the name falls with him and lands on the slab ON the hit, held through the hit-stop, then bounces and settles
       const nf = Math.max(1, C - 260);
@@ -161,9 +178,11 @@ export const dropIn = {
       ]);
       if (kick) anim(kick, [{ transform: "translateY(40%) scale(1.4)", opacity: 0 }, { transform: "translateY(-6%) scale(0.96)", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], C + HITSTOP + 140, 240, offsetMs);
       // the dust: thrown out along the floor on the release, thinning as it spreads
-      if (dust) track(dust, E, offsetMs, [{ t: 0, transform: "scale(0.15, 0.4)", opacity: 0 }, { t: C + HITSTOP - 1, transform: "scale(0.15, 0.4)", opacity: 0, easing: "steps(1, end)" },
-        { t: C + HITSTOP, transform: "scale(0.3, 0.7)", opacity: 1, easing: "cubic-bezier(.12,.8,.3,1)" }, { t: C + HITSTOP + 260, transform: "scale(0.9, 1)", opacity: 0.9, easing: "cubic-bezier(.4,0,.6,1)" },
-        { t: C + HITSTOP + 560, transform: "scale(1.15, 0.85)", opacity: 0 }, { t: E, transform: "scale(1.15, 0.85)", opacity: 0 }]);
+      // v11: the streaks shoot out of his feet in two frames, thin out flat along the floor and are gone in a third of a second
+      if (dust) track(dust, E, offsetMs, [{ t: 0, transform: "scale(0.2, 0.6)", opacity: 0 }, { t: C + HITSTOP - 1, transform: "scale(0.2, 0.6)", opacity: 0, easing: "steps(1, end)" },
+        { t: C + HITSTOP, transform: "scale(0.35, 0.85)", opacity: 1, easing: "cubic-bezier(.1,.9,.3,1)" }, { t: C + HITSTOP + 90, transform: "scale(1, 1)", opacity: 1, easing: "cubic-bezier(.3,0,.6,1)" },
+        { t: C + HITSTOP + 230, transform: "scale(1.12, 0.62)", opacity: 0.7, easing: "linear" },
+        { t: C + HITSTOP + 340, transform: "scale(1.2, 0.3)", opacity: 0 }, { t: E, transform: "scale(1.2, 0.3)", opacity: 0 }]);
       // the jolt: two frames down, one up, still (on the release of the hit-stop)
       track(stage, E, offsetMs, [{ t: 0, transform: "translate(0px, 0px)" }, { t: C + HITSTOP, transform: "translate(0px, 0px)", easing: "steps(1, end)" },
         { t: C + HITSTOP + 1, transform: `translate(${px(s * 0.4)}, ${px(s * 2.2)})`, easing: "steps(1, end)" },
@@ -177,14 +196,15 @@ export const dropIn = {
         track(b.balloon, E, offsetMs, [{ t: 0, transform: "translateY(0px)", opacity: 1 }, { t: X, transform: "translateY(0px)", opacity: 1, easing: EASE_IN },
           { t: Math.min(E, at(0.6)), transform: `translateY(${px(0.25 * H)})`, opacity: 0 }, { t: E, transform: `translateY(${px(0.25 * H)})`, opacity: 0 }]);
       }
-      track(words, E, offsetMs, [{ t: 0, opacity: 1 }, { t: X, opacity: 1, easing: "linear" }, { t: Math.min(E, X + 120), opacity: 0 }, { t: E, opacity: 0 }]);
+      const wAt = (u) => `translateX(${px(-dir * 0.035 * W * u)})`;
+      track(words, E, offsetMs, [{ t: 0, opacity: 1, transform: wAt(0) }, ...glideKeys(hold0, X, wAt).map((k) => ({ ...k, opacity: 1 })),
+        { t: Math.min(E, X + 120), opacity: 0, transform: wAt(1) }, { t: E, opacity: 0, transform: wAt(1) }]);
       // the camera: one slow push toward his head from the landing to the exit (longer intros a little further)
-      const k = lengthShare("intro", E), cs = 1.025 + 0.03 * k;
+      const k = lengthShare("intro", E), cs = 1.04 + 0.04 * k;
       cam.style.transformOrigin = `${px(g.head.x)} ${px(g.head.y)}`;
       track(cam, E, offsetMs, [
         { t: 0, transform: "translate(0px, 0px) scale(1)" },
-        { t: C + HITSTOP, transform: "translate(0px, 0px) scale(1)", easing: "cubic-bezier(.3,0,.5,1)" },
-        { t: X, transform: `translate(0px, ${px(0.012 * H)}) scale(${cs.toFixed(4)})` },
+        ...glideKeys(C + HITSTOP, X, (u) => `translate(0px, ${px(0.012 * H * u)}) scale(${(1 + (cs - 1) * u).toFixed(4)})`),
         { t: E, transform: `translate(0px, ${px(0.012 * H)}) scale(${cs.toFixed(4)})` }
       ]);
     }

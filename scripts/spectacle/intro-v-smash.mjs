@@ -25,7 +25,7 @@
 import { lengthShare } from "./vs-layout.mjs";
 import { MODULE_ID } from "../constants.mjs";
 import { el, svgEl, px, anim, track, once, EASE_OUT, EASE_IN, edgeWidth, smearEdge, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
-  balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, HITSTOP, IMPACT, surfaceCanvas, panelSpec, mouthOf, layerEl, INK, PAPER, waapi } from "./intro-kit.mjs";
+  balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, HITSTOP, glideKeys, IMPACT, surfaceCanvas, panelSpec, mouthOf, layerEl, INK, PAPER, waapi } from "./intro-kit.mjs";
 
 const SMASH = "cubic-bezier(.08,.82,.17,1)";   // the zoom out: almost all of it in the first frames
 const SLIT = 0.2;
@@ -109,7 +109,8 @@ export const smash = {
     beat.style.transformOrigin = `${px(g.head.x)} ${px(H)}`;
     drift.style.transformOrigin = `${px(g.head.x)} ${px(H)}`;
     const words = layerEl();                                                    // the sound words: inside the composition
-    stage.append(words);
+    const near = el("div", "mth-in-drift");                                     // v11: the near plane of the moving hold
+    near.append(words); stage.append(near);
 
     // the shutter: two ink bars with a paper keyline on their inner edges; after the hit they stay as the letterbox
     const gEdge = edgeWidth(W, H), half = H / 2 + 2;
@@ -267,7 +268,16 @@ export const smash = {
         { t: Math.min(E, shutAt + 20), transform: ct(wide(X) * 0.93), opacity: 0 },
         { t: E, transform: ct(wide(X) * 0.93), opacity: 0 });
       track(cam, E, offsetMs, ck.sort((p, q) => p.t - q.t));
-      anim(push, [{ transform: "scale(1)" }, { transform: "scale(1.1)" }], 0, E, offsetMs, "linear");
+      // v11 (critique A7, the moving hold): ONE camera move from the settle to the exit, the planes at their own rates: the
+      // camera trucks toward the balloon's side (dir), the far panel (rays) slides with it, he drifts a little against it,
+      // the near plane (the sound words) more; the focus lines between him and the panel; the frame (bars, name) stays
+      const hold0 = C + HITSTOP + 220, dir = lay.balloon && lay.balloon.x + lay.balloon.w / 2 < face.x ? -1 : 1;
+      // (it2: the first amounts did not read; the slide is kept inside the panel's overscan at the side it uncovers)
+      const bx = Math.min(0.04 * W, 0.8 * 0.1 * (dir > 0 ? g.head.x : W - g.head.x));
+      const bgAt = (u) => `translate(${px(dir * bx * u)}, 0px) scale(${(1.03 + 0.1 * u).toFixed(4)})`;
+      track(push, E, offsetMs, [{ t: 0, transform: "translate(0px, 0px) scale(1)", easing: "linear" }, ...glideKeys(hold0, X, bgAt), { t: E, transform: bgAt(1) }]);
+      const nearAt = (u) => `translateX(${px(-dir * 0.045 * W * u)})`;
+      track(near, E, offsetMs, [{ t: 0, transform: nearAt(0) }, ...glideKeys(hold0, X, nearAt), { t: E, transform: nearAt(1) }]);
       // the sound words: hidden while the camera is on the eyes (the inserts); the balloon STAYS over the slit through an
       // insert (v5, judge v4 D2: the insert took the quote away as it completed); both go as the end card closes
       const hideKeys = (inserts) => {
@@ -279,8 +289,10 @@ export const smash = {
       // v6 (judge v5 D6: a long quote was gone 1.7 s after it was complete): the balloon stays over the end card (it is on
       // the frame, over the bars) until the card fades
       // v10 (critique A7: the end card pointed a balloon at empty black): the balloon leaves with the frame as the bars close
-      if (b) track(b.balloon, E, offsetMs, [{ t: 0, opacity: 1, transform: "translateY(0px)" }, { t: X, opacity: 1, transform: "translateY(0px)", easing: EASE_IN },
-        { t: Math.min(E, X + Math.max(80, (shutAt - X) * 0.9)), opacity: 0, transform: `translateY(${px(-0.06 * H)})` }, { t: E, opacity: 0, transform: `translateY(${px(-0.06 * H)})` }]);
+      // v11: it rides with him through the moving hold (its tail stays on his mouth)
+      const bAt = (u, y = 0) => `translate(${px(-dir * 0.02 * W * u)}, ${px(y)})`;   // (sideways only: it sits on the top bar)
+      if (b) track(b.balloon, E, offsetMs, [{ t: 0, opacity: 1, transform: bAt(0) }, ...glideKeys(hold0, X, (u) => bAt(u)).map((k) => ({ ...k, opacity: 1 })), { t: X, opacity: 1, transform: bAt(1), easing: EASE_IN },
+        { t: Math.min(E, X + Math.max(80, (shutAt - X) * 0.9)), opacity: 0, transform: bAt(1, -0.06 * H) }, { t: E, opacity: 0, transform: bAt(1, -0.06 * H) }]);
       track(words, E, offsetMs, hideKeys(true));
       // the focus lines: shown from the smash, one set per pulse (a new set on every lub), flaring on the lub
       if (lines.length) {
@@ -296,9 +308,15 @@ export const smash = {
         sk.push({ t: E, opacity: 0.5 });
         track(speeds, E, offsetMs, sk);
       }
-      anim(drift, [{ transform: "none" }, { transform: `translate(${px(0.008 * W)}, ${px(-0.008 * H)}) scale(1.03)` }], C, Math.max(1, E - C), offsetMs, "linear");
-      // the focus lines turn slowly round the face the whole hold (never a still frame between the beats)
-      if (lines.length) { speeds.style.transformOrigin = `${px(face.x)} ${px(face.y)}`; anim(speeds, [{ transform: "rotate(0deg)" }, { transform: `rotate(${(4 + 0.8 * (E - C) / 1000).toFixed(2)}deg)` }], C, Math.max(1, E - C), offsetMs, "linear"); }
+      const figAt = (u) => `translate(${px(-dir * 0.02 * W * u)}, ${px(-0.012 * H * u)}) scale(${(1 + 0.045 * u).toFixed(4)})`;
+      track(drift, E, offsetMs, [{ t: 0, transform: figAt(0) }, ...glideKeys(hold0, X, figAt), { t: E, transform: figAt(1) }]);
+      // the focus lines turn slowly round the face the whole hold (never a still frame between the beats), sliding between
+      // him and the panel
+      if (lines.length) {
+        speeds.style.transformOrigin = `${px(face.x)} ${px(face.y)}`;
+        const rot = 4 + (0.8 * (E - C)) / 1000, lnAt = (u) => `translateX(${px(dir * 0.006 * W * u)}) rotate(${(rot * u).toFixed(3)}deg)`;
+        track(speeds, E, offsetMs, [{ t: 0, transform: lnAt(0) }, ...glideKeys(C, X, lnAt), { t: E, transform: lnAt(1) }]);
+      }
       // v10 (critique A4/A7): the name SLAMS into its bar ON the hit (from huge, held through the hit-stop, settling), a bump
       // on the lubs; the END CARD: as the bars close to black the name grows to own the screen (as wide as the window
       // allows), then pushes on slowly; the plate stamps up after the slam

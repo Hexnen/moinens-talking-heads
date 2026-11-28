@@ -23,6 +23,7 @@ const TRACE_RUN = Number(arg("trace-run", 0));          // which run of the sess
 const HERE = has("here");                               // v9: the show on this seat only (a player seat: perf-intro playHere)
 const KEEP_PROFILE = arg("profile", null);              // v9: run in this profile dir and keep it (a browser restart = run again)
 const PRE = arg("pre", null);                           // v9: JS on the join page before the game loads (localStorage A/B switches)
+const PAGE = arg("module", "perf-intro.mjs");               // the page-side module (dev/perf-logo.mjs for the logo intro)
 const CHROME = process.env.PVFX_CHROME ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
 if (!USER || !ACTOR || !OUT) { console.error("need --user, --actor and --out"); process.exit(2); }
 mkdirSync(OUT, { recursive: true });
@@ -61,9 +62,11 @@ async function session(variant, { profile = null, runs = RUNS, keep = false, tra
     // the load settles (as a player at the table; moinen-maps links its scene shaders in the background after a load)
     await sleep(Number(arg("settle", 12000)));
     await evaluate(`(async () => { for (const a of [...foundry.applications.instances.values()]) { try { if (a.rendered && a.hasFrame) await a.close(); } catch {} } return true; })()`);
+    // --gesture: one real click first (Foundry makes its AudioContext on the first gesture: the show's sound is then measured too)
+    if (has("gesture")) { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: 6, y: Math.round(H / 2), button: "left", clickCount: 1 }); await sleep(1500); }
     if (EXTRA) console.log("eval", await evaluate(EXTRA));
-    await evaluate(`import("/modules/moinens-talking-heads/dev/perf-intro.mjs?v=${Date.now()}").then((m) => { window.__P = m; return true; })`);
-    const info = await evaluate(`({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, pacing: game.settings.get("moinen-maps", "framePacing"), len: game.settings.get("moinens-talking-heads", "introLength") })`);
+    await evaluate(`import("/modules/moinens-talking-heads/dev/${PAGE}?v=${Date.now()}").then((m) => { window.__P = m; return true; })`);
+    const info = await evaluate(`({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, pacing: game.modules.get("moinen-maps")?.active ? game.settings.get("moinen-maps", "framePacing") : null, len: game.settings.get("moinens-talking-heads", "introLength") })`);
     const out = { variant, info, runs: [] };
     for (let k = 0; k < runs; k++) {
       const tr = trace && k === TRACE_RUN;

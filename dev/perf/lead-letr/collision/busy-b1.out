@@ -1,0 +1,404 @@
+{
+ "firstPiece": 15466,
+ "tPlay": 15498,
+ "tEnd": 22035,
+ "busyFrom": 15901,
+ "busyTo": 21499,
+ "piecesDuringShow": [
+  {
+   "u": "zz-leadperf-omni.png",
+   "step": "warm",
+   "at": 15529,
+   "ms": 26.6
+  },
+  {
+   "u": "atom-eve.webp",
+   "step": "decode",
+   "at": 15560,
+   "ms": 6.6
+  },
+  {
+   "u": "atom-eve.webp",
+   "step": "geom",
+   "at": 15576,
+   "ms": 1.5
+  },
+  {
+   "u": "atom-eve.webp",
+   "step": "standIn",
+   "at": 15578,
+   "ms": 0.1
+  },
+  {
+   "u": "atom-eve.webp",
+   "step": "warmFor(queue)",
+   "at": 15578,
+   "ms": 0.3
+  },
+  {
+   "u": "atom-eve.webp",
+   "step": "warm",
+   "at": 15620,
+   "ms": 47.4
+  },
+  {
+   "u": "battle-beast2.webp",
+   "step": "decode",
+   "at": 15673,
+   "ms": 6.6
+  },
+  {
+   "u": "battle-beast2.webp",
+   "step": "geom",
+   "at": 15680,
+   "ms": 0.6
+  },
+  {
+   "u": "battle-beast2.webp",
+   "step": "standIn",
+   "at": 15689,
+   "ms": 0.2
+  },
+  {
+   "u": "battle-beast2.webp",
+   "step": "warmFor(queue)",
+   "at": 15689,
+   "ms": 0.2
+  },
+  {
+   "u": "battle-beast2.webp",
+   "step": "warm",
+   "at": 15725,
+   "ms": 49.1
+  },
+  {
+   "u": "invencible.webp",
+   "step": "decode",
+   "at": 21868,
+   "ms": 8.3
+  },
+  {
+   "u": "invencible.webp",
+   "step": "geom",
+   "at": 21881,
+   "ms": 1.1
+  },
+  {
+   "u": "invencible.webp",
+   "step": "standIn",
+   "at": 21887,
+   "ms": 0.2
+  },
+  {
+   "u": "invencible.webp",
+   "step": "warmFor(queue)",
+   "at": 21887,
+   "ms": 0.2
+  },
+  {
+   "u": "invencible.webp",
+   "step": "warm",
+   "at": 21923,
+   "ms": 53.5
+  },
+  {
+   "u": "killcannon.webp",
+   "step": "decode",
+   "at": 21981,
+   "ms": 6.9
+  },
+  {
+   "u": "killcannon.webp",
+   "step": "geom",
+   "at": 21989,
+   "ms": 0.9
+  },
+  {
+   "u": "killcannon.webp",
+   "step": "standIn",
+   "at": 21998,
+   "ms": 0.1
+  },
+  {
+   "u": "killcannon.webp",
+   "step": "warmFor(queue)",
+   "at": 21998,
+   "ms": 0.2
+  },
+  {
+   "u": "killcannon.webp",
+   "step": "warm",
+   "at": 22035,
+   "ms": 50.4
+  }
+ ],
+ "piecesTotal": 40,
+ "passes": [
+  {
+   "at": 15462,
+   "end": 22470,
+   "result": "done"
+  }
+ ],
+ "done": 8,
+ "leadSpikes": [
+  {
+   "d": 42.4,
+   "ms": -1234,
+   "ph": "lead"
+  },
+  {
+   "d": 12.1,
+   "ms": -944,
+   "ph": "lead"
+  },
+  {
+   "d": 12.1,
+   "ms": -296,
+   "ph": "lead"
+  }
+ ],
+ "showMax": 24.3,
+ "log": [
+  [
+   15466,
+   "zz-leadperf-om",
+   "decode",
+   19.8
+  ],
+  [
+   15489,
+   "zz-leadperf-om",
+   "geom",
+   1.2
+  ],
+  [
+   15493,
+   "zz-leadperf-om",
+   "standIn",
+   0.2
+  ],
+  [
+   15493,
+   "zz-leadperf-om",
+   "warmFor(queue)",
+   0.4
+  ],
+  [
+   15529,
+   "zz-leadperf-om",
+   "warm",
+   26.6
+  ],
+  [
+   15560,
+   "atom-eve.webp",
+   "decode",
+   6.6
+  ],
+  [
+   15576,
+   "atom-eve.webp",
+   "geom",
+   1.5
+  ],
+  [
+   15578,
+   "atom-eve.webp",
+   "standIn",
+   0.1
+  ],
+  [
+   15578,
+   "atom-eve.webp",
+   "warmFor(queue)",
+   0.3
+  ],
+  [
+   15620,
+   "atom-eve.webp",
+   "warm",
+   47.4
+  ],
+  [
+   15673,
+   "battle-beast2.",
+   "decode",
+   6.6
+  ],
+  [
+   15680,
+   "battle-beast2.",
+   "geom",
+   0.6
+  ],
+  [
+   15689,
+   "battle-beast2.",
+   "standIn",
+   0.2
+  ],
+  [
+   15689,
+   "battle-beast2.",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   15725,
+   "battle-beast2.",
+   "warm",
+   49.1
+  ],
+  [
+   21868,
+   "invencible.web",
+   "decode",
+   8.3
+  ],
+  [
+   21881,
+   "invencible.web",
+   "geom",
+   1.1
+  ],
+  [
+   21887,
+   "invencible.web",
+   "standIn",
+   0.2
+  ],
+  [
+   21887,
+   "invencible.web",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   21923,
+   "invencible.web",
+   "warm",
+   53.5
+  ],
+  [
+   21981,
+   "killcannon.web",
+   "decode",
+   6.9
+  ],
+  [
+   21989,
+   "killcannon.web",
+   "geom",
+   0.9
+  ],
+  [
+   21998,
+   "killcannon.web",
+   "standIn",
+   0.1
+  ],
+  [
+   21998,
+   "killcannon.web",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   22035,
+   "killcannon.web",
+   "warm",
+   50.4
+  ],
+  [
+   22089,
+   "magnattack.web",
+   "decode",
+   6
+  ],
+  [
+   22099,
+   "magnattack.web",
+   "geom",
+   0.5
+  ],
+  [
+   22107,
+   "magnattack.web",
+   "standIn",
+   0.2
+  ],
+  [
+   22107,
+   "magnattack.web",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   22149,
+   "magnattack.web",
+   "warm",
+   45.4
+  ],
+  [
+   22198,
+   "tether-tyrant.",
+   "decode",
+   6.1
+  ],
+  [
+   22207,
+   "tether-tyrant.",
+   "geom",
+   0.7
+  ],
+  [
+   22216,
+   "tether-tyrant.",
+   "standIn",
+   0.3
+  ],
+  [
+   22216,
+   "tether-tyrant.",
+   "warmFor(queue)",
+   0.1
+  ],
+  [
+   22258,
+   "tether-tyrant.",
+   "warm",
+   55.3
+  ],
+  [
+   22317,
+   "iguana.webp",
+   "decode",
+   6.6
+  ],
+  [
+   22331,
+   "iguana.webp",
+   "geom",
+   0.5
+  ],
+  [
+   22335,
+   "iguana.webp",
+   "standIn",
+   0.1
+  ],
+  [
+   22335,
+   "iguana.webp",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   22395,
+   "iguana.webp",
+   "warm",
+   72
+  ]
+ ]
+}

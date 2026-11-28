@@ -21,6 +21,9 @@ import { openIntroConfig, previewIntro } from "./intro-config.mjs";
 import { pictureOf, stripOf } from "./cast-pure.mjs";
 import { INTRO_VARIANTS, cleanVariant } from "./intro-variants.mjs";
 import { warmAfterLoad } from "./gpu-warm.mjs";
+import { warmStands } from "./stand-warm.mjs";
+import { logoLook, registerLogoSettings, registerLogoControls, warmLogoIntro, LOGO_MS } from "./logo-intro.mjs";
+import { warnShow } from "./vs-controls.mjs";
 
 function registerSettings() {
   const f = foundry.data.fields;
@@ -141,6 +144,18 @@ export function spectacleApi() {
       /** The "Character intro" window (GM, or the owner). */
       edit: (target) => openIntroConfig(target)
     },
+    logo: {
+      /** GM: the logo intro for everyone, in sync (the world's "logoIntroImage" picture; logo-intro.mjs). */
+      play: () => showOp({ type: "logo" }),
+      /** This screen only, nothing written; img: another picture to try (default: the world's). */
+      preview: (img = "") => {
+        const { show } = startShow(null, { kind: "logo", payload: { img: img || game.settings.get(MODULE_ID, "logoIntroImage") }, tableMs: LOGO_MS },
+          { now: P.tableNow(), lead: 1200, newId: () => `p${foundry.utils.randomID(10)}` });
+        logoLook.prepare(show.payload, { reduced: P.seatReduced() }).catch(() => {});
+        return P.playLocal(show);
+      },
+      stop: () => showOp({ type: "stop" })
+    },
     spectacle: {
       /** The design agent's hook: replace the look of "vs" or "intro" (see player.mjs). */
       registerLook: P.registerLook,
@@ -177,6 +192,7 @@ export function registerSpectacle() {
   P.registerLook("vs", comicVs);
   P.registerLook("intro", comicIntro);
   registerVsControls();
+  registerLogoSettings(); P.registerLook("logo", logoLook); registerLogoControls(() => game.modules.get(MODULE_ID)?.api, warnShow);   // the logo intro
   Hooks.once("ready", async () => {
     await P.initClock();
     P.syncFromSetting();                                   // a reload / late joiner joins a live show mid-way
@@ -184,6 +200,7 @@ export function registerSpectacle() {
     for (const h of ["createCombatant", "createCombat", "updateCombatant"]) Hooks.on(h, warmSoon);
     Hooks.on("updateCombat", (c, ch) => { if ("round" in (ch ?? {}) || "active" in (ch ?? {})) warmSoon(); });
     warmSoon();
-    warmAfterLoad();                                       // v9 perf: the intro's GPU pipelines, once per browser and GPU (gpu-warm.mjs)
+    warmAfterLoad().finally(() => { warmStands(); Hooks.on("canvasReady", () => setTimeout(() => warmStands(), 3000)); });   // v9 perf: the intro's GPU pipelines (gpu-warm.mjs); then the likely figures' stand-ins + LETR art (stand-warm.mjs, dev/intro-perf-lead-letr.md)
+    warmLogoIntro({ isBusy: () => P.busyMs() > 0 || P.showing() });   // the logo intro's renderer, logo and sound, once per page
   });
 }
