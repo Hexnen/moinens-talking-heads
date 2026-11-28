@@ -122,13 +122,21 @@ export async function showOp(op) {
 
 /* ---------------- the automatic VS: round 0 -> >= 1, seen by every client, acted on by the writer ---------------- */
 const known = new Map(); // combat id -> the round this client last saw
-function onUpdateCombat(combat, changes) {
+// combat ids whose round update THIS page issued (preUpdate runs only on the issuing page): when the writer user is
+// logged in on two pages, only the page that clicked acts, the other one skips (bughunt r3: doubled auto VS)
+const issuedHere = new Set();
+function onPreUpdateCombat(combat, changes) {
+  if (combat?.id && changes?.round !== undefined) issuedHere.add(combat.id);
+}
+function onUpdateCombat(combat, changes, options, userId) {
   if (!combat || changes?.round === undefined) return;
+  const mine = issuedHere.delete(combat.id);
   const to = Number(combat.round) || 0;
   const from = known.has(combat.id) ? known.get(combat.id) : (to === 1 ? 0 : to);
   known.set(combat.id, to);
   if (!(from === 0 && to >= 1)) return;
   if (stageWriter()?.id !== game.user.id) return;
+  if (userId === game.user.id && !mine) return; // another page of this same user issued it and acts there
   applyHere({ type: "vs", combatId: combat.id, auto: true }).catch((e) => {
     console.warn(`${MODULE_ID} | auto VS`, e);
     // wave 2 T2: too many shows already wait; the VS is not used up (playedAt unset), the GM can play it by hand
@@ -140,6 +148,7 @@ export function registerShowWriter() {
   CONFIG.queries[QUERY_SHOW] = handleShowQuery;
   Hooks.on("createCombat", (c) => known.set(c.id, Number(c.round) || 0));
   Hooks.on("deleteCombat", (c) => known.delete(c.id));
+  Hooks.on("preUpdateCombat", onPreUpdateCombat);
   Hooks.on("updateCombat", onUpdateCombat);
   Hooks.once("ready", () => { for (const c of game.combats ?? []) known.set(c.id, Number(c.round) || 0); });
 }

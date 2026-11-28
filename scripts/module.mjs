@@ -41,7 +41,8 @@ function registerSettings() {
   game.settings.register(MODULE_ID, "height", {
     name: "MTH.Settings.Height.Name", hint: "MTH.Settings.Height.Hint",
     scope: "client", config: true,
-    type: new f.NumberField({ initial: 50, min: 30, max: 75, step: 5, integer: true })
+    type: new f.NumberField({ initial: 50, min: 30, max: 75, step: 5, integer: true }),
+    onChange: (v) => Hooks.callAll(`${HOOK}.height`, v) // the stage lays out again at once (bughunt r3)
   });
   game.settings.register(MODULE_ID, "reducedMotion", {
     name: "MTH.Settings.ReducedMotion.Name", hint: "MTH.Settings.ReducedMotion.Hint",

@@ -554,6 +554,8 @@ const actorList = () => {
  */
 export function requeuePendingDepth() {
   if (!game.user?.isGM) return 0;
+  // one GM only: every GM client loads at start-up, and two of them would each pay for the same owed maps (bughunt r3)
+  if (game.users?.activeGM && !game.users.activeGM.isSelf) return 0;
   let n = 0;
   for (const actor of actorList()) {
     let owed = [];

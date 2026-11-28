@@ -1044,7 +1044,14 @@ function mountStrips(ctx, W, H, dpr, seed) {
     band.append(push, el("div", "mth-vs-tint"));
     // a strip / frame picture not warm yet on this seat (a cold first show, a late joiner): the default stands in and the
     // picture takes its place the moment it arrives (lateFill), so every seat ends on the same band
-    if (from === "default" && (card.strip || card.eyes)) waiting.push({ band, push, canvas, draw });
+    // ready(): true = a picture now makes it a strip / frame (draw), false = still loading (look again, draw nothing),
+    // null = loaded and still the default (a narrow strip, a bad frame): stop looking (bughunt r3: no repaint per tick)
+    const ready = () => {
+      const s = picOf(ctx, card.strip), p = card.eyes ? picOf(ctx, card.img) : null;
+      if (bandSource({ strip: s?.bitmap ? s : null, pic: p?.bitmap ? p : null, eyes: card.eyes }).from !== "default") return true;
+      return (wantsPicture(card.strip) && !s?.bitmap) || (card.eyes && wantsPicture(card.img) && !p?.bitmap) ? false : null;
+    };
+    if (from === "default" && (wantsPicture(card.strip) || (card.eyes && wantsPicture(card.img)))) waiting.push({ band, push, canvas, draw, ready });
     if (card.count > 1) {
       const c = el("div", `mth-vs-count is-badge mth-vs-${b.side}`, `×${card.count}`);
       c.style.fontSize = px(Math.max(sizes.front, Math.min(sizes.lead * 1.1, b.h * 0.28)));
@@ -1107,6 +1114,9 @@ function lateFill(waiting, reduced, forMs) {
     for (let i = waiting.length - 1; i >= 0; i--) {
       const q = waiting[i];
       if (!q.band.isConnected) { waiting.splice(i, 1); continue; }
+      const can = q.ready();
+      if (can === null) { waiting.splice(i, 1); continue; }
+      if (!can) continue;
       const next = q.draw();
       if (next.from === "default") { drop(next.canvas); continue; }
       next.canvas.className = "mth-vs-eyes";

@@ -319,6 +319,9 @@ await test("W2-L2: start-up re-queues owed maps once; a key already in a depth b
   const onlyC = [...actors.values()].filter((x) => x !== c);
   for (const x of onlyC) actors.delete(x.id);   // start-up sees this actor only
   try {
+    // bughunt r3: another GM is the active GM: this client does not re-order (that one does)
+    game.users = { activeGM: { isSelf: false } };
+    try { assert.equal(G.requeuePendingDepth(), 0, "not the active GM: no start-up re-order"); } finally { delete game.users; }
     assert.equal(G.requeuePendingDepth(), 2);
     await G.flushDepthQueue("");
     assert.equal(seen.submits.length, 1);

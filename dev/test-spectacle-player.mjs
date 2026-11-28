@@ -221,6 +221,25 @@ await test("S10: the automatic VS during a technical break is not used up (no wr
   breakOn = false;
 });
 
+await test("bughunt r3: the writer user on two pages: only the page that issued the round change writes the automatic VS", async () => {
+  const flags = {};
+  const combat = { id: "C10", round: 1, scene: { id: "S1" }, active: true, combatants: { contents: [] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } };
+  combats.set(combat.id, combat);
+  const of = (n) => [...hooks.values()].filter((h) => h.n === n).map((h) => h.f);
+  for (const f of of("createCombat")) f({ id: "C10", round: 0 });
+  const w0 = writes.length;
+  for (const f of of("updateCombat")) f(combat, { round: 1 }, {}, me.id);          // issued on my other page: no preUpdate here
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(writes.length, w0, "the other page acts, this one writes nothing");
+  assert.equal(flags.vs?.playedAt, undefined);
+  for (const f of of("createCombat")) f({ id: "C10", round: 0 });
+  for (const f of of("preUpdateCombat")) f(combat, { round: 1 }, {}, me.id);       // issued on this page
+  for (const f of of("updateCombat")) f(combat, { round: 1 }, {}, me.id);
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.equal(writes.length, w0 + 1, "this page writes it");
+  clean();
+});
+
 await test("S7: with vsNames off the writer's payload carries no names", async () => {
   settings.set("moinens-talking-heads.vsNames", false);
   const Ct = foundry.documents.Combatant;

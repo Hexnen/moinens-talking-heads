@@ -391,7 +391,9 @@ export function syncFromSetting() {
   // a skip write replaces nothing: it keeps the queue (review S4)
   if (!show.skip) {
     const queued = new Set(show.queue.map((e) => e.id));
-    for (const r of [...runs.values()]) if (!r.mounted && !r.local && r.show.id !== show.id && !queued.has(r.show.id) && r.show.at >= show.at) finish(r, "replaced");
+    // also a waiting VS of the same combat whatever its time: two pages of the writer user may both write it (bughunt r3)
+    const twin = (r) => show.kind === "vs" && r.show.kind === "vs" && !!show.combatId && r.show.combatId === show.combatId;
+    for (const r of [...runs.values()]) if (!r.mounted && !r.local && r.show.id !== show.id && !queued.has(r.show.id) && (r.show.at >= show.at || twin(r))) finish(r, "replaced");
   }
   if (show.stop) { done.add(show.id); return; }
   schedule(show);

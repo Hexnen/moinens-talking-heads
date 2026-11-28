@@ -1184,6 +1184,10 @@ export function pendingShown(pending, stateOrder) {
   return landed ? null : order;
 }
 
+// the viewed combat (game.combat = ui.combat.viewed) and whether it started, as the last render saw it: viewing another
+// scene changes the viewed combat with no combat hook, only a tracker render (bughunt r3)
+const combatKey = () => `${game.combat?.id ?? ""}:${!!game.combat?.started}`;
+let seenCombat = "";
 export function render() {
   const api = game.modules.get(MODULE_ID)?.api;
   if (!api) return;
@@ -1191,6 +1195,7 @@ export function render() {
   const first = snapshot();
   const state = api.getState();
   const hiddenLocal = game.settings.get(MODULE_ID, "hideLocal");
+  seenCombat = combatKey();
   const inCombat = !!game.combat?.started;
   const view = inCombat ? state.combatView : "normal";
   const wasHidden = root.classList.contains("is-hidden");
@@ -1285,7 +1290,8 @@ export function registerStage() {
   Hooks.once("ready", () => {
     render();
     document.addEventListener("visibilitychange", onVisibility);
-    for (const h of [`${HOOK}.stageChanged`, `${HOOK}.speaker`, `${HOOK}.hideLocal`, "combatStart", "deleteCombat", "updateCombat", `${HOOK}.voiceStatus`]) Hooks.on(h, () => render());
+    for (const h of [`${HOOK}.stageChanged`, `${HOOK}.speaker`, `${HOOK}.hideLocal`, `${HOOK}.height`, "combatStart", "deleteCombat", "updateCombat", `${HOOK}.voiceStatus`]) Hooks.on(h, () => render());
+    Hooks.on("renderCombatTracker", () => { if (combatKey() !== seenCombat) render(); });
     Hooks.on(`${HOOK}.speaker`, onSpeaker);
     Hooks.on(`${HOOK}.voice`, onVoice);
     Hooks.on("createChatMessage", onChatMessage);

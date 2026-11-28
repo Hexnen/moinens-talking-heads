@@ -350,6 +350,14 @@ export class VoiceConfig extends ApplicationV2 {
   #draft = {};
   #hook = null;
 
+  // one window: the scene-control tool and the settings menu both do `new VoiceConfig()`; a second instance with the same
+  // id would push the open one out of the DOM while it stays rendered, its hook live for the session (bughunt r3)
+  constructor(options) {
+    const open = foundry.applications.instances?.get(VoiceConfig.DEFAULT_OPTIONS.id);
+    if (open instanceof VoiceConfig && open.rendered) return open;
+    super(options);
+  }
+
   async _prepareContext() {
     const saved = cleanUserMap(setting("discordUsers"));
     const members = bridge.members.map((m) => ({ ...m, present: true }));

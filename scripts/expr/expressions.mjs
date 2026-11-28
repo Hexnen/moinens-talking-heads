@@ -62,7 +62,17 @@ export async function setExpression(target, key = null) {
   if (denied) throw new Error(denied);
   const writer = stageWriter();
   if (!writer) throw new Error("noWriter");
-  return writer.query(QUERY_EXPR, { id, key: key ?? null }, { timeout: 8000 });
+  const data = { id, key: key ?? null };
+  try {
+    return await writer.query(QUERY_EXPR, data, { timeout: 8000 });
+  } catch (err) {
+    // our view of the writer was a moment behind (a hand-over): ask the current one once more, as stageOp does
+    if (err?.message !== "notWriter") throw err;
+    const now = stageWriter();
+    if (!now) throw new Error("noWriter");
+    if (now.id === writer.id || now.id === game.user.id) throw err;
+    return now.query(QUERY_EXPR, data, { timeout: 8000 });
+  }
 }
 
 /** The expressions available to a staged bust: [{key, label, img, depth, isDefault, active}] ([] without a set). */
