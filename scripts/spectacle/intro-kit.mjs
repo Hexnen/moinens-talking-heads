@@ -572,7 +572,14 @@ export const HIT_HOUSE = IMPACT;
 export const HITSTOP = 150;
 export const hitSpec = (seed, impact = IMPACT, colors = null) => ({ kind: impact.kind ?? "hit", magnitude: impact.magnitude ?? 1.0, seed: `intro:${seed}`, tone: impact.tone ?? "hero",
   frames: impact.frames.map((f) => ({ ...f })), ...(Number.isFinite(impact.dir) ? { dir: impact.dir } : {}), ...(Array.isArray(colors) && colors.length === 2 ? { colors: [...colors] } : {}),
-  hitstop: false, punch: false, figures: false });
+  hitstop: false, punch: false, figures: false, ...(letrPaint() ? { paint: letrPaint() } : {}) });
+/** Lead v15 (dev/intro-perf-lead-v15.md): the intro's impact drawings go to the graphics card (LETR 1.9.31 `paint: "gpu"`): no
+ *  software raster or read-back in a lead frame (the owner accepted slightly different pixels, 2026-11-28). A/B switch for the
+ *  measurements: localStorage "mth.letrPaint" = "cpu" gives LETR's old software path. */
+export function letrPaint() {
+  try { if (globalThis.localStorage?.getItem("mth.letrPaint") === "cpu") return null; } catch { /* no storage: the default */ }
+  return "gpu";
+}
 const tonesMemo = new WeakMap();   // bitmap -> the figure's telling colours (#rrggbb, up to 3) on a <= 48 px copy
 /** v7: the picture's own telling colours (color-sample suggestColors on a small copy), for impact colours that never melt
  *  into the figure (v10: and the panel's separation, intro-layout separatePanel); [] without a picture or when it cannot be read. */

@@ -1,0 +1,8 @@
+x-b6-gm-super super gm - 1600x900 - cpu
+x-a6-gm-super super gm - 1600x900 - gpu
+x-b7-gm-super super gm - 1600x900 - cpu
+x-a7-gm-super super gm - 1600x900 - gpu
+x-b8-gm-super super gm - 1600x900 - cpu
+x-a8-gm-super super gm - 1600x900 - gpu
+x-b9-gm-super super gm - 1600x900 - cpu
+x-a9-gm-super super gm - 1600x900 - gpu

@@ -1,0 +1,2 @@
+a3-pl-page page pl - 1600x900 - gpu
+a3-gm-drop drop gm - 1600x900 - gpu

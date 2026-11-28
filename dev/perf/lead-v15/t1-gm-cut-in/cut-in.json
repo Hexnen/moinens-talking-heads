@@ -1,0 +1,126 @@
+{
+ "variant": "cut-in",
+ "info": {
+  "w": 1584,
+  "h": 892,
+  "dpr": 1,
+  "pacing": "display",
+  "len": 4500
+ },
+ "runs": [
+  {
+   "variant": "cut-in",
+   "endMs": 4500,
+   "tl": {
+    "enter": 358.1818181818182,
+    "clash": 734.5454545454545,
+    "exit": 4126.363636363636
+   },
+   "all": {
+    "n": 741,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 12.1,
+    "drops": 3
+   },
+   "phases": {
+    "lead": {
+     "n": 206,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 1
+    },
+    "enter": {
+     "n": 79,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 12.1,
+     "max": 12.1,
+     "drops": 1
+    },
+    "clash": {
+     "n": 82,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 518,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 1
+    },
+    "exit": {
+     "n": 61,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 12.1,
+     "max": 12.1,
+     "drops": 1
+    },
+    "after": {
+     "n": 66,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "spikes": [
+    {
+     "d": 12.1,
+     "ms": -297,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": 42,
+     "ph": "enter"
+    },
+    {
+     "d": 12.1,
+     "ms": 3597,
+     "ph": "hold"
+    },
+    {
+     "d": 12.1,
+     "ms": 4256,
+     "ph": "exit"
+    }
+   ],
+   "gl": [],
+   "loafs": [],
+   "trace": [
+    {
+     "gapMs": 567.2,
+     "showMs": -1513,
+     "top": [
+      "CrRendererMain|RunTask 567.2",
+      "CrRendererMain|ProxyMain::BeginMainFrame 567.2",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 567.2",
+      "CrRendererMain|Blink.Animate.UpdateTime 567.2",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 567.2",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 567.2",
+      "CrRendererMain|FireAnimationFrame 567.2",
+      "CrRendererMain|AsyncTask Run 567.2",
+      "CrRendererMain|v8.callFunction 567.2",
+      "CrRendererMain|FunctionCall 567.2",
+      "GpuVSyncThread|RunTask 567.0",
+      "CrRendererMain|CpuProfiler::StartProfiling 566.8",
+      "CrGpuMain|RunTask 47.1",
+      "CrGpuMain|Scheduler::RunTask 46.8"
+     ],
+     "js": []
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+[
+ {
+  "variant": "page",
+  "runs": [
+   {
+    "run": "cold",
+    "all": {
+     "n": 0,
+     "p50": null,
+     "p95": null,
+     "p99": null,
+     "max": null,
+     "drops": 0
+    },
+    "top": []
+   }
+  ]
+ }
+]

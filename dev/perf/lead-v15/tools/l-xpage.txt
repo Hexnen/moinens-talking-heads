@@ -1,0 +1,8 @@
+x-b4-gm-page page gm - 1600x900 - cpu
+x-a4-gm-page page gm - 1600x900 - gpu
+x-b4-pl-page page pl - 1600x900 - cpu
+x-a4-pl-page page pl - 1600x900 - gpu
+x-b5-gm-page page gm - 1600x900 - cpu
+x-a5-gm-page page gm - 1600x900 - gpu
+x-b5-pl-page page pl - 1600x900 - cpu
+x-a5-pl-page page pl - 1600x900 - gpu

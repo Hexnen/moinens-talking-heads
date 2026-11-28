@@ -1,0 +1,154 @@
+{
+ "variant": "page",
+ "info": {
+  "w": 1584,
+  "h": 892,
+  "dpr": 1,
+  "pacing": "display",
+  "len": 4500
+ },
+ "runs": [
+  {
+   "variant": "page",
+   "endMs": 4500,
+   "tl": {
+    "enter": 336.3636363636364,
+    "clash": 767.2727272727273,
+    "exit": 3832.727272727273
+   },
+   "all": {
+    "n": 742,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 12.1,
+    "drops": 2
+   },
+   "phases": {
+    "lead": {
+     "n": 206,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 1
+    },
+    "enter": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 12.1,
+     "max": 12.1,
+     "drops": 2
+    },
+    "clash": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 465,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "exit": {
+     "n": 110,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.1,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 66,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "spikes": [
+    {
+     "d": 12.1,
+     "ms": -303,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": 18,
+     "ph": "enter"
+    },
+    {
+     "d": 12.1,
+     "ms": 30,
+     "ph": "enter"
+    }
+   ],
+   "gl": [],
+   "loafs": [],
+   "trace": [
+    {
+     "gapMs": 594.9,
+     "showMs": -1522,
+     "top": [
+      "CrRendererMain|RunTask 594.9",
+      "CrRendererMain|ProxyMain::BeginMainFrame 594.9",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 594.9",
+      "CrRendererMain|Blink.Animate.UpdateTime 594.9",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 594.9",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 594.9",
+      "CrRendererMain|FireAnimationFrame 594.9",
+      "CrRendererMain|AsyncTask Run 594.8",
+      "CrRendererMain|v8.callFunction 594.8",
+      "GpuVSyncThread|RunTask 594.6",
+      "CrRendererMain|FunctionCall 594.3",
+      "CrRendererMain|CpuProfiler::StartProfiling 591.6",
+      "CrGpuMain|RunTask 50.5",
+      "CrGpuMain|Scheduler::RunTask 50.1"
+     ],
+     "js": []
+    },
+    {
+     "gapMs": 11.5,
+     "showMs": -312,
+     "top": [
+      "GpuVSyncThread|RunTask 11.5",
+      "CrRendererMain|RunTask 11.4",
+      "CrRendererMain|TimerBase::run 11.0",
+      "CrRendererMain|TimerFire 11.0",
+      "CrRendererMain|AsyncTask Run 11.0",
+      "CrRendererMain|v8.callFunction 10.9",
+      "CrRendererMain|FunctionCall 10.9",
+      "CrRendererMain|Document::UpdateStyleAndLayout 7.8",
+      "CrRendererMain|Blink.ForcedStyleAndLayout.UpdateTime 7.7",
+      "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 7.7",
+      "CrRendererMain|Blink.Layout.UpdateTime 5.6",
+      "CrRendererMain|LocalFrameView::layout 5.6",
+      "CrRendererMain|Layout 5.6",
+      "CrRendererMain|LocalFrameView::performLayout 5.3"
+     ],
+     "js": [
+      "(program) :undefined x46",
+      "(idle) :undefined x11",
+      "layRibbon intro-kit.mjs:776 x5",
+      "_renderWithCulling pixi.min.js:528 x4",
+      "updateTransform pixi.min.js:528 x4",
+      "animate :undefined x4",
+      "applyPose pin.mjs:205 x2",
+      "buildTexturesAndDrawCalls pixi.min.js:347 x1",
+      "STACK x5: layRibbon@intro-kit.mjs:776 < layoutText@intro-v-page.mjs:295 < mount@intro-v-page.mjs:173 < mountIntro@look-intro.mjs:55 < mount@look-intro.mjs:270 < mount@player.mjs:236 < (anon)@player.mjs:232",
+      "STACK x4: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528",
+      "STACK x4: animate@:undefined < mount@player.mjs:236 < (anon)@player.mjs:232 < (root)@:undefined"
+     ]
+    }
+   ]
+  }
+ ]
+}

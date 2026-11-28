@@ -1,0 +1,56 @@
+[
+ {
+  "variant": "smash",
+  "runs": [
+   {
+    "run": "cold",
+    "all": {
+     "n": 744,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "clash": {
+     "n": 83,
+     "p50": 6,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "top": [
+     {
+      "d": 12.1,
+      "ms": -296,
+      "ph": "lead"
+     }
+    ],
+    "trace": [
+     {
+      "gapMs": 602.3,
+      "showMs": -1515,
+      "top": [
+       "CrRendererMain|RunTask 602.3",
+       "CrRendererMain|ProxyMain::BeginMainFrame 602.3",
+       "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 602.3",
+       "CrRendererMain|Blink.Animate.UpdateTime 602.3",
+       "CrRendererMain|PageAnimator::serviceScriptedAnimations 602.3",
+       "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 602.3",
+       "CrRendererMain|FireAnimationFrame 602.3",
+       "CrRendererMain|AsyncTask Run 602.2",
+       "CrRendererMain|v8.callFunction 602.2",
+       "GpuVSyncThread|RunTask 602.0",
+       "CrRendererMain|FunctionCall 601.8",
+       "CrRendererMain|CpuProfiler::StartProfiling 600.2",
+       "CrGpuMain|RunTask 53.4",
+       "CrGpuMain|Scheduler::RunTask 53.0"
+      ],
+      "js": []
+     }
+    ]
+   }
+  ]
+ }
+]
