@@ -10,8 +10,9 @@
 // on the viewed scene first, then the other actors it may see), at most WARM_MAX pictures, one piece per idle slot,
 // never while a show is scheduled or playing. A show of such a character then finds the stand-in and LETR's art made.
 // A character not warmed here works it out in the show's lead exactly as before (the picture is the same either way).
-import { letters, showing, busyMs, seatMode, decodeOnce } from "./player.mjs";
-import { figureGeom, standIn, nameBitmap, hasStand, hitSpec, idle, fontSpecs } from "./intro-kit.mjs";
+import { letters, showing, busyMs, seatMode, decodeOnce, leadV16On } from "./player.mjs";
+import { figureGeom, standIn, nameBitmap, hasStand, hitSpec, idle, fontSpecs, fitWarmSizes, fitWarmStep } from "./intro-kit.mjs";
+import { INTRO } from "./intro-layout.mjs";
 import { introComposition } from "./intro-layout.mjs";
 import { recordOf } from "./adapter.mjs";
 import { introPayload } from "./intro-data.mjs";
@@ -170,6 +171,22 @@ export function warmFonts() {
   return fontsAsked;
 }
 
+/** Lead v16 (dev/intro-perf-lead-v16.md): the quote's fit sizes (intro-kit quoteLadder, every fit scale) laid out once on a
+ *  hidden copy at an unwatched moment, one size per idle slot, after the quote's face has loaded; a show asked for stops it
+ *  (its prepare lays out what is still missing). -> "done" | "stopped" | "off" | "none" */
+export async function warmFits({ stop = () => busy(), H = document.documentElement.clientHeight || innerHeight } = {}) {
+  if (!leadV16On() || seatMode() === "off") return "off";
+  try { await document.fonts.load(`bold ${Math.round(INTRO.quote.size * H)}px Comic`); } catch { /* no font API: the fallback face */ }
+  const sizes = fitWarmSizes(H);
+  if (!sizes.length) return "none";
+  for (const s of sizes) {
+    await idle();
+    if (stop()) return "stopped";
+    timed("fit", `fit ${s}`, () => fitWarmStep(s));
+  }
+  return "done";
+}
+
 /** What this page warmed (dev): the urls done and whether a pass is running. */
 export const standWarmStats = () => ({ done: [...done], running: !!running, passes: passes.slice(), log: log.slice() });
 const passes = [];                          // dev: each pass { at, end, result }
@@ -181,6 +198,7 @@ export function warmStands({ max = WARM_MAX } = {}) {
   running = (async () => {
     try {
       warmFonts();                                                         // (every seat that may play an intro: before the switches)
+      try { await warmFits(); } catch { /* the show's prepare lays them out */ }   // lead v16 (its own switch)
       let off = false; try { off = globalThis.localStorage?.getItem(WARM_OFF_KEY) === "off"; } catch { /* no storage */ }
       if (off || seatMode() !== "full" || reducedMotion()) return "skip";
       const I = letters()?.impact;

@@ -27,9 +27,11 @@ import { introPalette, separatePanel, introText, introComposition, ribbonAt, var
 import { scoreOf } from "./intro-score.mjs";
 import { playable } from "./intro-variants.mjs";
 import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
-  ahead, menace, menaceOpts, figureTones, standIn, standAt, nameBitmap, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, afterFrames, HIT_HOUSE } from "./intro-kit.mjs";
+  ahead, menace, menaceOpts, figureTones, standIn, standAt, nameBitmap, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, afterFrames, HIT_HOUSE,
+  fitWarmSizes, fitWarmStep, fitScalesOf, liftMount, landMount } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
 import { runSteps, idleStep } from "./stand-warm.mjs";
+import { leadV16On } from "./player.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
 import { dropIn } from "./intro-v-drop.mjs";
 import { smash } from "./intro-v-smash.mjs";
@@ -79,7 +81,12 @@ function mountIntro(ctx, W, H, dpr, seed, split = false) {
   const comp = introComposition(V.id, W, H, { quote: quoteWords.length > 0 });
   const g = figureGeom(pic, W, H, comp);
   const S = { W, H, dpr, pal, comp, g, pic, posed: !!posePic, main, kicker, quoteWords, ex, rib: ribbonAt(W, H, comp.ribbon), seed, look: lookFor(V, pal), layers: { root, dim, cam, stage, over, fx, letters } };
-  const lay = V.mount(ctx, S) ?? {};
+  // lead v16 (dev/intro-perf-lead-v16.md): a premount builds with its tree out of style and layout; the text is fitted
+  // outside it (intro-kit lifted), the tree is styled and laid out once in the next frame
+  const lift = split && leadV16On();
+  if (lift) liftMount(root);
+  let lay;
+  try { lay = V.mount(ctx, S) ?? {}; } finally { if (lift) landMount(root); }
   // v10 (critique A3): the struck figure is LETR's subject (the stand-in prepare made, or made now)
   const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic)), standIn(seed, pic, V.standGeom ? V.standGeom(g, W, H, comp) : g)) : null;
   if (split) return { handles: [...(hit ? [hit] : []), ...(lay.handles ?? [])], later: () => rumble(ctx, S, lay, seed) };
@@ -187,6 +194,13 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   for (const s of V.surfaces(W, H, pal, comp, g, pic, !!posePic)) {   // v12: + posed (page's eye close-up without a pose)
     for (let done = false; !done;) { await idle(); if (late()) return; done = surfaceStep(s.key, s.w, s.h, s.painters, s.stripes); claimSurface(s.key, showId); }
   }
+  // lead v16 (dev/intro-perf-lead-v16.md): the quote's fit sizes this variant's mount will try, laid out on a hidden copy if
+  // the load's warm-up (stand-warm warmFits) has not (a resized window, a show right after the load), one per idle slot
+  const fits = leadV16On() && payload.quote ? fitWarmSizes(H, fitScalesOf(V.id)) : [];
+  if (fits.length) {
+    await Promise.all(fonts);
+    for (const s of fits) { await idle(); if (late()) return; fitWarmStep(s, payload.quote); }
+  }
   if (pic) {
     await idle();
     if (late()) return;
@@ -268,6 +282,9 @@ export const comicIntro = {
   timeline: (payload, { tableMs, reduced }) => variantBeats(variantOf(payload).id, tableMs, reduced),
   /** v7 perf: player.mjs mounts this look this long before its start (the root invisible), so its build is done in the lead. */
   premountMs: 320,
+  /** lead v16 (dev/intro-perf-lead-v16.md): drawn at an invisible opacity for the lead's last 150 ms (player.mjs rasterPlan),
+   *  so Chrome paints and rasters it there, after the mount's frames, not in the show's first frames. */
+  rasterAheadMs: 150,
   mount(ctx) {
     const { root } = ctx;
     const W = root.clientWidth || innerWidth, H = root.clientHeight || innerHeight;

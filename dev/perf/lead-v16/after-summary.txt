@@ -1,0 +1,51 @@
+a1-gm-collage              1584x892 len 4500 | lead max  18.2 | lead 12.1@-986 12.1@-974 18.2@-956 | show max 18.1 drops 1 (18.1@619) | early none
+a1-gm-cut-in               1584x892 len 4500 | lead max  18.1 | lead 18.1@-943 | show max 6.2 drops 0 | early none
+a1-gm-drop                 1584x892 len 4500 | lead max  12.2 | lead 12.2@-961 | show max 6.3 drops 0 | early none
+a1-gm-page                 1584x892 len 4500 | lead max  12.2 | lead 12.2@-847 | show max 6.3 drops 0 | early none
+a1-gm-press                1584x892 len 4500 | lead max  12.2 | lead 12.2@-834 | show max 6.3 drops 0 | early none
+a1-gm-smash                1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a1-gm-super                1584x892 len 4500 | lead max  12.1 | lead 12.1@-908 12.1@-895 | show max 6.3 drops 0 | early none
+a1-pl-collage              1584x892 len 4500 | lead max  12.1 | lead 12.1@-979 | show max 6.3 drops 0 | early none
+a1-pl-cut-in               1584x892 len 4500 | lead max  12.2 | lead 12.2@-955 | show max 6.3 drops 0 | early none
+a1-pl-drop                 1584x892 len 4500 | lead max  12.2 | lead 12.2@-972 | show max 6.3 drops 0 | early none
+a1-pl-page                 1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a1-pl-press                1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a1-pl-smash                1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a1-pl-super                1584x892 len 4500 | lead max  12.1 | lead 12.1@-913 | show max 12 drops 1 (12@226) | early none
+a2-gm-collage              1584x892 len 4500 | lead max  12.1 | lead 12.1@-979 | show max 12.1 drops 1 (12.1@1703) | early none
+a2-gm-cut-in               1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a2-gm-drop                 1584x892 len 4500 | lead max  12.1 | lead 12.1@-938 12.1@-926 | show max 12.2 drops 1 (12.2@999) | early none
+a2-gm-page                 1584x892 len 4500 | lead max  12.1 | lead 12.1@-853 | show max 6.3 drops 0 | early none
+a2-gm-press                1584x892 len 4500 | lead max    12 | lead 12@-816 | show max 12.1 drops 2 (12.1@3465 12@3489) | early none
+a2-gm-smash                1584x892 len 4500 | lead max    12 | lead 12@-956 | show max 6.3 drops 0 | early none
+a2-gm-super                1584x892 len 4500 | lead max  12.1 | lead 12.1@-904 12@-123 | show max 6.3 drops 0 | early none
+a2-pl-collage              1584x892 len 4500 | lead max  12.1 | lead 12.1@-979 | show max 6.2 drops 0 | early none
+a2-pl-cut-in               1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a2-pl-drop                 1584x892 len 4500 | lead max  12.2 | lead 12.2@-973 | show max 6.2 drops 0 | early none
+a2-pl-page                 1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a2-pl-press                1584x892 len 4500 | lead max  12.2 | lead 12.2@-865 | show max 6.2 drops 0 | early none
+a2-pl-smash                1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a2-pl-super                1584x892 len 4500 | lead max  12.1 | lead 12.1@-912 | show max 6.3 drops 0 | early none
+a3-gm-collage              1584x892 len 4500 | lead max  12.1 | lead 12.1@-969 | show max 6.3 drops 0 | early none
+a3-gm-cut-in               1584x892 len 4500 | lead max  12.1 | lead 12.1@-961 | show max 6.3 drops 0 | early none
+a3-gm-drop                 1584x892 len 4500 | lead max  12.1 | lead 12.1@-967 12@-949 | show max 6.3 drops 0 | early none
+a3-gm-page                 1584x892 len 4500 | lead max    12 | lead 12@-859 | show max 6.3 drops 0 | early none
+a3-gm-press                1584x892 len 4500 | lead max  12.1 | lead 12.1@-859 | show max 6.3 drops 0 | early none
+a3-gm-smash                1584x892 len 4500 | lead max  12.1 | lead 12@-617 12.1@-302 | show max 7 drops 0 | early none
+a3-gm-super                1584x892 len 4500 | lead max  12.2 | lead 12.2@-908 | show max 6.3 drops 0 | early none
+a3-pl-collage              1584x892 len 4500 | lead max  12.2 | lead 12.2@-973 | show max 6.3 drops 0 | early none
+a3-pl-cut-in               1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a3-pl-drop                 1584x892 len 4500 | lead max  12.1 | lead 12.1@-978 | show max 6.3 drops 0 | early none
+a3-pl-page                 1584x892 len 4500 | lead max  12.1 | lead 12.1@-864 | show max 6.3 drops 0 | early none
+a3-pl-press                1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a3-pl-smash                1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a3-pl-super                1584x892 len 4500 | lead max  12.1 | lead 12.1@-906 | show max 12.2 drops 1 (12.2@2121) | early none
+a4-gm-collage              1584x892 len 4500 | lead max  12.1 | lead 12.1@-979 | show max 6.3 drops 0 | early none
+a4-gm-cut-in               1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a4-gm-page                 1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a4-gm-smash                1584x892 len 4500 | lead max    12 | lead 12@-950 | show max 6.3 drops 0 | early none
+a4-gm-super                1584x892 len 4500 | lead max    12 | lead 12@-913 | show max 6.3 drops 0 | early none
+a4-pl-cut-in               1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a4-pl-page                 1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a4-pl-smash                1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+a4-pl-super                1584x892 len 4500 | lead max  12.1 | lead 12.1@-900 | show max 6.3 drops 0 | early none

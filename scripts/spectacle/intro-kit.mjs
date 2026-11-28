@@ -747,6 +747,39 @@ export function figureFx(figEl, fig, pal, g) {
   };
 }
 
+/* ---------------- lead v16 (dev/intro-perf-lead-v16.md): text fitted outside the mount's tree ---------------- */
+// A premount's V.mount builds the whole intro and THEN fits its text (layRibbon / layBalloon / layCaption read offsetWidth):
+// the first read made Chrome style and lay out the entire new tree inside the mount's one task (1-1.8 ms cold, of a 3.5-5 ms
+// task: with Foundry's ~3 ms frame that dropped a frame ~300 ms before the start). While a mount builds, look-intro keeps
+// its root out of style and layout (display: none, liftMount) and each fit runs with ITS block lifted into a hidden mirror
+// of the block's own ancestors (the same elements: the root's and every ancestor's classes and inline styles, cloned
+// without children), so a read lays out only that block; the block goes back to its place right after. The tree's own
+// style and layout then come once, in the next frame. Same elements, same rules, same fonts: the same sizes.
+let LIFT = null;                                                                  // the root of the mount being built (display: none), or null
+/** The mount of `root` begins: its tree is kept out of style and layout until landMount. */
+export function liftMount(root) { if (!root?.style) return; LIFT = root; root.style.display = "none"; }
+/** The mount of `root` is built: its tree is styled and laid out again (in the next frame). */
+export function landMount(root) { if (LIFT === root) LIFT = null; root?.style?.removeProperty?.("display"); }
+/** Run fn (it reads the layout of `reads`, elements inside `block`) with `block` lifted out of the hidden root being
+ *  built into a hidden mirror of its ancestors, then put back where it was. Not lifting (fn as is): no mount being built,
+ *  the block not inside it, or a read element outside the block. -> fn's result */
+export function lifted(block, reads, fn) {
+  const root = LIFT;
+  if (!root || !block?.parentNode || block === root || !root.contains(block) || reads.some((r) => r && !block.contains(r)) || !globalThis.document?.body) return fn();
+  const parent = block.parentNode, next = block.nextSibling, chain = [];
+  for (let a = parent; a; a = a === root ? null : a.parentNode) chain.unshift(a);
+  let top = null, at = null;
+  for (const a of chain) {
+    const m = a.cloneNode(false);
+    if (a === root) { m.style.removeProperty("display"); m.style.visibility = "hidden"; m.style.pointerEvents = "none"; m.setAttribute("aria-hidden", "true"); }
+    if (at) at.append(m); else top = m;
+    at = m;
+  }
+  document.body.append(top);
+  at.append(block);
+  try { return fn(); } finally { parent.insertBefore(block, next); top.remove(); }
+}
+
 /* ---------------- the ribbon: the NAME on yellow, the title on the black plate ---------------- */
 /** The ribbon's elements (the same classes for every variant and for prepare's hidden copy, so the same styles measure
  *  the same). letters: the name as one span per letter (.mth-in-ch, inside a no-wrap span per word, .mth-in-wd) for a
@@ -775,6 +808,9 @@ export const ribbonBw = (H) => Math.max(3, H * 0.0055);
  *  over its left end (read before the name), shrunk to the same stretch.
  *  -> { titleBox (the name's rest box on screen), kickBox (the plate's, null without one), rh, kh, avail, left } */
 export function layRibbon(els, W, H, rib, stretch, span, bw) {
+  return lifted(els.ribbon, [els.titleEl, els.kick], () => layRibbonHere(els, W, H, rib, stretch, span, bw));
+}
+function layRibbonHere(els, W, H, rib, stretch, span, bw) {
   const { ribbon, dupEl, tbox, titleEl, kick } = els;
   const base = INTRO.title.size * H * (stretch.scale ?? 1), floor = INTRO.title.floor * H;   // scale: a variant's bigger name (drop's sign)
   const avail = Math.max(40, (stretch.to - stretch.from) / rib.cos);
@@ -847,6 +883,9 @@ export function balloonEls(words) {
 /*  style (v6, judge v5 shared item 1): { shape: "round" | "slant" | "plate" (intro-layout balloonShape), fill, ink (its
  *  keyline and drop block), text (the quote's colour), streaks: true = three air streaks trailing behind it (cut-in) }. */
 export function layBalloon(b, W, H, head, room, side = "right", tailAt = null, style = {}) {
+  return lifted(b.balloon, [b.quoteEl], () => layBalloonHere(b, W, H, head, room, side, tailAt, style));
+}
+function layBalloonHere(b, W, H, head, room, side, tailAt, style) {
   const fill = style.fill ?? PAPER, ink = style.ink ?? INK;
   if (style.text) b.quoteEl.style.color = style.text;
   const { balloon, pop, bsvg, quoteEl } = b;
@@ -901,6 +940,43 @@ export function onFonts(H, root, relayout) {
   } catch { /* no font API */ }
 }
 export const fontSpecs = (H) => [`${Math.round(INTRO.title.size * H)}px Titles`, `${Math.round(INTRO.quote.size * H)}px Comic`, "bold 20px Comic"];
+
+/* ---------------- lead v16 (dev/intro-perf-lead-v16.md): the quote's font sizes laid out ahead ---------------- */
+// On a fresh page the FIRST layout of the quote's face at a new size costs ~0.6-0.9 ms (the page's per-size font caches),
+// the same text at a size used before ~0.1 ms, whatever the element or the words. The balloon and the caption are fitted
+// in the mount (fitQuote: up to 8 sizes, each a forced layout), so a cold page's caption fit was ~4-5 ms of the mount's one
+// task (page: V.mount 7.1 ms, 6 of it in reads). The sizes fitQuote tries depend only on the window's height and the fit's
+// scale, so they are laid out here once, on a hidden copy, one size per idle slot at an unwatched moment (stand-warm at
+// load; the show's prepare for sizes still missing). The mount itself is unchanged: same code, same sizes, same layout.
+/** The fit scales the variants' quotes use: layBalloon 1 (every balloon), layCaption 1.3 (page's caption). */
+export const FIT_SCALES = Object.freeze([1, 1.3]);
+export const fitScalesOf = (id) => (id === "page" ? [1.3] : [1]);
+/** The font sizes fitQuote tries for a quote fitted at `scale` in a window H tall (layBalloon / layCaption's base and
+ *  floor), as the px() strings the mount sets: base first, floor last. */
+export function quoteLadder(H, scale = 1) {
+  const base = Math.max(INTRO.quote.px, INTRO.quote.size * H * scale), floor = Math.max(INTRO.quote.px, INTRO.quote.floor * H);
+  const out = [];
+  for (let i = 0; i <= 7; i++) { const s = px(base - ((base - floor) * i) / 7); if (!out.includes(s)) out.push(s); }
+  return out;
+}
+const fitDone = new Set();                                                        // px strings laid out on this page (the quote's face)
+/** The ladder sizes for these scales not yet laid out on this page. */
+export const fitWarmSizes = (H, scales = FIT_SCALES) => [...new Set(scales.flatMap((k) => quoteLadder(H, k)))].filter((s) => !fitDone.has(s));
+/** Every capital the quote's face draws (text-transform: uppercase) with Polish ones, digits and punctuation, so the warm
+ *  covers a quote not known yet; the show's own words go in front when they are. */
+export const FIT_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ĄĆĘŁŃÓŚŹŻ 0123456789 .,!?;:'\"-–—…()";
+/** Lay the quote out at `size` (a px string) on a hidden balloon copy: one forced layout of a tiny tree. -> true when done. */
+export function fitWarmStep(size, text = "") {
+  if (fitDone.has(size) || !globalThis.document?.body) return false;
+  const host = el("div", "mth-spectacle mth-in");
+  Object.assign(host.style, { visibility: "hidden", pointerEvents: "none" });
+  host.setAttribute("aria-hidden", "true");
+  const b = balloonEls(`${text} ${FIT_GLYPHS}`.split(/\s+/).filter(Boolean));
+  b.quoteEl.style.whiteSpace = "normal"; b.quoteEl.style.width = "max-content"; b.quoteEl.style.maxWidth = "640px"; b.quoteEl.style.fontSize = size;
+  host.append(b.balloon);
+  document.body.append(host);
+  try { void b.quoteEl.offsetWidth; fitDone.add(size); return true; } catch { return false; } finally { host.remove(); }
+}
 
 /* ---------------- the speaker's mouth, the figure's own pixels ---------------- */
 /** Where the balloon's tail aims: the mouth, a little under the face the face finder found (the eyes' height); a full-frame
@@ -1082,6 +1158,9 @@ export function captionEls(words) {
 }
 /** Fit the caption in room { left, right, top, bottom } (window px), at its top-left. -> { x, y, w, h } */
 export function layCaption(c, W, H, room, scale = 1) {
+  return lifted(c.caption, [c.quoteEl], () => layCaptionHere(c, W, H, room, scale));
+}
+function layCaptionHere(c, W, H, room, scale) {
   const qBase = Math.max(INTRO.quote.px, INTRO.quote.size * H * scale), qFloor = Math.max(INTRO.quote.px, INTRO.quote.floor * H);
   const pad = { x: 0.75, y: 0.55 };
   const measure = (s) => {

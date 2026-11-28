@@ -20,7 +20,7 @@
 import { lengthShare } from "./vs-layout.mjs";
 import { INTRO, fitKicker, introText } from "./intro-layout.mjs";
 import { el, svgEl, px, anim, track, EASE_OUT, EASE_IN, smearEdge, smearPlay, INK, PAPER, balloonEls, layBalloon, onFonts, figureCanvas, figureLayers,
-  figureFx, contactKeys, impactAlong, HITSTOP, surfaceCanvas, mouthOf, layerEl, ghostCanvases, halftone, dotPitch } from "./intro-kit.mjs";
+  figureFx, contactKeys, impactAlong, HITSTOP, surfaceCanvas, mouthOf, layerEl, ghostCanvases, halftone, dotPitch, lifted } from "./intro-kit.mjs";
 import { COLLAGE, SNAP, shardGeom, collageColors, tilePlan, recut, stackWords, fitName, turnedBounds } from "./intro-collage.mjs";
 
 const SNAPPY = "cubic-bezier(.12,.9,.18,1)";   // arrive almost at once, settle hard (no float)
@@ -92,6 +92,9 @@ function turnRect(r, cx, cy, deg) {
  *  when stacked rows are too wide at the floor; right-aligned, standing on the room's bottom, the block turned by the
  *  tilt and kept inside the window. -> { titleBox, kickBox, block, size } (window px) */
 function layName(n, W, H, room, stacked) {
+  return lifted(n.move, [n.titleEl, n.kick, ...n.wds], () => layNameHere(n, W, H, room, stacked));   // lead v16: outside a mount's hidden tree (intro-kit lifted)
+}
+function layNameHere(n, W, H, room, stacked) {
   const { box, titleEl, kick, wds } = n;
   const base = INTRO.title.size * H * COLLAGE.name, floor = INTRO.title.floor * H;
   const rw = room.right - room.left;

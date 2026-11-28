@@ -1,0 +1,4 @@
+p1-gm-page page gm - 1600x900 - gpu
+p1-gm-cut-in cut-in gm - 1600x900 - gpu
+p1-gm-super super gm - 1600x900 - gpu
+p1-pl-page page pl - 1600x900 - gpu

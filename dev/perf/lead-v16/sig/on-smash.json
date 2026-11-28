@@ -1,0 +1,539 @@
+{
+ "var": "smash",
+ "w": 1584,
+ "h": 892,
+ "lead16": null,
+ "dom": [
+  "0<div class=mth-spectacle mth-spectacle-intro mth-in mth-in-v-smash role=presentation style=--in-base: #1e3b6a; --in-ray: #2f558e; --in-dot: #4379dd; --in-dark: #0c162c; --in-accent: #3465a3; --in-sec: #ffe72a; --in-sec-ink: #0b0d16; --in-sec-lit: #ffe72a; --in-card: #fff3b0; --in-card-ink: #0b0d16; data-variant=smash>",
+  "1<div class=mth-in-dim style=display: none;>",
+  "1<div class=mth-in-cam style=transform-origin: 817.8px 244.6px;>",
+  "2<div class=mth-in-stage>",
+  "3<div class=mth-in-push style=transform-origin: 888.7px 272.1px;>",
+  "4<div class=mth-in-bg>",
+  "5<canvas width=1584 height=892>",
+  "3<div class=mth-in-speeds style=transform-origin: 817.8px 244.6px;>",
+  "4<svg class=mth-in-speed width=1584 height=892 viewBox=0 0 1584 892>",
+  "5<path d=M 1301.7 254.6 L 2817.4 269.2 L 2816.7 302.6 Z M 1291.7 352.8 L 2770.0 678.1 L 2764.6 701.7 Z M 1200.8 458.9 L 2573.1 1202.6 L 2552.3 1239.7 Z M 1154.5 469.2 L 2492.8 1336.9 L 2469.4 1372.0 Z M 1181.3 604.0 L 2270.1 1619.2 L 2208.5 1681.6 Z M 998.4 573.3 L 1800.9 1986.0 L 1760.0 2008.4 Z M 990.5 742.9 L 1509.0 2121.0 L 1435.9 2146.4 Z M 909.9 665.3 L 1266.0 2193.4 L 1224.6 2202.4 Z M 851.2 763.3 L 991.1 2236.7 L 900.8 2242.5 Z M 713.3 694.7 L 402.7 2200.7 L 328.5 2183.5 Z M 667.2 722.6 L 255.6 2163.6 L 178.6 2139.3 Z M 645.3 584.8 L -70.1 2036.3 L -103.1 2019.5 Z M 424.4 653.7 L -555.1 1698.4 L -581.0 1673.5 Z M 489.2 521.7 L -683.3 1565.7 L -738.0 1500.8 Z M 479.4 407.2 L -966.3 1147.7 L -1002.1 1073.1 Z M 465.7 331.5 L -1117.6 747.6 L -1129.2 700.3 Z M 291.4 334.1 L -1148.0 610.9 L -1158.7 548.2 Z M 399.3 218.6 L -1179.4 146.4 L -1176.3 95.2 Z M 328.6 145.7 L -1150.7 -107.1 L -1132.8 -195.7 Z M 473.0 57.6 L -950.8 -688.5 L -929.0 -728.8 Z M 431.0 -9.8 L -873.8 -821.7 L -831.3 -886.4 Z M 419.9 -155.9 L -610.9 -1154.5 L -571.8 -1193.3 Z M 523.4 -234.4 L -248.2 -1447.2 L -210.5 -1470.4 Z M 691.3 -128.4 L 136.1 -1635.3 L 214.9 -1662.0 Z M 756.5 -205.6 L 515.1 -1732.0 L 580.5 -1741.0 Z M 814.7 -291.3 L 787.9 -1754.9 L 824.2 -1755.1 Z M 898.9 -306.0 L 1067.5 -1739.4 L 1150.7 -1727.2 Z M 1028.0 -234.6 L 1582.7 -1603.0 L 1658.8 -1569.6 Z M 1039.1 -146.9 L 1771.7 -1513.0 L 1831.9 -1478.9 Z M 1094.9 -60.5 L 2133.9 -1261.0 L 2190.4 -1209.7 Z M 1165.4 -17.4 L 2396.6 -982.7 L 2432.4 -935.2 Z M 1191.2 75.2 L 2626.9 -607.5 L 2650.5 -555.5 Z M 1189.1 131.7 L 2727.1 -350.1 L 2734.8 -324.6 Z M 1191.5 226.1 L 2814.0 126.1 L 2815.9 165.4 Z  fill=#fff6dc>",
+  "4<svg class=mth-in-speed width=1584 height=892 viewBox=0 0 1584 892>",
+  "5<path d=M 1338.2 299.1 L 2808.9 430.4 L 2804.1 475.7 Z M 1359.0 357.6 L 2784.3 607.4 L 2765.2 699.1 Z M 1220.7 412.1 L 2670.9 996.2 L 2657.6 1028.2 Z M 1239.1 545.3 L 2461.8 1383.1 L 2428.6 1429.6 Z M 1161.1 584.4 L 2250.5 1639.6 L 2227.2 1663.1 Z M 1090.0 702.4 L 1877.1 1940.6 L 1801.9 1985.4 Z M 977.7 603.3 L 1647.9 2063.8 L 1615.6 2078.2 Z M 923.0 635.1 L 1364.1 2168.2 L 1311.9 2182.3 Z M 824.4 690.9 L 879.3 2243.3 L 815.4 2244.3 Z M 725.6 736.1 L 474.2 2214.5 L 424.3 2205.2 Z M 667.8 582.2 L 45.9 2089.3 L -33.9 2053.8 Z M 578.8 670.9 L -125.1 2008.0 L -195.3 1968.6 Z M 535.1 565.4 L -471.8 1772.8 L -536.6 1715.8 Z M 427.2 548.7 L -743.2 1494.4 L -776.6 1451.5 Z M 468.0 399.9 L -997.7 1082.7 L -1021.5 1029.1 Z M 307.6 400.2 L -1087.2 852.6 L -1102.3 803.0 Z M 316.0 334.3 L -1144.2 630.7 L -1156.5 562.1 Z M 397.0 191.2 L -1171.0 36.7 L -1159.9 -50.8 Z M 266.0 131.1 L -1148.4 -119.7 L -1132.6 -196.3 Z M 301.7 20.2 L -1020.7 -542.0 L -1011.4 -563.2 Z M 395.4 -89.0 L -778.3 -960.0 L -723.9 -1028.9 Z M 473.6 -112.5 L -579.8 -1185.6 L -560.0 -1204.6 Z M 537.2 -161.9 L -351.1 -1377.9 L -285.2 -1423.3 Z M 622.1 -253.5 L 58.1 -1605.2 L 114.8 -1627.4 Z M 746.4 -193.9 L 453.0 -1721.5 L 539.8 -1735.7 Z M 771.0 -278.3 L 616.3 -1744.9 L 662.5 -1749.1 Z M 862.9 -234.7 L 990.9 -1747.6 L 1019.2 -1744.9 Z M 951.5 -186.1 L 1366.2 -1678.4 L 1454.4 -1651.1 Z M 1095.0 -167.2 L 1913.5 -1428.2 L 1955.2 -1400.1 Z M 1077.4 -34.3 L 2154.9 -1242.3 L 2204.7 -1196.0 Z M 1182.1 -23.3 L 2410.7 -964.4 L 2446.7 -915.4 Z M 1270.2 -16.8 L 2526.3 -794.6 L 2571.3 -716.7 Z M 1184.7 113.7 L 2690.6 -456.6 L 2711.5 -397.9 Z M 1245.9 195.0 L 2800.5 -15.4 L 2807.5 44.7 Z  fill=#fff6dc>",
+  "4<svg class=mth-in-speed width=1584 height=892 viewBox=0 0 1584 892>",
+  "5<path d=M 1286.2 279.3 L 2815.0 343.7 L 2807.8 441.2 Z M 1294.2 333.8 L 2790.2 573.9 L 2775.7 651.3 Z M 1255.4 430.4 L 2673.9 988.8 L 2642.2 1063.3 Z M 1164.3 530.1 L 2369.3 1506.2 L 2353.1 1525.9 Z M 1115.3 550.3 L 2243.5 1646.8 L 2180.9 1707.8 Z M 1029.9 540.5 L 2004.4 1854.1 L 1960.4 1885.7 Z M 952.4 654.7 L 1455.3 2139.9 L 1427.2 2149.2 Z M 941.3 762.7 L 1326.0 2178.6 L 1236.7 2199.9 Z M 824.7 807.9 L 886.7 2243.1 L 797.8 2244.2 Z M 730.1 769.8 L 503.2 2219.3 L 473.3 2214.4 Z M 673.1 659.2 L 202.5 2147.2 L 115.4 2116.8 Z M 558.0 710.9 L -132.7 2003.9 L -178.3 1978.5 Z M 573.8 554.9 L -390.7 1837.8 L -445.7 1794.5 Z M 516.6 495.0 L -703.6 1542.3 L -736.0 1503.2 Z M 450.1 415.4 L -989.3 1100.8 L -1002.3 1072.6 Z M 358.9 383.1 L -1085.6 857.4 L -1106.8 787.2 Z M 314.3 312.4 L -1158.9 546.4 L -1168.3 476.5 Z M 434.6 229.5 L -1181.1 190.0 L -1179.2 141.9 Z M 290.6 110.6 L -1129.6 -209.6 L -1110.2 -285.7 Z M 338.1 -18.8 L -950.5 -689.1 L -919.2 -746.1 Z M 526.4 33.0 L -815.9 -908.5 L -784.2 -952.1 Z M 433.7 -119.4 L -655.0 -1108.0 L -612.0 -1153.4 Z M 520.3 -189.7 L -341.8 -1384.5 L -282.2 -1425.3 Z M 636.2 -283.2 L 124.7 -1631.1 L 210.1 -1660.5 Z M 736.1 -245.0 L 474.1 -1725.3 L 503.2 -1730.2 Z M 786.6 -264.0 L 677.9 -1750.2 L 712.3 -1752.3 Z M 899.5 -307.5 L 1065.6 -1739.7 L 1155.0 -1726.5 Z M 977.4 -114.0 L 1609.4 -1591.7 L 1652.0 -1572.8 Z M 1021.0 -104.2 L 1810.2 -1491.5 L 1838.1 -1475.2 Z M 1034.5 -40.9 L 1988.6 -1376.5 L 2064.2 -1319.1 Z M 1240.7 -102.9 L 2350.8 -1039.4 L 2375.0 -1010.0 Z M 1182.3 45.2 L 2550.2 -754.2 L 2593.3 -675.5 Z M 1229.7 92.6 L 2678.2 -488.8 L 2708.7 -406.1 Z M 1359.7 206.2 L 2810.4 75.6 L 2814.3 130.7 Z  fill=#fff6dc>",
+  "3<div class=mth-in-drift style=transform-origin: 888.7px 892px;>",
+  "4<div class=mth-in-drift style=transform-origin: 888.7px 892px;>",
+  "5<div class=mth-in-drift style=transform-origin: 817.8px 892px;>",
+  "6<div class=mth-in-fig is-cut style=left: 449.3px; top: 110px; width: 685.4px; height: 948.4px; transform-origin: 50% 100%;>",
+  "7<canvas width=343 height=474 class=mth-in-pic is-shadow>",
+  "7<div class=mth-in-misreg>",
+  "8<canvas width=685 height=948 class=mth-in-pic>",
+  "7<canvas width=685 height=948 class=mth-in-pic>",
+  "7<div class=mth-in-sheen style=left: 0px; top: 0px; width: 233px; height: 948.4px;>",
+  "8<div class=mth-in-sheenpic style=left: 0px; top: 0px; width: 685.4px; height: 948.4px;>",
+  "9<canvas width=685 height=948 class=mth-in-pic>",
+  "3<div class=mth-in-drift>",
+  "4<div class=mth-in-wlayer>",
+  "5<div class=moinen-letter style=position: absolute; left: 0px; top: 0px; width: 0px; height: 0px; z-index: 7; will-change: transform;>",
+  "5<div class=moinen-letter style=position: absolute; left: 0px; top: 0px; width: 0px; height: 0px; z-index: 8; will-change: transform;>",
+  "1<div class=mth-in-over>",
+  "2<div class=mth-in-bars>",
+  "3<div class=mth-in-bar is-top style=left: 0px; top: 0px; width: 1584px; height: 448px;>",
+  "4<div class=mth-in-barline style=height: 10.7px;>",
+  "4<svg class=mth-in-smear viewBox=0 0 1 1 width=1 height=1 data-deg=90.00 style=transform-origin: 792px 448px;>",
+  "5<defs >",
+  "6<lineargradient id=mth-sm-19 gradientUnits=userSpaceOnUse x1=792.0 y1=437.3 x2=792.0 y2=528.3>",
+  "7<stop offset=0 stop-color=#fffdf3 stop-opacity=0.85>",
+  "7<stop offset=0.18 stop-color=#fffdf3 stop-opacity=0.6>",
+  "7<stop offset=0.55 stop-color=#fffdf3 stop-opacity=0.22>",
+  "7<stop offset=1 stop-color=#fffdf3 stop-opacity=0>",
+  "5<polygon points=-20.0,437.3 1604.0,437.3 1604.0,528.3 -20.0,528.3 fill=url(#mth-sm-19)>",
+  "5<line x1=-20.0 y1=465.7 x2=1604.0 y2=465.7 stroke=#0b0d16 stroke-opacity=0.55 stroke-width=3.2112000000000003 stroke-linecap=butt>",
+  "5<line x1=-20.0 y1=488.1 x2=1604.0 y2=488.1 stroke=#0b0d16 stroke-opacity=0.32 stroke-width=2.5689600000000006 stroke-linecap=butt>",
+  "5<line x1=-20.0 y1=515.4 x2=1604.0 y2=515.4 stroke=#3465a3 stroke-opacity=0.15 stroke-width=1.92672 stroke-linecap=butt>",
+  "3<div class=mth-in-bar is-bot style=left: 0px; top: 444px; width: 1584px; height: 448px;>",
+  "4<div class=mth-in-barline style=height: 10.7px;>",
+  "4<svg class=mth-in-smear viewBox=0 0 1 1 width=1 height=1 data-deg=-90.00 style=transform-origin: 792px 0px;>",
+  "5<defs >",
+  "6<lineargradient id=mth-sm-20 gradientUnits=userSpaceOnUse x1=792.0 y1=10.7 x2=792.0 y2=-80.3>",
+  "7<stop offset=0 stop-color=#fffdf3 stop-opacity=0.85>",
+  "7<stop offset=0.18 stop-color=#fffdf3 stop-opacity=0.6>",
+  "7<stop offset=0.55 stop-color=#fffdf3 stop-opacity=0.22>",
+  "7<stop offset=1 stop-color=#fffdf3 stop-opacity=0>",
+  "5<polygon points=-20.0,10.7 1604.0,10.7 1604.0,-80.3 -20.0,-80.3 fill=url(#mth-sm-20)>",
+  "5<line x1=-20.0 y1=-17.7 x2=1604.0 y2=-17.7 stroke=#0b0d16 stroke-opacity=0.55 stroke-width=3.2112000000000003 stroke-linecap=butt>",
+  "5<line x1=-20.0 y1=-40.1 x2=1604.0 y2=-40.1 stroke=#0b0d16 stroke-opacity=0.32 stroke-width=2.5689600000000006 stroke-linecap=butt>",
+  "5<line x1=-20.0 y1=-67.4 x2=1604.0 y2=-67.4 stroke=#3465a3 stroke-opacity=0.15 stroke-width=1.92672 stroke-linecap=butt>",
+  "4<div class=mth-in-wlayer style=inset: -444px auto auto 0px; width: 1584px; height: 892px;>",
+  "5<div class=moinen-letter style=position: absolute; left: 0px; top: 0px; width: 0px; height: 0px; z-index: 6; will-change: transform;>",
+  "4<div class=mth-in-wlayer is-name style=inset: -758.2px auto auto 0px; width: 1584px; height: 892px;>",
+  "5<div class=mth-in-ribbon is-bar style=left: 0px; top: 746.1px; width: 1584px; height: 158px; transform: rotate(0deg); --in-bw: 4.9px;>",
+  "6<div class=mth-in-slide>",
+  "7<div class=mth-in-dup style=top: 31.6px; height: 158px;>",
+  "7<div class=mth-in-face>",
+  "8<div class=mth-in-tbox style=left: 430.5px; top: 23.6px; width: 723px; height: 101px;>",
+  "9<div class=mth-in-title style=transform-origin: 50% 55%; white-space: nowrap; max-width: none; width: max-content; font-size: 112.4px;>",
+  "10#text Szara Wampirzyca",
+  "8<div class=mth-in-kicker style=white-space: nowrap; max-width: none; font-size: 30.3px; left: 423.7px; top: -31.5px;>",
+  "9#text Envoy of the Empire",
+  "2<div class=mth-in-balloon style=left: 55.6px; top: 44.6px; width: 630.6px; height: 141.6px; transform-origin: 630.6px 87.8px;>",
+  "3<div class=mth-in-pop style=transform-origin: 630.6px 87.8px;>",
+  "4<svg class=mth-in-bsvg viewBox=0 0 630.6 141.6 width=630.6 height=141.6>",
+  "5<path d=M 493.6 107.6 Q 579.1 135.3 659.2 172.9 Q 581.8 130.4 515.4 67.9 Z fill=#ffe72a stroke=#ffe72a stroke-width=7.4928 stroke-linejoin=round transform=translate(5.2 5.2)>",
+  "5<path d=M 59.474822399999994 0 H 571.1483776 A 59.474822399999994 59.474822399999994 0 0 1 630.6232 59.474822399999994 V 82.1318976 A 59.474822399999994 59.474822399999994 0 0 1 571.1483776 141.60672 H 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 0 82.1318976 V 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 59.474822399999994 0 Z fill=#ffe72a stroke=#ffe72a stroke-width=7.4928 stroke-linejoin=round transform=translate(5.2 5.2)>",
+  "5<path d=M 493.6 107.6 Q 579.1 135.3 659.2 172.9 Q 581.8 130.4 515.4 67.9 Z fill=none stroke=#ffe72a stroke-width=7.4928 stroke-linejoin=round>",
+  "5<path d=M 59.474822399999994 0 H 571.1483776 A 59.474822399999994 59.474822399999994 0 0 1 630.6232 59.474822399999994 V 82.1318976 A 59.474822399999994 59.474822399999994 0 0 1 571.1483776 141.60672 H 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 0 82.1318976 V 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 59.474822399999994 0 Z fill=none stroke=#ffe72a stroke-width=7.4928 stroke-linejoin=round>",
+  "5<path d=M 493.6 107.6 Q 579.1 135.3 659.2 172.9 Q 581.8 130.4 515.4 67.9 Z fill=#0b0d16>",
+  "5<path d=M 59.474822399999994 0 H 571.1483776 A 59.474822399999994 59.474822399999994 0 0 1 630.6232 59.474822399999994 V 82.1318976 A 59.474822399999994 59.474822399999994 0 0 1 571.1483776 141.60672 H 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 0 82.1318976 V 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 59.474822399999994 0 Z fill=#0b0d16>",
+  "4<div class=mth-in-quote style=color: rgb(255, 253, 243); font-size: 30.3px; max-width: 573.1px; width: max-content; left: 28.8px; top: 18.8px;>",
+  "5<span class=mth-in-word>",
+  "6#text This",
+  "5<span class=mth-in-word>",
+  "6#text world",
+  "5<span class=mth-in-word>",
+  "6#text is",
+  "5<span class=mth-in-word>",
+  "6#text under",
+  "5<span class=mth-in-word>",
+  "6#text our",
+  "5<span class=mth-in-word>",
+  "6#text protection",
+  "5<span class=mth-in-word>",
+  "6#text now.",
+  "5<span class=mth-in-word>",
+  "6#text Kneel,",
+  "5<span class=mth-in-word>",
+  "6#text and",
+  "5<span class=mth-in-word>",
+  "6#text you",
+  "5<span class=mth-in-word>",
+  "6#text will",
+  "5<span class=mth-in-word>",
+  "6#text live.",
+  "1<div class=mth-in-fx>",
+  "2<div style=position: absolute; inset: 0px;>",
+  "3<div style=position: absolute; inset: 0px; display: none;>",
+  "3<canvas width=1584 height=892 style=position: absolute; left: 0px; top: 0px; width: 100%; height: 100%; display: none;>",
+  "3<canvas width=1584 height=892 style=position: absolute; left: 0px; top: 0px; width: 100%; height: 100%; display: none;>",
+  "3<canvas width=1584 height=892 style=position: absolute; left: 0px; top: 0px; width: 100%; height: 100%; display: none;>",
+  "1<div class=mth-in-letters>"
+ ],
+ "dom2": [
+  "0<div class=mth-spectacle mth-spectacle-intro mth-in mth-in-v-smash role=presentation style=--in-base: #1e3b6a; --in-ray: #2f558e; --in-dot: #4379dd; --in-dark: #0c162c; --in-accent: #3465a3; --in-sec: #ffe72a; --in-sec-ink: #0b0d16; --in-sec-lit: #ffe72a; --in-card: #fff3b0; --in-card-ink: #0b0d16; data-variant=smash>",
+  "1<div class=mth-in-dim style=display: none;>",
+  "1<div class=mth-in-cam style=transform-origin: 817.8px 244.6px;>",
+  "2<div class=mth-in-stage>",
+  "3<div class=mth-in-push style=transform-origin: 888.7px 272.1px;>",
+  "4<div class=mth-in-bg>",
+  "5<canvas width=1584 height=892>",
+  "3<div class=mth-in-speeds style=transform-origin: 817.8px 244.6px;>",
+  "4<svg class=mth-in-speed width=1584 height=892 viewBox=0 0 1584 892>",
+  "5<path d=M 1301.7 254.6 L 2817.4 269.2 L 2816.7 302.6 Z M 1291.7 352.8 L 2770.0 678.1 L 2764.6 701.7 Z M 1200.8 458.9 L 2573.1 1202.6 L 2552.3 1239.7 Z M 1154.5 469.2 L 2492.8 1336.9 L 2469.4 1372.0 Z M 1181.3 604.0 L 2270.1 1619.2 L 2208.5 1681.6 Z M 998.4 573.3 L 1800.9 1986.0 L 1760.0 2008.4 Z M 990.5 742.9 L 1509.0 2121.0 L 1435.9 2146.4 Z M 909.9 665.3 L 1266.0 2193.4 L 1224.6 2202.4 Z M 851.2 763.3 L 991.1 2236.7 L 900.8 2242.5 Z M 713.3 694.7 L 402.7 2200.7 L 328.5 2183.5 Z M 667.2 722.6 L 255.6 2163.6 L 178.6 2139.3 Z M 645.3 584.8 L -70.1 2036.3 L -103.1 2019.5 Z M 424.4 653.7 L -555.1 1698.4 L -581.0 1673.5 Z M 489.2 521.7 L -683.3 1565.7 L -738.0 1500.8 Z M 479.4 407.2 L -966.3 1147.7 L -1002.1 1073.1 Z M 465.7 331.5 L -1117.6 747.6 L -1129.2 700.3 Z M 291.4 334.1 L -1148.0 610.9 L -1158.7 548.2 Z M 399.3 218.6 L -1179.4 146.4 L -1176.3 95.2 Z M 328.6 145.7 L -1150.7 -107.1 L -1132.8 -195.7 Z M 473.0 57.6 L -950.8 -688.5 L -929.0 -728.8 Z M 431.0 -9.8 L -873.8 -821.7 L -831.3 -886.4 Z M 419.9 -155.9 L -610.9 -1154.5 L -571.8 -1193.3 Z M 523.4 -234.4 L -248.2 -1447.2 L -210.5 -1470.4 Z M 691.3 -128.4 L 136.1 -1635.3 L 214.9 -1662.0 Z M 756.5 -205.6 L 515.1 -1732.0 L 580.5 -1741.0 Z M 814.7 -291.3 L 787.9 -1754.9 L 824.2 -1755.1 Z M 898.9 -306.0 L 1067.5 -1739.4 L 1150.7 -1727.2 Z M 1028.0 -234.6 L 1582.7 -1603.0 L 1658.8 -1569.6 Z M 1039.1 -146.9 L 1771.7 -1513.0 L 1831.9 -1478.9 Z M 1094.9 -60.5 L 2133.9 -1261.0 L 2190.4 -1209.7 Z M 1165.4 -17.4 L 2396.6 -982.7 L 2432.4 -935.2 Z M 1191.2 75.2 L 2626.9 -607.5 L 2650.5 -555.5 Z M 1189.1 131.7 L 2727.1 -350.1 L 2734.8 -324.6 Z M 1191.5 226.1 L 2814.0 126.1 L 2815.9 165.4 Z  fill=#fff6dc>",
+  "4<svg class=mth-in-speed width=1584 height=892 viewBox=0 0 1584 892>",
+  "5<path d=M 1338.2 299.1 L 2808.9 430.4 L 2804.1 475.7 Z M 1359.0 357.6 L 2784.3 607.4 L 2765.2 699.1 Z M 1220.7 412.1 L 2670.9 996.2 L 2657.6 1028.2 Z M 1239.1 545.3 L 2461.8 1383.1 L 2428.6 1429.6 Z M 1161.1 584.4 L 2250.5 1639.6 L 2227.2 1663.1 Z M 1090.0 702.4 L 1877.1 1940.6 L 1801.9 1985.4 Z M 977.7 603.3 L 1647.9 2063.8 L 1615.6 2078.2 Z M 923.0 635.1 L 1364.1 2168.2 L 1311.9 2182.3 Z M 824.4 690.9 L 879.3 2243.3 L 815.4 2244.3 Z M 725.6 736.1 L 474.2 2214.5 L 424.3 2205.2 Z M 667.8 582.2 L 45.9 2089.3 L -33.9 2053.8 Z M 578.8 670.9 L -125.1 2008.0 L -195.3 1968.6 Z M 535.1 565.4 L -471.8 1772.8 L -536.6 1715.8 Z M 427.2 548.7 L -743.2 1494.4 L -776.6 1451.5 Z M 468.0 399.9 L -997.7 1082.7 L -1021.5 1029.1 Z M 307.6 400.2 L -1087.2 852.6 L -1102.3 803.0 Z M 316.0 334.3 L -1144.2 630.7 L -1156.5 562.1 Z M 397.0 191.2 L -1171.0 36.7 L -1159.9 -50.8 Z M 266.0 131.1 L -1148.4 -119.7 L -1132.6 -196.3 Z M 301.7 20.2 L -1020.7 -542.0 L -1011.4 -563.2 Z M 395.4 -89.0 L -778.3 -960.0 L -723.9 -1028.9 Z M 473.6 -112.5 L -579.8 -1185.6 L -560.0 -1204.6 Z M 537.2 -161.9 L -351.1 -1377.9 L -285.2 -1423.3 Z M 622.1 -253.5 L 58.1 -1605.2 L 114.8 -1627.4 Z M 746.4 -193.9 L 453.0 -1721.5 L 539.8 -1735.7 Z M 771.0 -278.3 L 616.3 -1744.9 L 662.5 -1749.1 Z M 862.9 -234.7 L 990.9 -1747.6 L 1019.2 -1744.9 Z M 951.5 -186.1 L 1366.2 -1678.4 L 1454.4 -1651.1 Z M 1095.0 -167.2 L 1913.5 -1428.2 L 1955.2 -1400.1 Z M 1077.4 -34.3 L 2154.9 -1242.3 L 2204.7 -1196.0 Z M 1182.1 -23.3 L 2410.7 -964.4 L 2446.7 -915.4 Z M 1270.2 -16.8 L 2526.3 -794.6 L 2571.3 -716.7 Z M 1184.7 113.7 L 2690.6 -456.6 L 2711.5 -397.9 Z M 1245.9 195.0 L 2800.5 -15.4 L 2807.5 44.7 Z  fill=#fff6dc>",
+  "4<svg class=mth-in-speed width=1584 height=892 viewBox=0 0 1584 892>",
+  "5<path d=M 1286.2 279.3 L 2815.0 343.7 L 2807.8 441.2 Z M 1294.2 333.8 L 2790.2 573.9 L 2775.7 651.3 Z M 1255.4 430.4 L 2673.9 988.8 L 2642.2 1063.3 Z M 1164.3 530.1 L 2369.3 1506.2 L 2353.1 1525.9 Z M 1115.3 550.3 L 2243.5 1646.8 L 2180.9 1707.8 Z M 1029.9 540.5 L 2004.4 1854.1 L 1960.4 1885.7 Z M 952.4 654.7 L 1455.3 2139.9 L 1427.2 2149.2 Z M 941.3 762.7 L 1326.0 2178.6 L 1236.7 2199.9 Z M 824.7 807.9 L 886.7 2243.1 L 797.8 2244.2 Z M 730.1 769.8 L 503.2 2219.3 L 473.3 2214.4 Z M 673.1 659.2 L 202.5 2147.2 L 115.4 2116.8 Z M 558.0 710.9 L -132.7 2003.9 L -178.3 1978.5 Z M 573.8 554.9 L -390.7 1837.8 L -445.7 1794.5 Z M 516.6 495.0 L -703.6 1542.3 L -736.0 1503.2 Z M 450.1 415.4 L -989.3 1100.8 L -1002.3 1072.6 Z M 358.9 383.1 L -1085.6 857.4 L -1106.8 787.2 Z M 314.3 312.4 L -1158.9 546.4 L -1168.3 476.5 Z M 434.6 229.5 L -1181.1 190.0 L -1179.2 141.9 Z M 290.6 110.6 L -1129.6 -209.6 L -1110.2 -285.7 Z M 338.1 -18.8 L -950.5 -689.1 L -919.2 -746.1 Z M 526.4 33.0 L -815.9 -908.5 L -784.2 -952.1 Z M 433.7 -119.4 L -655.0 -1108.0 L -612.0 -1153.4 Z M 520.3 -189.7 L -341.8 -1384.5 L -282.2 -1425.3 Z M 636.2 -283.2 L 124.7 -1631.1 L 210.1 -1660.5 Z M 736.1 -245.0 L 474.1 -1725.3 L 503.2 -1730.2 Z M 786.6 -264.0 L 677.9 -1750.2 L 712.3 -1752.3 Z M 899.5 -307.5 L 1065.6 -1739.7 L 1155.0 -1726.5 Z M 977.4 -114.0 L 1609.4 -1591.7 L 1652.0 -1572.8 Z M 1021.0 -104.2 L 1810.2 -1491.5 L 1838.1 -1475.2 Z M 1034.5 -40.9 L 1988.6 -1376.5 L 2064.2 -1319.1 Z M 1240.7 -102.9 L 2350.8 -1039.4 L 2375.0 -1010.0 Z M 1182.3 45.2 L 2550.2 -754.2 L 2593.3 -675.5 Z M 1229.7 92.6 L 2678.2 -488.8 L 2708.7 -406.1 Z M 1359.7 206.2 L 2810.4 75.6 L 2814.3 130.7 Z  fill=#fff6dc>",
+  "3<div class=mth-in-drift style=transform-origin: 888.7px 892px;>",
+  "4<div class=mth-in-drift style=transform-origin: 888.7px 892px;>",
+  "5<div class=mth-in-drift style=transform-origin: 817.8px 892px;>",
+  "6<div class=mth-in-fig is-cut style=left: 449.3px; top: 110px; width: 685.4px; height: 948.4px; transform-origin: 50% 100%;>",
+  "7<canvas width=343 height=474 class=mth-in-pic is-shadow>",
+  "7<div class=mth-in-misreg>",
+  "8<canvas width=685 height=948 class=mth-in-pic>",
+  "7<canvas width=685 height=948 class=mth-in-pic>",
+  "7<div class=mth-in-sheen style=left: 0px; top: 0px; width: 233px; height: 948.4px;>",
+  "8<div class=mth-in-sheenpic style=left: 0px; top: 0px; width: 685.4px; height: 948.4px;>",
+  "9<canvas width=685 height=948 class=mth-in-pic>",
+  "3<div class=mth-in-drift>",
+  "4<div class=mth-in-wlayer>",
+  "5<div class=moinen-letter style=position: absolute; left: 0px; top: 0px; width: 0px; height: 0px; z-index: 7; will-change: transform;>",
+  "5<div class=moinen-letter style=position: absolute; left: 0px; top: 0px; width: 0px; height: 0px; z-index: 8; will-change: transform;>",
+  "1<div class=mth-in-over>",
+  "2<div class=mth-in-bars>",
+  "3<div class=mth-in-bar is-top style=left: 0px; top: 0px; width: 1584px; height: 448px;>",
+  "4<div class=mth-in-barline style=height: 10.7px;>",
+  "4<svg class=mth-in-smear viewBox=0 0 1 1 width=1 height=1 data-deg=90.00 style=transform-origin: 792px 448px;>",
+  "5<defs >",
+  "6<lineargradient id=mth-sm-19 gradientUnits=userSpaceOnUse x1=792.0 y1=437.3 x2=792.0 y2=528.3>",
+  "7<stop offset=0 stop-color=#fffdf3 stop-opacity=0.85>",
+  "7<stop offset=0.18 stop-color=#fffdf3 stop-opacity=0.6>",
+  "7<stop offset=0.55 stop-color=#fffdf3 stop-opacity=0.22>",
+  "7<stop offset=1 stop-color=#fffdf3 stop-opacity=0>",
+  "5<polygon points=-20.0,437.3 1604.0,437.3 1604.0,528.3 -20.0,528.3 fill=url(#mth-sm-19)>",
+  "5<line x1=-20.0 y1=465.7 x2=1604.0 y2=465.7 stroke=#0b0d16 stroke-opacity=0.55 stroke-width=3.2112000000000003 stroke-linecap=butt>",
+  "5<line x1=-20.0 y1=488.1 x2=1604.0 y2=488.1 stroke=#0b0d16 stroke-opacity=0.32 stroke-width=2.5689600000000006 stroke-linecap=butt>",
+  "5<line x1=-20.0 y1=515.4 x2=1604.0 y2=515.4 stroke=#3465a3 stroke-opacity=0.15 stroke-width=1.92672 stroke-linecap=butt>",
+  "3<div class=mth-in-bar is-bot style=left: 0px; top: 444px; width: 1584px; height: 448px;>",
+  "4<div class=mth-in-barline style=height: 10.7px;>",
+  "4<svg class=mth-in-smear viewBox=0 0 1 1 width=1 height=1 data-deg=-90.00 style=transform-origin: 792px 0px;>",
+  "5<defs >",
+  "6<lineargradient id=mth-sm-20 gradientUnits=userSpaceOnUse x1=792.0 y1=10.7 x2=792.0 y2=-80.3>",
+  "7<stop offset=0 stop-color=#fffdf3 stop-opacity=0.85>",
+  "7<stop offset=0.18 stop-color=#fffdf3 stop-opacity=0.6>",
+  "7<stop offset=0.55 stop-color=#fffdf3 stop-opacity=0.22>",
+  "7<stop offset=1 stop-color=#fffdf3 stop-opacity=0>",
+  "5<polygon points=-20.0,10.7 1604.0,10.7 1604.0,-80.3 -20.0,-80.3 fill=url(#mth-sm-20)>",
+  "5<line x1=-20.0 y1=-17.7 x2=1604.0 y2=-17.7 stroke=#0b0d16 stroke-opacity=0.55 stroke-width=3.2112000000000003 stroke-linecap=butt>",
+  "5<line x1=-20.0 y1=-40.1 x2=1604.0 y2=-40.1 stroke=#0b0d16 stroke-opacity=0.32 stroke-width=2.5689600000000006 stroke-linecap=butt>",
+  "5<line x1=-20.0 y1=-67.4 x2=1604.0 y2=-67.4 stroke=#3465a3 stroke-opacity=0.15 stroke-width=1.92672 stroke-linecap=butt>",
+  "4<div class=mth-in-wlayer style=inset: -444px auto auto 0px; width: 1584px; height: 892px;>",
+  "5<div class=moinen-letter style=position: absolute; left: 0px; top: 0px; width: 0px; height: 0px; z-index: 6; will-change: transform; transform: translate(792px, 649.6px) rotate(0.0354rad) scale(0.8762, 0.8762); opacity: 0.116; filter: brightness(0.834);>",
+  "6<canvas width=357 height=137 style=position: absolute; width: 357px; height: 137px; left: -178.147px; top: -63.0612px;>",
+  "4<div class=mth-in-wlayer is-name style=inset: -758.2px auto auto 0px; width: 1584px; height: 892px;>",
+  "5<div class=mth-in-ribbon is-bar style=left: 0px; top: 746.1px; width: 1584px; height: 158px; transform: rotate(0deg); --in-bw: 4.9px;>",
+  "6<div class=mth-in-slide>",
+  "7<div class=mth-in-dup style=top: 31.6px; height: 158px;>",
+  "7<div class=mth-in-face>",
+  "8<div class=mth-in-tbox style=left: 430.5px; top: 23.6px; width: 723px; height: 101px;>",
+  "9<div class=mth-in-title style=transform-origin: 50% 55%; white-space: nowrap; max-width: none; width: max-content; font-size: 112.4px;>",
+  "10#text Szara Wampirzyca",
+  "8<div class=mth-in-kicker style=white-space: nowrap; max-width: none; font-size: 30.3px; left: 423.7px; top: -31.5px;>",
+  "9#text Envoy of the Empire",
+  "2<div class=mth-in-balloon style=left: 55.6px; top: 44.6px; width: 630.6px; height: 141.6px; transform-origin: 630.6px 87.8px;>",
+  "3<div class=mth-in-pop style=transform-origin: 630.6px 87.8px;>",
+  "4<svg class=mth-in-bsvg viewBox=0 0 630.6 141.6 width=630.6 height=141.6>",
+  "5<path d=M 493.6 107.6 Q 579.1 135.3 659.2 172.9 Q 581.8 130.4 515.4 67.9 Z fill=#ffe72a stroke=#ffe72a stroke-width=7.4928 stroke-linejoin=round transform=translate(5.2 5.2)>",
+  "5<path d=M 59.474822399999994 0 H 571.1483776 A 59.474822399999994 59.474822399999994 0 0 1 630.6232 59.474822399999994 V 82.1318976 A 59.474822399999994 59.474822399999994 0 0 1 571.1483776 141.60672 H 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 0 82.1318976 V 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 59.474822399999994 0 Z fill=#ffe72a stroke=#ffe72a stroke-width=7.4928 stroke-linejoin=round transform=translate(5.2 5.2)>",
+  "5<path d=M 493.6 107.6 Q 579.1 135.3 659.2 172.9 Q 581.8 130.4 515.4 67.9 Z fill=none stroke=#ffe72a stroke-width=7.4928 stroke-linejoin=round>",
+  "5<path d=M 59.474822399999994 0 H 571.1483776 A 59.474822399999994 59.474822399999994 0 0 1 630.6232 59.474822399999994 V 82.1318976 A 59.474822399999994 59.474822399999994 0 0 1 571.1483776 141.60672 H 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 0 82.1318976 V 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 59.474822399999994 0 Z fill=none stroke=#ffe72a stroke-width=7.4928 stroke-linejoin=round>",
+  "5<path d=M 493.6 107.6 Q 579.1 135.3 659.2 172.9 Q 581.8 130.4 515.4 67.9 Z fill=#0b0d16>",
+  "5<path d=M 59.474822399999994 0 H 571.1483776 A 59.474822399999994 59.474822399999994 0 0 1 630.6232 59.474822399999994 V 82.1318976 A 59.474822399999994 59.474822399999994 0 0 1 571.1483776 141.60672 H 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 0 82.1318976 V 59.474822399999994 A 59.474822399999994 59.474822399999994 0 0 1 59.474822399999994 0 Z fill=#0b0d16>",
+  "4<div class=mth-in-quote style=color: rgb(255, 253, 243); font-size: 30.3px; max-width: 573.1px; width: max-content; left: 28.8px; top: 18.8px;>",
+  "5<span class=mth-in-word>",
+  "6#text This",
+  "5<span class=mth-in-word>",
+  "6#text world",
+  "5<span class=mth-in-word>",
+  "6#text is",
+  "5<span class=mth-in-word>",
+  "6#text under",
+  "5<span class=mth-in-word>",
+  "6#text our",
+  "5<span class=mth-in-word>",
+  "6#text protection",
+  "5<span class=mth-in-word>",
+  "6#text now.",
+  "5<span class=mth-in-word>",
+  "6#text Kneel,",
+  "5<span class=mth-in-word>",
+  "6#text and",
+  "5<span class=mth-in-word>",
+  "6#text you",
+  "5<span class=mth-in-word>",
+  "6#text will",
+  "5<span class=mth-in-word>",
+  "6#text live.",
+  "1<div class=mth-in-fx>",
+  "1<div class=mth-in-letters>"
+ ],
+ "anims": [
+  {
+   "target": "DIV.mth-in-bar is-top",
+   "kf": "[{\"offset\":0,\"easing\":\"cubic-bezier(0.16, 1, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"1\",\"computedOffset\":0},{\"offset\":0.03777777777777778,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-89.2px)\",\"opacity\":\"1\",\"computedOffset\":0.03777777777777778},{\"offset\":0.059555555555555556,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-89.2px)\",\"opacity\":\"1\",\"computedOffset\":0.059555555555555556},{\"offset\":0.07288888888888889,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-77.9px)\",\"opacity\":\"1\",\"computedOffset\":0.07288888888888889},{\"offset\":0.10644444444444444,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-77.9px)\",\"opacity\":\"1\",\"computedOffset\":0.10644444444444444},{\"offset\":0.11977777777777777,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-66.6px)\",\"opacity\":\"1\",\"computedOffset\":0.11977777777777777},{\"offset\":0.14422222222222222,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-66.6px)\",\"opacity\":\"1\",\"computedOffset\":0.14422222222222222},{\"offset\":0.15755555555555556,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-55.3px)\",\"opacity\":\"1\",\"computedOffset\":0.15755555555555556},{\"offset\":0.1597979797979798,\"easing\":\"cubic-bezier(0.08, 0.82, 0.17, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-55.3px)\",\"opacity\":\"1\",\"computedOffset\":0.1597979797979798},{\"offset\":0.19757575757575757,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-332px)\",\"opacity\":\"1\",\"computedOffset\":0.19757575757575757},{\"offset\":0.22646464646464648,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.22646464646464648},{\"offset\":0.2753333333333333,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.2753333333333333},{\"offset\":0.2886666666666667,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-299.9px)\",\"opacity\":\"1\",\"computedOffset\":0.2886666666666667},{\"offset\":0.3131111111111111,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-311.5px)\",\"opacity\":\"1\",\"computedOffset\":0.3131111111111111},{\"offset\":0.32422222222222224,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-306.2px)\",\"opacity\":\"1\",\"computedOffset\":0.32422222222222224},{\"offset\":0.36866666666666664,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.36866666666666664},{\"offset\":0.3908888888888889,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.3908888888888889},{\"offset\":0.4042222222222222,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-299.9px)\",\"opacity\":\"1\",\"computedOffset\":0.4042222222222222},{\"offset\":0.42866666666666664,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-311.5px)\",\"opacity\":\"1\",\"computedOffset\":0.42866666666666664},{\"offset\":0.43977777777777777,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-306.2px)\",\"opacity\":\"1\",\"computedOffset\":0.43977777777777777},{\"offset\":0.4842222222222222,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.4842222222222222},{\"offset\":0.5211111111111111,\"easing\":\"cubic-bezier(0.5, 0, 0.9, 0.5)\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.5211111111111111},{\"offset\":0.5411111111111111,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-89.2px)\",\"opacity\":\"1\",\"computedOffset\":0.5411111111111111},{\"offset\":0.6482222222222223,\"easing\":\"cubic-bezier(0.08, 0.82, 0.17, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-74.9px)\",\"opacity\":\"1\",\"computedOffset\":0.6482222222222223},{\"offset\":0.6948888888888889,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.6948888888888889},{\"offset\":0.7364444444444445,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.7364444444444445},{\"offset\":0.7497777777777778,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-299.9px)\",\"opacity\":\"1\",\"computedOffset\":0.7497777777777778},{\"offset\":0.7737777777777778,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-311.5px)\",\"opacity\":\"1\",\"computedOffset\":0.7737777777777778},{\"offset\":0.7848888888888889,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-306.2px)\",\"opacity\":\"1\",\"computedOffset\":0.7848888888888889},{\"offset\":0.8297777777777777,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.8297777777777777},{\"offset\":0.8428282828282829,\"easing\":\"cubic-bezier(0.6, 0, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(-314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.8428282828282829},{\"offset\":0.9056969696969698,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"1\",\"computedOffset\":0.9056969696969698},{\"offset\":0.9559919191919192,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"1\",\"computedOffset\":0.9559919191919192},{\"offset\":0.9866666666666667,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"0\",\"computedOffset\":0.9866666666666667},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "svg.mth-in-smear",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.1597979797979798,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":0.1597979797979798},{\"offset\":0.16002020202020203,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.1) rotate(-90deg)\",\"opacity\":\"1\",\"computedOffset\":0.16002020202020203},{\"offset\":0.18646464646464647,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(1) rotate(-90deg)\",\"opacity\":\"1\",\"computedOffset\":0.18646464646464647},{\"offset\":0.22646464646464648,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":0.22646464646464648},{\"offset\":0.5211111111111111,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":0.5211111111111111},{\"offset\":0.5213333333333333,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(1) rotate(-90deg)\",\"opacity\":\"1\",\"computedOffset\":0.5213333333333333},{\"offset\":0.537,\"easing\":\"cubic-bezier(0.3, 0, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.85) rotate(-90deg)\",\"opacity\":\"1\",\"computedOffset\":0.537},{\"offset\":0.55,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":0.55},{\"offset\":0.6482222222222223,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":0.6482222222222223},{\"offset\":0.6484444444444445,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.1) rotate(-90deg)\",\"opacity\":\"1\",\"computedOffset\":0.6484444444444445},{\"offset\":0.6695555555555556,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(1) rotate(-90deg)\",\"opacity\":\"1\",\"computedOffset\":0.6695555555555556},{\"offset\":0.7015555555555556,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":0.7015555555555556},{\"offset\":0.8428282828282829,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":0.8428282828282829},{\"offset\":0.843050505050505,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(1) rotate(-90deg)\",\"opacity\":\"1\",\"computedOffset\":0.843050505050505},{\"offset\":0.8822949494949496,\"easing\":\"cubic-bezier(0.3, 0, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.85) rotate(-90deg)\",\"opacity\":\"1\",\"computedOffset\":0.8822949494949496},{\"offset\":0.9145858585858586,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":0.9145858585858586},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(90deg) scaleX(0.02) rotate(-90deg)\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-bar is-bot",
+   "kf": "[{\"offset\":0,\"easing\":\"cubic-bezier(0.16, 1, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"1\",\"computedOffset\":0},{\"offset\":0.03777777777777778,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(89.2px)\",\"opacity\":\"1\",\"computedOffset\":0.03777777777777778},{\"offset\":0.059555555555555556,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(89.2px)\",\"opacity\":\"1\",\"computedOffset\":0.059555555555555556},{\"offset\":0.07288888888888889,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(77.9px)\",\"opacity\":\"1\",\"computedOffset\":0.07288888888888889},{\"offset\":0.10644444444444444,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(77.9px)\",\"opacity\":\"1\",\"computedOffset\":0.10644444444444444},{\"offset\":0.11977777777777777,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(66.6px)\",\"opacity\":\"1\",\"computedOffset\":0.11977777777777777},{\"offset\":0.14422222222222222,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(66.6px)\",\"opacity\":\"1\",\"computedOffset\":0.14422222222222222},{\"offset\":0.15755555555555556,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(55.3px)\",\"opacity\":\"1\",\"computedOffset\":0.15755555555555556},{\"offset\":0.1597979797979798,\"easing\":\"cubic-bezier(0.08, 0.82, 0.17, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(55.3px)\",\"opacity\":\"1\",\"computedOffset\":0.1597979797979798},{\"offset\":0.19757575757575757,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(332px)\",\"opacity\":\"1\",\"computedOffset\":0.19757575757575757},{\"offset\":0.22646464646464648,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.22646464646464648},{\"offset\":0.2753333333333333,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.2753333333333333},{\"offset\":0.2886666666666667,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(299.9px)\",\"opacity\":\"1\",\"computedOffset\":0.2886666666666667},{\"offset\":0.3131111111111111,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(311.5px)\",\"opacity\":\"1\",\"computedOffset\":0.3131111111111111},{\"offset\":0.32422222222222224,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(306.2px)\",\"opacity\":\"1\",\"computedOffset\":0.32422222222222224},{\"offset\":0.36866666666666664,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.36866666666666664},{\"offset\":0.3908888888888889,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.3908888888888889},{\"offset\":0.4042222222222222,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(299.9px)\",\"opacity\":\"1\",\"computedOffset\":0.4042222222222222},{\"offset\":0.42866666666666664,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(311.5px)\",\"opacity\":\"1\",\"computedOffset\":0.42866666666666664},{\"offset\":0.43977777777777777,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(306.2px)\",\"opacity\":\"1\",\"computedOffset\":0.43977777777777777},{\"offset\":0.4842222222222222,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.4842222222222222},{\"offset\":0.5211111111111111,\"easing\":\"cubic-bezier(0.5, 0, 0.9, 0.5)\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.5211111111111111},{\"offset\":0.5411111111111111,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(89.2px)\",\"opacity\":\"1\",\"computedOffset\":0.5411111111111111},{\"offset\":0.6482222222222223,\"easing\":\"cubic-bezier(0.08, 0.82, 0.17, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(74.9px)\",\"opacity\":\"1\",\"computedOffset\":0.6482222222222223},{\"offset\":0.6948888888888889,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.6948888888888889},{\"offset\":0.7364444444444445,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.7364444444444445},{\"offset\":0.7497777777777778,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(299.9px)\",\"opacity\":\"1\",\"computedOffset\":0.7497777777777778},{\"offset\":0.7737777777777778,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(311.5px)\",\"opacity\":\"1\",\"computedOffset\":0.7737777777777778},{\"offset\":0.7848888888888889,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(306.2px)\",\"opacity\":\"1\",\"computedOffset\":0.7848888888888889},{\"offset\":0.8297777777777777,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.8297777777777777},{\"offset\":0.8428282828282829,\"easing\":\"cubic-bezier(0.6, 0, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(314.2px)\",\"opacity\":\"1\",\"computedOffset\":0.8428282828282829},{\"offset\":0.9056969696969698,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"1\",\"computedOffset\":0.9056969696969698},{\"offset\":0.9559919191919192,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"1\",\"computedOffset\":0.9559919191919192},{\"offset\":0.9866666666666667,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"0\",\"computedOffset\":0.9866666666666667},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0px)\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "svg.mth-in-smear",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.1597979797979798,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":0.1597979797979798},{\"offset\":0.16002020202020203,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.1) rotate(90deg)\",\"opacity\":\"1\",\"computedOffset\":0.16002020202020203},{\"offset\":0.18646464646464647,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(1) rotate(90deg)\",\"opacity\":\"1\",\"computedOffset\":0.18646464646464647},{\"offset\":0.22646464646464648,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":0.22646464646464648},{\"offset\":0.5211111111111111,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":0.5211111111111111},{\"offset\":0.5213333333333333,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(1) rotate(90deg)\",\"opacity\":\"1\",\"computedOffset\":0.5213333333333333},{\"offset\":0.537,\"easing\":\"cubic-bezier(0.3, 0, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.85) rotate(90deg)\",\"opacity\":\"1\",\"computedOffset\":0.537},{\"offset\":0.55,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":0.55},{\"offset\":0.6482222222222223,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":0.6482222222222223},{\"offset\":0.6484444444444445,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.1) rotate(90deg)\",\"opacity\":\"1\",\"computedOffset\":0.6484444444444445},{\"offset\":0.6695555555555556,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(1) rotate(90deg)\",\"opacity\":\"1\",\"computedOffset\":0.6695555555555556},{\"offset\":0.7015555555555556,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":0.7015555555555556},{\"offset\":0.8428282828282829,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":0.8428282828282829},{\"offset\":0.843050505050505,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(1) rotate(90deg)\",\"opacity\":\"1\",\"computedOffset\":0.843050505050505},{\"offset\":0.8822949494949496,\"easing\":\"cubic-bezier(0.3, 0, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.85) rotate(90deg)\",\"opacity\":\"1\",\"computedOffset\":0.8822949494949496},{\"offset\":0.9145858585858586,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":0.9145858585858586},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"rotate(-90deg) scaleX(0.02) rotate(90deg)\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-drift",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":0},{\"offset\":0.3,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1.055, 1.085)\",\"computedOffset\":0.3},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1239,\"direction\":\"normal\",\"duration\":320,\"easing\":\"cubic-bezier(0.2, 0.7, 0.3, 1)\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-drift",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":0},{\"offset\":0.3,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1.055, 1.085)\",\"computedOffset\":0.3},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1759,\"direction\":\"normal\",\"duration\":320,\"easing\":\"cubic-bezier(0.2, 0.7, 0.3, 1)\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-drift",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":0},{\"offset\":0.3,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1.055, 1.085)\",\"computedOffset\":0.3},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":3314,\"direction\":\"normal\",\"duration\":320,\"easing\":\"cubic-bezier(0.2, 0.7, 0.3, 1)\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-fig is-cut",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1.022, 1.034)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1089.090909090909,\"direction\":\"alternate\",\"duration\":1300,\"easing\":\"cubic-bezier(0.45, 0, 0.55, 1)\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":2}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-drift",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":0},{\"offset\":0.17513131313131314,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":0.17513131313131314},{\"offset\":0.17535353535353537,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"scale(1.08, 0.9)\",\"computedOffset\":0.17535353535353537},{\"offset\":0.2086868686868687,\"easing\":\"cubic-bezier(0.2, 0.9, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"scale(1.08, 0.9)\",\"computedOffset\":0.2086868686868687},{\"offset\":0.23202020202020202,\"easing\":\"cubic-bezier(0.16, 1, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"scale(0.96, 1.05)\",\"computedOffset\":0.23202020202020202},{\"offset\":0.27535353535353535,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":0.27535353535353535},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-misreg",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(15.4px, 8.4px)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.20424242424242425,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"translate(15.4px, 8.4px)\",\"opacity\":\"0\",\"computedOffset\":0.20424242424242425},{\"offset\":0.20446464646464646,\"easing\":\"steps(2)\",\"composite\":\"auto\",\"transform\":\"translate(15.4px, 8.4px)\",\"opacity\":\"0.9\",\"computedOffset\":0.20446464646464646},{\"offset\":0.22290909090909092,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(5.8px, 3.1px)\",\"opacity\":\"0.9\",\"computedOffset\":0.22290909090909092},{\"offset\":0.242020202020202,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px)\",\"opacity\":\"0\",\"computedOffset\":0.242020202020202},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px)\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-sheen",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-302.9px) skewX(-17deg)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.21313131313131314,\"easing\":\"cubic-bezier(0.3, 0.1, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translateX(-302.9px) skewX(-17deg)\",\"opacity\":\"0.5\",\"computedOffset\":0.21313131313131314},{\"offset\":0.29757575757575755,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"translateX(755.3px) skewX(-17deg)\",\"opacity\":\"0.5\",\"computedOffset\":0.29757575757575755},{\"offset\":0.2977979797979798,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(755.3px) skewX(-17deg)\",\"opacity\":\"0\",\"computedOffset\":0.2977979797979798},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(755.3px) skewX(-17deg)\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-sheenpic",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"skewX(17deg) translateX(302.9px)\",\"computedOffset\":0},{\"offset\":0.21313131313131314,\"easing\":\"cubic-bezier(0.3, 0.1, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"skewX(17deg) translateX(302.9px)\",\"computedOffset\":0.21313131313131314},{\"offset\":0.29757575757575755,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"skewX(17deg) translateX(-755.3px)\",\"computedOffset\":0.29757575757575755},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"skewX(17deg) translateX(-755.3px)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-wlayer",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":609.0909090909091,\"direction\":\"normal\",\"duration\":90,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-cam",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(29.6px, 201.4px) scale(2.7347)\",\"opacity\":\"1\",\"computedOffset\":0},{\"offset\":0.059555555555555556,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translate(-11.7px, 201.4px) scale(2.8106)\",\"opacity\":\"1\",\"computedOffset\":0.059555555555555556},{\"offset\":0.07511111111111111,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translate(-22.5px, 201.4px) scale(2.9983)\",\"opacity\":\"1\",\"computedOffset\":0.07511111111111111},{\"offset\":0.10422222222222222,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-42.7px, 201.4px) scale(2.9673)\",\"opacity\":\"1\",\"computedOffset\":0.10422222222222222},{\"offset\":0.10644444444444444,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translate(-44.3px, 201.4px) scale(2.9773)\",\"opacity\":\"1\",\"computedOffset\":0.10644444444444444},{\"offset\":0.12155555555555556,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translate(-54.7px, 201.4px) scale(3.2037)\",\"opacity\":\"1\",\"computedOffset\":0.12155555555555556},{\"offset\":0.142,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-68.9px, 201.4px) scale(3.1665)\",\"opacity\":\"1\",\"computedOffset\":0.142},{\"offset\":0.14422222222222222,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translate(-70.5px, 201.4px) scale(3.1802)\",\"opacity\":\"1\",\"computedOffset\":0.14422222222222222},{\"offset\":0.15045252525252525,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translate(-74.8px, 201.4px) scale(3.3805)\",\"opacity\":\"1\",\"computedOffset\":0.15045252525252525},{\"offset\":0.1575757575757576,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-79.7px, 201.4px) scale(3.2665)\",\"opacity\":\"1\",\"computedOffset\":0.1575757575757576},{\"offset\":0.1597979797979798,\"easing\":\"cubic-bezier(0.08, 0.82, 0.17, 1)\",\"composite\":\"auto\",\"transform\":\"translate(-81.3px, 201.4px) scale(3.2816)\",\"opacity\":\"1\",\"computedOffset\":0.1597979797979798},{\"offset\":0.23757575757575755,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0051)\",\"opacity\":\"1\",\"computedOffset\":0.23757575757575755},{\"offset\":0.2753333333333333,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0082)\",\"opacity\":\"1\",\"computedOffset\":0.2753333333333333},{\"offset\":0.29088888888888886,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0397)\",\"opacity\":\"1\",\"computedOffset\":0.29088888888888886},{\"offset\":0.3131111111111111,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0113)\",\"opacity\":\"1\",\"computedOffset\":0.3131111111111111},{\"offset\":0.3264444444444444,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0275)\",\"opacity\":\"1\",\"computedOffset\":0.3264444444444444},{\"offset\":0.36866666666666664,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0158)\",\"opacity\":\"1\",\"computedOffset\":0.36866666666666664},{\"offset\":0.3908888888888889,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0176)\",\"opacity\":\"1\",\"computedOffset\":0.3908888888888889},{\"offset\":0.40644444444444444,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0495)\",\"opacity\":\"1\",\"computedOffset\":0.40644444444444444},{\"offset\":0.42866666666666664,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0207)\",\"opacity\":\"1\",\"computedOffset\":0.42866666666666664},{\"offset\":0.442,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0371)\",\"opacity\":\"1\",\"computedOffset\":0.442},{\"offset\":0.4842222222222222,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0252)\",\"opacity\":\"1\",\"computedOffset\":0.4842222222222222},{\"offset\":0.5211111111111111,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0283)\",\"opacity\":\"1\",\"computedOffset\":0.5211111111111111},{\"offset\":0.5411111111111111,\"easing\":\"cubic-bezier(0.35, 0.1, 0.65, 0.9)\",\"composite\":\"auto\",\"transform\":\"translate(118.3px, 201.4px) scale(2.7894)\",\"opacity\":\"1\",\"computedOffset\":0.5411111111111111},{\"offset\":0.6482222222222223,\"easing\":\"cubic-bezier(0.08, 0.82, 0.17, 1)\",\"composite\":\"auto\",\"transform\":\"translate(-170px, 201.4px) scale(3.6097)\",\"opacity\":\"1\",\"computedOffset\":0.6482222222222223},{\"offset\":0.6926666666666667,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0423)\",\"opacity\":\"1\",\"computedOffset\":0.6926666666666667},{\"offset\":0.7364444444444445,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0459)\",\"opacity\":\"1\",\"computedOffset\":0.7364444444444445},{\"offset\":0.752,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0785)\",\"opacity\":\"1\",\"computedOffset\":0.752},{\"offset\":0.7737777777777778,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0489)\",\"opacity\":\"1\",\"computedOffset\":0.7737777777777778},{\"offset\":0.7871111111111111,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0657)\",\"opacity\":\"1\",\"computedOffset\":0.7871111111111111},{\"offset\":0.8297777777777777,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0535)\",\"opacity\":\"1\",\"computedOffset\":0.8297777777777777},{\"offset\":0.8428282828282829,\"easing\":\"cubic-bezier(0.3, 0, 0.4, 1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.0545)\",\"opacity\":\"1\",\"computedOffset\":0.8428282828282829},{\"offset\":0.9056969696969698,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(0.9807)\",\"opacity\":\"1\",\"computedOffset\":0.9056969696969698},{\"offset\":0.9101414141414143,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(0.9807)\",\"opacity\":\"0\",\"computedOffset\":0.9101414141414143},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(0.9807)\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-push",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1)\",\"computedOffset\":0},{\"offset\":0.25757575757575757,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1.03)\",\"computedOffset\":0.25757575757575757},{\"offset\":0.3107805325987144,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-6.9px, 0px) scale(1.0424)\",\"computedOffset\":0.3107805325987144},{\"offset\":0.3639853076216713,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-13.4px, 0px) scale(1.0541)\",\"computedOffset\":0.3639853076216713},{\"offset\":0.4171900826446281,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-19.6px, 0px) scale(1.0652)\",\"computedOffset\":0.4171900826446281},{\"offset\":0.470394857667585,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-25.4px, 0px) scale(1.0756)\",\"computedOffset\":0.470394857667585},{\"offset\":0.5235996326905418,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-30.8px, 0px) scale(1.0854)\",\"computedOffset\":0.5235996326905418},{\"offset\":0.5768044077134986,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-35.9px, 0px) scale(1.0945)\",\"computedOffset\":0.5768044077134986},{\"offset\":0.6300091827364555,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-40.5px, 0px) scale(1.1029)\",\"computedOffset\":0.6300091827364555},{\"offset\":0.6832139577594123,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-44.9px, 0px) scale(1.1107)\",\"computedOffset\":0.6832139577594123},{\"offset\":0.7364187327823691,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-48.8px, 0px) scale(1.1178)\",\"computedOffset\":0.7364187327823691},{\"offset\":0.7896235078053261,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-52.4px, 0px) scale(1.1242)\",\"computedOffset\":0.7896235078053261},{\"offset\":0.8428282828282829,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-55.6px, 0px) scale(1.13)\",\"computedOffset\":0.8428282828282829},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-55.6px, 0px) scale(1.13)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-drift",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(0px)\",\"computedOffset\":0},{\"offset\":0.25757575757575757,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(0px)\",\"computedOffset\":0.25757575757575757},{\"offset\":0.3107805325987144,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(8.8px)\",\"computedOffset\":0.3107805325987144},{\"offset\":0.3639853076216713,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(17.2px)\",\"computedOffset\":0.3639853076216713},{\"offset\":0.4171900826446281,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(25.1px)\",\"computedOffset\":0.4171900826446281},{\"offset\":0.470394857667585,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(32.5px)\",\"computedOffset\":0.470394857667585},{\"offset\":0.5235996326905418,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(39.5px)\",\"computedOffset\":0.5235996326905418},{\"offset\":0.5768044077134986,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(45.9px)\",\"computedOffset\":0.5768044077134986},{\"offset\":0.6300091827364555,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(52px)\",\"computedOffset\":0.6300091827364555},{\"offset\":0.6832139577594123,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(57.5px)\",\"computedOffset\":0.6832139577594123},{\"offset\":0.7364187327823691,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(62.6px)\",\"computedOffset\":0.7364187327823691},{\"offset\":0.7896235078053261,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(67.2px)\",\"computedOffset\":0.7896235078053261},{\"offset\":0.8428282828282829,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(71.3px)\",\"computedOffset\":0.8428282828282829},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(71.3px)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-balloon",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0},{\"offset\":0.25757575757575757,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.25757575757575757},{\"offset\":0.3107805325987144,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(3.9px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.3107805325987144},{\"offset\":0.3639853076216713,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(7.6px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.3639853076216713},{\"offset\":0.4171900826446281,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(11.2px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.4171900826446281},{\"offset\":0.470394857667585,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(14.5px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.470394857667585},{\"offset\":0.5235996326905418,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(17.5px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.5235996326905418},{\"offset\":0.5768044077134986,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(20.4px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.5768044077134986},{\"offset\":0.6300091827364555,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(23.1px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.6300091827364555},{\"offset\":0.6832139577594123,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(25.6px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.6832139577594123},{\"offset\":0.7364187327823691,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(27.8px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.7364187327823691},{\"offset\":0.7896235078053261,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(29.8px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.7896235078053261},{\"offset\":0.8428282828282829,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(31.7px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.8428282828282829},{\"offset\":0.8428282828282829,\"easing\":\"cubic-bezier(0.7, 0, 0.84, 0)\",\"composite\":\"auto\",\"transform\":\"translate(31.7px, 0px)\",\"opacity\":\"1\",\"computedOffset\":0.8428282828282829},{\"offset\":0.899410101010101,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(31.7px, -53.5px)\",\"opacity\":\"0\",\"computedOffset\":0.899410101010101},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(31.7px, -53.5px)\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-wlayer",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0},{\"offset\":0.5211111111111111,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0.5211111111111111},{\"offset\":0.5233333333333333,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.5233333333333333},{\"offset\":0.6704444444444444,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.6704444444444444},{\"offset\":0.7015555555555556,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0.7015555555555556},{\"offset\":0.8428282828282829,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0.8428282828282829},{\"offset\":0.8694949494949495,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.8694949494949495},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "svg.mth-in-speed",
+   "kf": "[{\"offset\":0,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.2109090909090909,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0.2109090909090909},{\"offset\":0.2753333333333333,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.2753333333333333},{\"offset\":0.3908888888888889,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.3908888888888889},{\"offset\":0.7364444444444445,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0.7364444444444445},{\"offset\":0.8428282828282829,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.8428282828282829},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "svg.mth-in-speed",
+   "kf": "[{\"offset\":0,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.2109090909090909,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.2109090909090909},{\"offset\":0.2753333333333333,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0.2753333333333333},{\"offset\":0.3908888888888889,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.3908888888888889},{\"offset\":0.7364444444444445,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.7364444444444445},{\"offset\":0.8428282828282829,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.8428282828282829},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "svg.mth-in-speed",
+   "kf": "[{\"offset\":0,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.2109090909090909,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.2109090909090909},{\"offset\":0.2753333333333333,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.2753333333333333},{\"offset\":0.3908888888888889,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0.3908888888888889},{\"offset\":0.7364444444444445,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.7364444444444445},{\"offset\":0.8428282828282829,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":0.8428282828282829},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-speeds",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0.5\",\"computedOffset\":0},{\"offset\":0.2753333333333333,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"opacity\":\"0.5\",\"computedOffset\":0.2753333333333333},{\"offset\":0.2886666666666667,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"opacity\":\"0.95\",\"computedOffset\":0.2886666666666667},{\"offset\":0.35533333333333333,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0.5\",\"computedOffset\":0.35533333333333333},{\"offset\":0.3908888888888889,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"opacity\":\"0.5\",\"computedOffset\":0.3908888888888889},{\"offset\":0.4042222222222222,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"opacity\":\"0.95\",\"computedOffset\":0.4042222222222222},{\"offset\":0.4708888888888889,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0.5\",\"computedOffset\":0.4708888888888889},{\"offset\":0.7364444444444445,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"opacity\":\"0.5\",\"computedOffset\":0.7364444444444445},{\"offset\":0.7497777777777778,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"opacity\":\"0.95\",\"computedOffset\":0.7497777777777778},{\"offset\":0.8164444444444444,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0.5\",\"computedOffset\":0.8164444444444444},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0.5\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-drift",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1)\",\"computedOffset\":0},{\"offset\":0.25757575757575757,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(0px, 0px) scale(1)\",\"computedOffset\":0.25757575757575757},{\"offset\":0.3107805325987144,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(3.9px, -1.3px) scale(1.0056)\",\"computedOffset\":0.3107805325987144},{\"offset\":0.3639853076216713,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(7.6px, -2.6px) scale(1.0109)\",\"computedOffset\":0.3639853076216713},{\"offset\":0.4171900826446281,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(11.2px, -3.8px) scale(1.0158)\",\"computedOffset\":0.4171900826446281},{\"offset\":0.470394857667585,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(14.5px, -4.9px) scale(1.0205)\",\"computedOffset\":0.470394857667585},{\"offset\":0.5235996326905418,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(17.5px, -5.9px) scale(1.0249)\",\"computedOffset\":0.5235996326905418},{\"offset\":0.5768044077134986,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(20.4px, -6.9px) scale(1.029)\",\"computedOffset\":0.5768044077134986},{\"offset\":0.6300091827364555,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(23.1px, -7.8px) scale(1.0328)\",\"computedOffset\":0.6300091827364555},{\"offset\":0.6832139577594123,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(25.6px, -8.6px) scale(1.0363)\",\"computedOffset\":0.6832139577594123},{\"offset\":0.7364187327823691,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(27.8px, -9.4px) scale(1.0395)\",\"computedOffset\":0.7364187327823691},{\"offset\":0.7896235078053261,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(29.8px, -10.1px) scale(1.0424)\",\"computedOffset\":0.7896235078053261},{\"offset\":0.8428282828282829,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(31.7px, -10.7px) scale(1.045)\",\"computedOffset\":0.8428282828282829},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(31.7px, -10.7px) scale(1.045)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-speeds",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(0px) rotate(0deg)\",\"computedOffset\":0},{\"offset\":0.17535353535353537,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(0px) rotate(0deg)\",\"computedOffset\":0.17535353535353537},{\"offset\":0.2266977466977467,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-1px) rotate(0.734deg)\",\"computedOffset\":0.2266977466977467},{\"offset\":0.2780419580419581,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-2px) rotate(1.435deg)\",\"computedOffset\":0.2780419580419581},{\"offset\":0.32938616938616944,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-2.9px) rotate(2.103deg)\",\"computedOffset\":0.32938616938616944},{\"offset\":0.38073038073038074,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-3.7px) rotate(2.738deg)\",\"computedOffset\":0.38073038073038074},{\"offset\":0.43207459207459215,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-4.6px) rotate(3.34deg)\",\"computedOffset\":0.43207459207459215},{\"offset\":0.4834188034188035,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-5.3px) rotate(3.909deg)\",\"computedOffset\":0.4834188034188035},{\"offset\":0.5347630147630148,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-6.1px) rotate(4.445deg)\",\"computedOffset\":0.5347630147630148},{\"offset\":0.5861072261072262,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-6.7px) rotate(4.948deg)\",\"computedOffset\":0.5861072261072262},{\"offset\":0.6374514374514375,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-7.4px) rotate(5.418deg)\",\"computedOffset\":0.6374514374514375},{\"offset\":0.6887956487956488,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-8px) rotate(5.855deg)\",\"computedOffset\":0.6887956487956488},{\"offset\":0.7401398601398601,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-8.5px) rotate(6.259deg)\",\"computedOffset\":0.7401398601398601},{\"offset\":0.7914840714840715,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-9px) rotate(6.631deg)\",\"computedOffset\":0.7914840714840715},{\"offset\":0.842828282828283,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-9.5px) rotate(6.969deg)\",\"computedOffset\":0.842828282828283},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateX(-9.5px) rotate(6.969deg)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-title",
+   "kf": "[{\"offset\":0,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(3.2)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.14424242424242426,\"easing\":\"cubic-bezier(0.6, 0, 0.9, 0.5)\",\"composite\":\"auto\",\"transform\":\"scale(3.2)\",\"opacity\":\"0\",\"computedOffset\":0.14424242424242426},{\"offset\":0.17535353535353537,\"easing\":\"steps(1)\",\"composite\":\"auto\",\"transform\":\"scale(1.1)\",\"opacity\":\"1\",\"computedOffset\":0.17535353535353537},{\"offset\":0.2086868686868687,\"easing\":\"cubic-bezier(0.16, 1, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"scale(1.1)\",\"opacity\":\"1\",\"computedOffset\":0.2086868686868687},{\"offset\":0.25757575757575757,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1)\",\"opacity\":\"1\",\"computedOffset\":0.25757575757575757},{\"offset\":0.3953333333333333,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"scale(1)\",\"opacity\":\"1\",\"computedOffset\":0.3953333333333333},{\"offset\":0.4108888888888889,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"scale(1.05)\",\"opacity\":\"1\",\"computedOffset\":0.4108888888888889},{\"offset\":0.4642222222222222,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1)\",\"opacity\":\"1\",\"computedOffset\":0.4642222222222222},{\"offset\":0.7408888888888889,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"scale(1)\",\"opacity\":\"1\",\"computedOffset\":0.7408888888888889},{\"offset\":0.7564444444444445,\"easing\":\"cubic-bezier(0.4, 0, 0.6, 1)\",\"composite\":\"auto\",\"transform\":\"scale(1.05)\",\"opacity\":\"1\",\"computedOffset\":0.7564444444444445},{\"offset\":0.8097777777777778,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1)\",\"opacity\":\"1\",\"computedOffset\":0.8097777777777778},{\"offset\":0.8428282828282829,\"easing\":\"cubic-bezier(0.6, 0, 0.3, 1)\",\"composite\":\"auto\",\"transform\":\"scale(1)\",\"opacity\":\"1\",\"computedOffset\":0.8428282828282829},{\"offset\":0.9056969696969698,\"easing\":\"cubic-bezier(0.3, 0, 0.7, 1)\",\"composite\":\"auto\",\"transform\":\"scale(1.9)\",\"opacity\":\"1\",\"computedOffset\":0.9056969696969698},{\"offset\":1,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1.995)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":0,\"direction\":\"normal\",\"duration\":4500,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-kicker",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(60%) scale(1.5)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.55,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(-6%) scale(0.95)\",\"opacity\":\"1\",\"computedOffset\":0.55},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0%) scale(1)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1059.090909090909,\"direction\":\"normal\",\"duration\":240,\"easing\":\"cubic-bezier(0.16, 1, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-kicker",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"1\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"opacity\":\"0\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":3792.727272727273,\"direction\":\"normal\",\"duration\":160,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-pop",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(0.2, 0.2)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":0.42,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1.16, 0.84)\",\"opacity\":\"1\",\"computedOffset\":0.42},{\"offset\":0.7,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(0.94, 1.08)\",\"opacity\":\"1\",\"computedOffset\":0.7},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1239,\"direction\":\"normal\",\"duration\":300,\"easing\":\"cubic-bezier(0.16, 1, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1299,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1334,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1369,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1404,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1459,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1494,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1529,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1564,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1679,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1714,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1749,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "SPAN.mth-in-word",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0.25em)\",\"opacity\":\"0\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translateY(0em)\",\"opacity\":\"1\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1784,\"direction\":\"normal\",\"duration\":120,\"easing\":\"cubic-bezier(0.2, 0.8, 0.3, 1)\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-pop",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":0},{\"offset\":0.3,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1.04, 0.97)\",\"computedOffset\":0.3},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":1759,\"direction\":\"normal\",\"duration\":260,\"easing\":\"cubic-bezier(0.2, 0.7, 0.3, 1)\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-pop",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":0},{\"offset\":0.3,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1.04, 0.97)\",\"computedOffset\":0.3},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"scale(1, 1)\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":3314,\"direction\":\"normal\",\"duration\":260,\"easing\":\"cubic-bezier(0.2, 0.7, 0.3, 1)\",\"endDelay\":0,\"fill\":\"auto\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  },
+  {
+   "target": "DIV.mth-in-stage",
+   "kf": "[{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"none\",\"computedOffset\":0},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(-8px, 5.6px)\",\"computedOffset\":0.3333333333333333},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"translate(4px, -2.4px)\",\"computedOffset\":0.6666666666666666},{\"offset\":null,\"easing\":\"linear\",\"composite\":\"auto\",\"transform\":\"none\",\"computedOffset\":1}]",
+   "timing": "{\"delay\":939.0909090909091,\"direction\":\"normal\",\"duration\":170,\"easing\":\"linear\",\"endDelay\":0,\"fill\":\"both\",\"iterationStart\":0,\"iterations\":1}",
+   "start": 0
+  }
+ ],
+ "canv": [
+  " 1584x892:eab9aa23",
+  "mth-in-pic is-shadow 343x474:10267668",
+  "mth-in-pic 685x948:5c4cea12",
+  "mth-in-pic 685x948:85c3e705",
+  "mth-in-pic 685x948:d7e6a6d",
+  " 1584x892:76da280c",
+  " 1584x892:b8528279",
+  " 1584x892:604229c7"
+ ],
+ "stand": [
+  "118x256:4fea64db",
+  "90x256:9c59cdbd",
+  "175x256:c5fd1e0b",
+  "256x256:8a3272b",
+  "256x256:f1851195",
+  "256x256:143b11dd",
+  "256x256:f3714733",
+  "256x256:ca8e49cf",
+  "256x256:5591c808"
+ ],
+ "words": [
+  {
+   "text": "KRRROMM!",
+   "at": {
+    "x": 792,
+    "y": 642.24
+   },
+   "size": 62.44,
+   "startIn": 160,
+   "parent": "mth-in-wlayer"
+  },
+  {
+   "text": "KRROMM!",
+   "at": {
+    "x": 1140.58,
+    "y": 638.85
+   },
+   "size": 54.95,
+   "startIn": 1759,
+   "parent": "mth-in-wlayer"
+  },
+  {
+   "text": "HRROMM!",
+   "at": {
+    "x": 1177.01,
+    "y": 475.6
+   },
+   "size": 62.8,
+   "startIn": 3117,
+   "parent": "mth-in-wlayer"
+  }
+ ]
+}

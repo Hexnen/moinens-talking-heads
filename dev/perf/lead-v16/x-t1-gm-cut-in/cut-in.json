@@ -1,0 +1,166 @@
+{
+ "variant": "cut-in",
+ "info": {
+  "w": 1584,
+  "h": 892,
+  "dpr": 1,
+  "pacing": "display",
+  "len": 4500
+ },
+ "runs": [
+  {
+   "variant": "cut-in",
+   "endMs": 4500,
+   "tl": {
+    "enter": 358.1818181818182,
+    "clash": 734.5454545454545,
+    "exit": 4126.363636363636
+   },
+   "all": {
+    "n": 744,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 6.2,
+    "drops": 0
+   },
+   "phases": {
+    "lead": {
+     "n": 203,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 12,
+     "max": 12.1,
+     "drops": 3
+    },
+    "enter": {
+     "n": 80,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "clash": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 519,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "exit": {
+     "n": 62,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 66,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "spikes": [
+    {
+     "d": 12.1,
+     "ms": -290,
+     "ph": "lead"
+    },
+    {
+     "d": 12,
+     "ms": -950,
+     "ph": "lead"
+    },
+    {
+     "d": 12,
+     "ms": -308,
+     "ph": "lead"
+    }
+   ],
+   "gl": [],
+   "loafs": [],
+   "trace": [
+    {
+     "gapMs": 9.2,
+     "showMs": -314,
+     "top": [
+      "GpuVSyncThread|RunTask 9.2",
+      "CrRendererMain|RunTask 7.1",
+      "CrRendererMain|TimerBase::run 6.6",
+      "CrRendererMain|TimerFire 6.6",
+      "CrRendererMain|AsyncTask Run 6.6",
+      "CrRendererMain|v8.callFunction 6.6",
+      "CrRendererMain|FunctionCall 6.6",
+      "CrRendererMain|Document::UpdateStyleAndLayout 2.5",
+      "CrRendererMain|Blink.ForcedStyleAndLayout.UpdateTime 2.5",
+      "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 2.5",
+      "CrGpuMain|RunTask 1.5",
+      "CrGpuMain|Scheduler::RunTask 1.5",
+      "CrRendererMain|Blink.Style.UpdateTime 1.3",
+      "CrRendererMain|UpdateLayoutTree 1.3"
+     ],
+     "js": [
+      "(program) :undefined x14",
+      "(idle) :undefined x4",
+      "animate :undefined x4",
+      "updateTransform pixi.min.js:528 x2",
+      "osReducedMotion config.mjs:197 x1",
+      "bufferSubData :undefined x1",
+      "uniform3fv :undefined x1",
+      "getBounds pixi.min.js:528 x1",
+      "STACK x4: animate@:undefined < mount@player.mjs:253 < (anon)@player.mjs:249 < (root)@:undefined",
+      "STACK x1: osReducedMotion@config.mjs:197 < reducedMotion@config.mjs:203 < tick@pin.mjs:251 < sharedTick@pin.mjs:16 < L.emit@view-smooth.mjs:103 < update@pixi.min.js:491 < Pt._tick@pixi.min.js:491",
+      "STACK x1: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < render@pixi.min.js:528"
+     ]
+    },
+    {
+     "gapMs": 9,
+     "showMs": -950,
+     "top": [
+      "GpuVSyncThread|RunTask 9.0",
+      "CrRendererMain|RunTask 8.8",
+      "CrRendererMain|ProxyMain::BeginMainFrame 8.4",
+      "CrRendererMain|AsyncTask Run 8.3",
+      "CrRendererMain|v8.callFunction 8.3",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 8.0",
+      "CrRendererMain|Blink.Animate.UpdateTime 8.0",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 8.0",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 7.9",
+      "CrRendererMain|FireAnimationFrame 7.9",
+      "CrRendererMain|FunctionCall 7.9",
+      "CrGpuMain|RunTask 6.1",
+      "CrGpuMain|Scheduler::RunTask 6.1",
+      "CrGpuMain|GpuChannel::ExecuteDeferredRequest 5.7"
+     ],
+     "js": [
+      "(program) :undefined x35",
+      "(idle) :undefined x5",
+      "setTransform :undefined x4",
+      "render pixi.min.js:528 x3",
+      "updateTransform pixi.min.js:14 x2",
+      "callBeforeStart impact-ahead.mjs:60 x1",
+      "L.emit view-smooth.mjs:103 x1",
+      "_renderDirect pixi-graphics-smooth.js:490 x1",
+      "STACK x3: setTransform@:undefined < paint@index.mjs:428 < loop@index.mjs:537 < (anon)@index.mjs:643 < (root)@:undefined",
+      "STACK x2: updateTransform@pixi.min.js:14 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528",
+      "STACK x1: render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528 < render@pixi.min.js:528 < render@foundry.mjs:104188"
+     ]
+    }
+   ]
+  }
+ ]
+}

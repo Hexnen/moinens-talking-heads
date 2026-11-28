@@ -51,6 +51,23 @@ const CACHE_MAX = 48;
 /** Decoded bitmaps kept warm, in bytes (w x h x 4): a count alone let 48 bitmaps of 1536 px hold ~450 MB (review S11). */
 export const CACHE_BYTES = 160 * 1024 * 1024;
 
+/* lead v16 (dev/intro-perf-lead-v16.md): a premounted root at opacity 0 is neither painted nor rastered (Chrome skips a
+   subtree under an exact 0), so ALL its layers were painted and rastered in the show's first frames (super: a full-window
+   gradient dim and the planes, a dropped frame at +25..40 ms). A look with `rasterAheadMs` is drawn for the lead's last
+   rasterAheadMs at PRERASTER_OPACITY instead: Chrome paints and rasters it then, in a quiet frame of the lead, and the start
+   only flips the opacity on the compositor. 1/1000 of a layer moves a pixel by at most 0.26 of a level (no 8-bit value changes). */
+export const PRERASTER_OPACITY = 0.001;
+/** When to draw a premount at PRERASTER_OPACITY: { from (ms after the mount), ms (until the start) } or null (the look does
+ *  not ask, the switch is off, or the lead is too short: the mount's own first frames are left alone, MIN_PRE ms). */
+export function rasterPlan(ahead, rasterAheadMs, on = true) {
+  if (!on || !(rasterAheadMs > 0) || !(ahead > 0)) return null;
+  const ms = Math.min(rasterAheadMs, ahead - MIN_PRE);
+  return ms >= 40 ? { from: ahead - ms, ms } : null;
+}
+const MIN_PRE = 60;
+/** lead v16 A/B switch: localStorage "mth.leadV16" = "off" turns the v16 prepayments off on this seat (measuring only). */
+export function leadV16On() { try { return globalThis.localStorage?.getItem("mth.leadV16") !== "off"; } catch { return true; } }
+
 /* ---------------- clock ---------------- */
 let L = null;
 export async function initClock() {
@@ -266,6 +283,10 @@ function mount(run) {
     root.style.pointerEvents = "none";
     // hidden on the compositor until the start (an animation pinned to the page clock: no task needed to show it)
     try { const a = root.animate([{ opacity: 0 }, { opacity: 0 }], { duration: ahead, fill: "none" }); a.startTime = startPage - ahead; } catch { /* no WAAPI */ }
+    // lead v16: drawn (at an opacity no pixel shows) for the lead's last rasterAheadMs, so its first paint and raster are done
+    // before the start, not in the show's first frames; a second animation on the same clock, over the first
+    const pre = rasterPlan(ahead, lookOf(show.kind)?.rasterAheadMs, leadV16On());
+    if (pre) { try { const b = root.animate([{ opacity: PRERASTER_OPACITY }, { opacity: PRERASTER_OPACITY }], { duration: pre.ms, delay: pre.from, fill: "none" }); b.startTime = startPage - ahead; } catch { /* no WAAPI */ } }
     run.timers.push(setTimeout(() => { root.style.pointerEvents = ""; emit("start", show, tl.endMs); }, ahead));
   }
   document.body.append(root);

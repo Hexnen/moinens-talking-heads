@@ -1,0 +1,45 @@
+[
+ {
+  "VAR": "page",
+  "k": 0,
+  "mount": {
+   "at": -316,
+   "ms": 3.4,
+   "acc": {
+    "setProperty": 0,
+    "setProperty#": 12,
+    "createElement": 0,
+    "createElement#": 57,
+    "append": 0,
+    "append#": 137,
+    "createElementNS": 0,
+    "createElementNS#": 68,
+    "setAttribute": 0.1,
+    "setAttribute#": 304,
+    "canvas.width=": 0,
+    "getContext": 0,
+    "getContext#": 2,
+    "drawImage": 0.2,
+    "drawImage#": 2,
+    "fillRect": 0,
+    "fillRect#": 2
+   }
+  },
+  "v": {
+   "ms": 2.6,
+   "n": 21,
+   "readMs": 1.2,
+   "reads": [
+    0.2,
+    0.1,
+    0.1,
+    0.2,
+    0.1,
+    0.1,
+    0.2,
+    0.2
+   ]
+  },
+  "long": "12.2@-860"
+ }
+]

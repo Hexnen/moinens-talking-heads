@@ -1,0 +1,22 @@
+{
+ "variant": "cut-in",
+ "shots": [],
+ "total": 3.06,
+ "self": [
+  "  0.62 measure intro-kit.mjs:894",
+  "  0.53 layRibbonHere intro-kit.mjs:813",
+  "  0.51 append :0",
+  "  0.51 setAttribute :0",
+  "  0.48 ct intro-v-cutin.mjs:394",
+  "  0.38 holdKeys intro-v-cutin.mjs:62",
+  "  0.03 mount intro-v-cutin.mjs:100"
+ ],
+ "callee": [
+  "  1.15 V.mount> layoutText intro-v-cutin.mjs:200",
+  "  0.51 V.mount> ribbonEls intro-kit.mjs:787",
+  "  0.51 V.mount> streaksSvg intro-v-cutin.mjs:52",
+  "  0.48 V.mount> ct intro-v-cutin.mjs:394",
+  "  0.38 V.mount> holdKeys intro-v-cutin.mjs:62",
+  "  0.03 mountIntro> mount intro-v-cutin.mjs:100"
+ ]
+}

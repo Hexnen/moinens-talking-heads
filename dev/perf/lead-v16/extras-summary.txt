@@ -1,0 +1,24 @@
+x-a1-gm-page               1584x892 len 4500 | lead max  12.1 | lead 12.1@-847 | show max 6.3 drops 0 | early none
+x-a1-gm-super              1584x892 len 4500 | lead max  18.2 | lead 18.2@-895 | show max 6.3 drops 0 | early none
+x-a1-pl-super              1584x892 len 4500 | lead max  12.2 | lead 12.2@-900 | show max 6.3 drops 0 | early none
+x-a2-gm-page               1584x892 len 4500 | lead max    12 | lead 12@-852 | show max 6.3 drops 0 | early none
+x-a2-gm-super              1584x892 len 4500 | lead max  12.1 | lead 12.1@-907 | show max 6.3 drops 0 | early none
+x-a2-pl-super              1584x892 len 4500 | lead max     - | lead none | show max 6.2 drops 0 | early none
+x-a3-gm-page               1584x892 len 4500 | lead max  12.2 | lead 12.2@-842 | show max 6.3 drops 0 | early none
+x-a3-gm-super              1584x892 len 4500 | lead max  12.1 | lead 12.1@-902 | show max 6.3 drops 0 | early none
+x-a3-pl-super              1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+x-a4-gm-super              1584x892 len 4500 | lead max  11.9 | lead 11.9@-913 | show max 6.3 drops 0 | early none
+x-a4-pl-super              1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+x-b1-gm-page               1584x892 len 4500 | lead max  12.1 | lead 12.1@-308 | show max 6.3 drops 0 | early none
+x-b1-gm-super              1584x892 len 4500 | lead max  12.1 | lead 12.1@-907 | show max 6.3 drops 0 | early none
+x-b1-pl-super              1584x892 len 4500 | lead max     - | lead none | show max 6.2 drops 0 | early none
+x-b2-gm-page               1584x892 len 4500 | lead max  12.2 | lead 12.2@-852 | show max 12.1 drops 1 (12.1@1764) | early none
+x-b2-gm-super              1584x892 len 4500 | lead max    12 | lead 12@-913 | show max 6.3 drops 0 | early none
+x-b2-pl-super              1584x892 len 4500 | lead max  12.1 | lead 12.1@-900 | show max 12.1 drops 1 (12.1@3744) | early none
+x-b3-gm-page               1584x892 len 4500 | lead max     - | lead none | show max 6.2 drops 0 | early none
+x-b3-gm-super              1584x892 len 4500 | lead max  12.1 | lead 12.1@-902 | show max 6.3 drops 0 | early none
+x-b3-pl-super              1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+x-b4-gm-super              1584x892 len 4500 | lead max  12.1 | lead 12.1@-901 | show max 6.3 drops 0 | early none
+x-b4-pl-super              1584x892 len 4500 | lead max     - | lead none | show max 6.3 drops 0 | early none
+x-t1-gm-cut-in             1584x892 len 4500 | lead max  12.1 | lead 12@-950 12@-308 12.1@-290 | show max 6.2 drops 0 | early none
+x-t2-gm-page               1584x892 len 4500 | lead max  18.2 | lead 18.2@-829 12.1@-291 | show max 6.2 drops 0 | early none

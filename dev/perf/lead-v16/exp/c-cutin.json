@@ -1,0 +1,43 @@
+[
+ {
+  "VAR": "cut-in",
+  "k": 0,
+  "mount": {
+   "at": -316,
+   "ms": 3.7,
+   "acc": {
+    "setProperty": 0,
+    "setProperty#": 11,
+    "createElement": 0,
+    "createElement#": 50,
+    "append": 0.1,
+    "append#": 178,
+    "createElementNS": 0,
+    "createElementNS#": 128,
+    "setAttribute": 0.4,
+    "setAttribute#": 838,
+    "canvas.width=": 0,
+    "getContext": 0,
+    "getContext#": 2,
+    "drawImage": 0.1,
+    "drawImage#": 2,
+    "fillRect": 0,
+    "fillRect#": 2,
+    "replaceChildren": 0,
+    "replaceChildren#": 2
+   }
+  },
+  "v": {
+   "ms": 3.2,
+   "n": 13,
+   "readMs": 0.8,
+   "reads": [
+    0.3,
+    0.1,
+    0.3,
+    0.1
+   ]
+  },
+  "long": "12.1@-956"
+ }
+]
