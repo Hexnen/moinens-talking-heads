@@ -29,6 +29,7 @@ import { playable } from "./intro-variants.mjs";
 import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
   ahead, menace, menaceOpts, figureTones, standIn, standAt, nameBitmap, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, afterFrames, HIT_HOUSE } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
+import { runSteps, idleStep } from "./stand-warm.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
 import { dropIn } from "./intro-v-drop.mjs";
 import { smash } from "./intro-v-smash.mjs";
@@ -245,7 +246,11 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
     try { I.warmFor?.(spec); } catch { /* the play works it out */ }
     await idle();
     if (gone()) return;
-    try { I.warm?.(spec.subject); } catch { /* the shadow frame works it out */ }
+    // lead v14 (dev/intro-perf-lead-v14.md): in ~2 ms steps, one per idle slot (LETR 1.9.30 `{ steps: true }`; kept when done,
+    // dropped half done when the start comes first: the play works it out); an older LETR does it in the call, as before
+    let w = null;
+    try { w = I.warm?.(spec.subject, { steps: true }); } catch { /* the shadow frame works it out */ }
+    await runSteps(w, { stop: gone, slot: idleStep });
     await idle();
   }
   callBeforeStart(startPage, () => {

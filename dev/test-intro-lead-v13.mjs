@@ -41,7 +41,8 @@ await test("warmFonts: asks for every intro face once per page; no font API is n
 await test("source pins: the pass loads the faces first; the warm-up rehearses the intro impact after I.warm, freed, busy-guarded", () => {
   const s = src("stand-warm.mjs");
   assert.match(s, /running = \(async \(\) => \{\s*try \{\s*warmFonts\(\);/);
-  const iw = s.indexOf('"warm", () => I.warm?.(c)'), re = s.indexOf('"rehearse", () => freeArmed(I.prepare({ ...hitSpec("stand-warm"), subject: c }))');
+  // lead v14 (dev/intro-perf-lead-v14.md): both in LETR steps now, the rehearsal freed in a finally (test-intro-lead-v14.mjs)
+  const iw = s.indexOf('"warm", () => I.warm?.(c, { steps: true })'), re = s.indexOf('"rehearse", () => I.prepare({ ...hitSpec("stand-warm"), subject: c }, { steps: true })');
   assert.ok(iw > 0 && re > iw, "rehearse after I.warm");
   assert.match(s.slice(iw, re), /await idle\(\);\s*if \(busy\(\)\) return;/);
 });

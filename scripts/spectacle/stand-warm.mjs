@@ -53,6 +53,27 @@ export function freeArmed(a) {
   return n;
 }
 
+/** Lead v14 (dev/intro-perf-lead-v14.md): run a LETR stepper ({ step(ms) -> more?, cancel() }: I.warm / I.prepare with
+ *  { steps: true }, LETR 1.9.30) a step of at most ~`ms` per idle slot (`slot()` resolves with the step's length), giving way
+ *  the moment `stop()` says a show is asked for: cancel (LETR keeps nothing half done) -> "done" | "stopped" | "none" (an older
+ *  LETR: it did the work in the call itself, the old way). `note({ steps, max })` gets the step count and the longest step. */
+export async function runSteps(s, { stop, slot, ms = STEP_MS, clock = () => performance.now(), note } = {}) {
+  if (!s || typeof s !== "object" || typeof s.step !== "function") return "none";
+  let steps = 0, max = 0;
+  try {
+    for (;;) {
+      if (stop?.()) { try { s.cancel?.(); } catch { /* gone */ } return "stopped"; }
+      const len = slot ? await slot(ms) : ms;
+      if (stop?.()) { try { s.cancel?.(); } catch { /* gone */ } return "stopped"; }
+      const a = clock(); let more = false;
+      try { more = s.step(len); } catch { more = false; }
+      const d = clock() - a; steps++; if (d > max) max = d;
+      if (!more) return "done";
+    }
+  } finally { note?.({ steps, max }); }
+}
+export const STEP_MS = 2;                  // a stepped piece's step (ms), well inside a 165 Hz frame's 6 ms
+
 /* ---------------- the page ---------------- */
 const done = new Set();                     // urls warmed (or found not to be cut-outs) on this page
 let running = null;
@@ -62,6 +83,10 @@ const timed = (u, step, fn) => { const t = performance.now(); try { return fn();
 const AFTER_MS = 1500;
 let busyAt = -Infinity;
 const busy = () => { if (showing() || busyMs() > 0) { busyAt = performance.now(); return true; } return performance.now() - busyAt < AFTER_MS; };
+// an idle slot -> the step's length in it: what is left of the idle period (at most STEP_MS), 1 ms when it came by its timeout
+export const idleStep = (ms) => new Promise((r) => { if (typeof requestIdleCallback !== "function") { setTimeout(() => r(1), 16); return; } requestIdleCallback((dl) => r(dl.didTimeout ? 1 : Math.max(0.8, Math.min(ms, dl.timeRemaining() - 0.5))), { timeout: 500 }); });
+// a LETR stepper run in idle slots, logged as one piece { steps, max } (the piece's ms = its whole time, idle waits included)
+const stepped = async (u, step, s) => { const t = performance.now(); let info = null; const r = await runSteps(s, { stop: busy, slot: idleStep, note: (x) => { info = x; } }); if (r !== "none" && log.length < 80) log.push({ u: String(u).split("/").pop(), step, at: Math.round(t), ms: +(performance.now() - t).toFixed(2), steps: info?.steps ?? 0, max: +(info?.max ?? 0).toFixed(2), r }); return r; };
 
 /** The intro pictures of what this seat may see: visible tokens of the viewed scene first, then visible actors. */
 function candidates() {
@@ -108,14 +133,24 @@ async function warmOne(url, I) {
     // (measured: with 3-4 pictures queued at once, a show asked for then got LETR's backlog in its lead)
     await letrDrained(I, before + n);
     if (busy()) return;
-    try { timed(url, "warm", () => I.warm?.(c)); } catch { /* the show works it out */ }             // its own-colour art (the shadow frame's)
+    // lead v14: in steps (LETR 1.9.30 `{ steps: true }`: a stepper), so a show asked for meanwhile waits at most one ~2 ms
+    // step; an older LETR does it in the call, as before
+    let w = null;
+    try { w = timed(url, "warm", () => I.warm?.(c, { steps: true })); } catch { /* the show works it out */ }             // its own-colour art (the shadow frame's)
+    if ((await stepped(url, "warm(steps)", w)) === "stopped") return;
     // lead v13 (dev/intro-perf-lead-v13.md): the intro's impact painted once, unseen (I.prepare: every drawing for the view as
     // it is, nothing shown or counted), then dropped. Its shadow drawing makes the figure's paper and ink silhouettes, which
     // LETR keeps with the stand-in: each is a read-back of the (GPU) stand-in, and on a cold first play they were the 10-11 ms
     // paint (an over-budget frame) about 930 ms before the start; the show's own drawings are then painted as on a warm play
     await idle();
     if (busy()) return;
-    if (typeof I.prepare === "function") { try { timed(url, "rehearse", () => freeArmed(I.prepare({ ...hitSpec("stand-warm"), subject: c }))); } catch { /* the show paints it */ } }
+    if (typeof I.prepare === "function") {
+      let a = null;
+      try { a = timed(url, "rehearse", () => I.prepare({ ...hitSpec("stand-warm"), subject: c }, { steps: true })); } catch { /* the show paints it */ }
+      let r = "none";
+      try { r = await stepped(url, "rehearse(steps)", a); } finally { freeArmed(a); }
+      if (r === "stopped") return;
+    }
     done.add(url);
     await idle();
   } finally { if (own) { try { pic.bitmap.close?.(); } catch { /* gone */ } } }

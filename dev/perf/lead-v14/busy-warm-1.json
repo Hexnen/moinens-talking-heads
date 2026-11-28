@@ -1,0 +1,507 @@
+{
+ "waitStep": "warm",
+ "firstPiece": 16359,
+ "tPlay": 16415,
+ "tEnd": 22956,
+ "busyFrom": 16819,
+ "busyTo": 22417,
+ "piecesDuringShow": [
+  {
+   "u": "szara-wampirzyca-FtxZl2ve7PGup6Gj.1yskjn.png",
+   "step": "rehearse",
+   "at": 16447,
+   "ms": 0.3
+  },
+  {
+   "u": "szara-wampirzyca-FtxZl2ve7PGup6Gj.1yskjn.png",
+   "step": "rehearse(steps)",
+   "at": 16447,
+   "ms": 22.1,
+   "steps": 3,
+   "max": 7.4,
+   "r": "done"
+  },
+  {
+   "u": "zz-leadv14-omni.png",
+   "step": "decode",
+   "at": 16474,
+   "ms": 19.9
+  },
+  {
+   "u": "zz-leadv14-omni.png",
+   "step": "geom",
+   "at": 16501,
+   "ms": 0.9
+  },
+  {
+   "u": "zz-leadv14-omni.png",
+   "step": "standIn",
+   "at": 16504,
+   "ms": 0.2
+  },
+  {
+   "u": "zz-leadv14-omni.png",
+   "step": "warmFor(queue)",
+   "at": 16504,
+   "ms": 0.2
+  },
+  {
+   "u": "zz-leadv14-omni.png",
+   "step": "warm",
+   "at": 16540,
+   "ms": 0
+  },
+  {
+   "u": "zz-leadv14-omni.png",
+   "step": "warm(steps)",
+   "at": 16540,
+   "ms": 52.9,
+   "steps": 8,
+   "max": 2.4,
+   "r": "done"
+  },
+  {
+   "u": "zz-leadv14-omni.png",
+   "step": "rehearse",
+   "at": 16595,
+   "ms": 0.2
+  },
+  {
+   "u": "zz-leadv14-omni.png",
+   "step": "rehearse(steps)",
+   "at": 16595,
+   "ms": 26.2,
+   "steps": 3,
+   "max": 7.9,
+   "r": "done"
+  },
+  {
+   "u": "atom-eve.webp",
+   "step": "decode",
+   "at": 16629,
+   "ms": 6.9
+  },
+  {
+   "u": "atom-eve.webp",
+   "step": "geom",
+   "at": 16637,
+   "ms": 0.6
+  },
+  {
+   "u": "atom-eve.webp",
+   "step": "standIn",
+   "at": 16646,
+   "ms": 0.1
+  },
+  {
+   "u": "atom-eve.webp",
+   "step": "warmFor(queue)",
+   "at": 16646,
+   "ms": 0.2
+  }
+ ],
+ "piecesTotal": 60,
+ "passes": [
+  {
+   "at": 16356,
+   "end": 24969,
+   "result": "done"
+  }
+ ],
+ "done": 7,
+ "leadSpikes": [
+  {
+   "d": 24.3,
+   "ms": -559,
+   "ph": "lead"
+  },
+  {
+   "d": 12.2,
+   "ms": -534,
+   "ph": "lead"
+  },
+  {
+   "d": 12.2,
+   "ms": -280,
+   "ph": "lead"
+  },
+  {
+   "d": 12.1,
+   "ms": -1207,
+   "ph": "lead"
+  },
+  {
+   "d": 12.1,
+   "ms": -292,
+   "ph": "lead"
+  },
+  {
+   "d": 12,
+   "ms": -547,
+   "ph": "lead"
+  }
+ ],
+ "showMax": 6.3,
+ "log": [
+  [
+   16359,
+   "szara-wampirzy",
+   "decode",
+   13.8
+  ],
+  [
+   16379,
+   "szara-wampirzy",
+   "geom",
+   1.6
+  ],
+  [
+   16383,
+   "szara-wampirzy",
+   "standIn",
+   0.2
+  ],
+  [
+   16383,
+   "szara-wampirzy",
+   "warmFor(queue)",
+   0.4
+  ],
+  [
+   16410,
+   "szara-wampirzy",
+   "warm",
+   0.2
+  ],
+  [
+   16411,
+   "szara-wampirzy",
+   "warm(steps)",
+   27.1
+  ],
+  [
+   16447,
+   "szara-wampirzy",
+   "rehearse",
+   0.3
+  ],
+  [
+   16447,
+   "szara-wampirzy",
+   "rehearse(steps)",
+   22.1
+  ],
+  [
+   16474,
+   "zz-leadv14-omn",
+   "decode",
+   19.9
+  ],
+  [
+   16501,
+   "zz-leadv14-omn",
+   "geom",
+   0.9
+  ],
+  [
+   16504,
+   "zz-leadv14-omn",
+   "standIn",
+   0.2
+  ],
+  [
+   16504,
+   "zz-leadv14-omn",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   16540,
+   "zz-leadv14-omn",
+   "warm",
+   0
+  ],
+  [
+   16540,
+   "zz-leadv14-omn",
+   "warm(steps)",
+   52.9
+  ],
+  [
+   16595,
+   "zz-leadv14-omn",
+   "rehearse",
+   0.2
+  ],
+  [
+   16595,
+   "zz-leadv14-omn",
+   "rehearse(steps)",
+   26.2
+  ],
+  [
+   16629,
+   "atom-eve.webp",
+   "decode",
+   6.9
+  ],
+  [
+   16637,
+   "atom-eve.webp",
+   "geom",
+   0.6
+  ],
+  [
+   16646,
+   "atom-eve.webp",
+   "standIn",
+   0.1
+  ],
+  [
+   16646,
+   "atom-eve.webp",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   23786,
+   "battle-beast2.",
+   "decode",
+   10.6
+  ],
+  [
+   23800,
+   "battle-beast2.",
+   "geom",
+   0.7
+  ],
+  [
+   23809,
+   "battle-beast2.",
+   "standIn",
+   0.1
+  ],
+  [
+   23809,
+   "battle-beast2.",
+   "warmFor(queue)",
+   0.5
+  ],
+  [
+   23854,
+   "battle-beast2.",
+   "warm",
+   0.1
+  ],
+  [
+   23854,
+   "battle-beast2.",
+   "warm(steps)",
+   121.7
+  ],
+  [
+   23981,
+   "battle-beast2.",
+   "rehearse",
+   0.2
+  ],
+  [
+   23982,
+   "battle-beast2.",
+   "rehearse(steps)",
+   51.3
+  ],
+  [
+   24036,
+   "invencible.web",
+   "decode",
+   9
+  ],
+  [
+   24048,
+   "invencible.web",
+   "geom",
+   0.7
+  ],
+  [
+   24054,
+   "invencible.web",
+   "standIn",
+   0.1
+  ],
+  [
+   24054,
+   "invencible.web",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   24102,
+   "invencible.web",
+   "warm",
+   0.1
+  ],
+  [
+   24102,
+   "invencible.web",
+   "warm(steps)",
+   98.2
+  ],
+  [
+   24208,
+   "invencible.web",
+   "rehearse",
+   0
+  ],
+  [
+   24208,
+   "invencible.web",
+   "rehearse(steps)",
+   48.6
+  ],
+  [
+   24260,
+   "killcannon.web",
+   "decode",
+   18.5
+  ],
+  [
+   24279,
+   "killcannon.web",
+   "geom",
+   0.5
+  ],
+  [
+   24288,
+   "killcannon.web",
+   "standIn",
+   0.2
+  ],
+  [
+   24288,
+   "killcannon.web",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   24323,
+   "killcannon.web",
+   "warm",
+   0.1
+  ],
+  [
+   24323,
+   "killcannon.web",
+   "warm(steps)",
+   100.7
+  ],
+  [
+   24432,
+   "killcannon.web",
+   "rehearse",
+   0
+  ],
+  [
+   24432,
+   "killcannon.web",
+   "rehearse(steps)",
+   49.3
+  ],
+  [
+   24484,
+   "magnattack.web",
+   "decode",
+   9.2
+  ],
+  [
+   24496,
+   "magnattack.web",
+   "geom",
+   0.4
+  ],
+  [
+   24502,
+   "magnattack.web",
+   "standIn",
+   0.1
+  ],
+  [
+   24502,
+   "magnattack.web",
+   "warmFor(queue)",
+   0.1
+  ],
+  [
+   24550,
+   "magnattack.web",
+   "warm",
+   0
+  ],
+  [
+   24550,
+   "magnattack.web",
+   "warm(steps)",
+   93
+  ],
+  [
+   24647,
+   "magnattack.web",
+   "rehearse",
+   0.1
+  ],
+  [
+   24647,
+   "magnattack.web",
+   "rehearse(steps)",
+   51.7
+  ],
+  [
+   24702,
+   "tether-tyrant.",
+   "decode",
+   8.9
+  ],
+  [
+   24714,
+   "tether-tyrant.",
+   "geom",
+   0.6
+  ],
+  [
+   24720,
+   "tether-tyrant.",
+   "standIn",
+   0.1
+  ],
+  [
+   24720,
+   "tether-tyrant.",
+   "warmFor(queue)",
+   0.2
+  ],
+  [
+   24768,
+   "tether-tyrant.",
+   "warm",
+   0.2
+  ],
+  [
+   24769,
+   "tether-tyrant.",
+   "warm(steps)",
+   143.3
+  ],
+  [
+   24914,
+   "tether-tyrant.",
+   "rehearse",
+   0.1
+  ],
+  [
+   24914,
+   "tether-tyrant.",
+   "rehearse(steps)",
+   51.2
+  ]
+ ]
+}

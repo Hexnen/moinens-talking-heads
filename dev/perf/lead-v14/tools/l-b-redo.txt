@@ -1,0 +1,7 @@
+b1-gm-collage collage gm -
+b1-pl-collage collage pl -
+b1-gm-super super gm -
+b1-pl-super super pl -
+b1-gm-press press gm -
+b1-pl-press press pl -
+b2-gm-collage collage gm -
