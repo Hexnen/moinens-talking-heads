@@ -1,0 +1,225 @@
+{
+ "variant": "collage",
+ "info": {
+  "w": 1584,
+  "h": 892,
+  "dpr": 1,
+  "pacing": "display",
+  "len": 4500
+ },
+ "runs": [
+  {
+   "variant": "collage",
+   "endMs": 4500,
+   "tl": {
+    "enter": 180.9090909090909,
+    "clash": 543.6363636363636,
+    "exit": 4145.454545454545
+   },
+   "all": {
+    "n": 744,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 6.2,
+    "drops": 0
+   },
+   "phases": {
+    "lead": {
+     "n": 202,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 12.1,
+     "max": 12.1,
+     "drops": 4
+    },
+    "enter": {
+     "n": 49,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "clash": {
+     "n": 82,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 554,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "exit": {
+     "n": 59,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 66,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "spikes": [
+    {
+     "d": 12.1,
+     "ms": -1174,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": -980,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": -968,
+     "ph": "lead"
+    },
+    {
+     "d": 12.1,
+     "ms": -308,
+     "ph": "lead"
+    }
+   ],
+   "gl": [],
+   "loafs": [],
+   "trace": [
+    {
+     "gapMs": 514.2,
+     "showMs": -1507,
+     "top": [
+      "CrRendererMain|RunTask 514.2",
+      "CrRendererMain|ProxyMain::BeginMainFrame 514.2",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 514.2",
+      "CrRendererMain|Blink.Animate.UpdateTime 514.2",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 514.2",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 514.2",
+      "CrRendererMain|FireAnimationFrame 514.2",
+      "CrRendererMain|AsyncTask Run 514.2",
+      "CrRendererMain|v8.callFunction 514.2",
+      "CrRendererMain|FunctionCall 514.2",
+      "GpuVSyncThread|RunTask 514.1",
+      "CrRendererMain|CpuProfiler::StartProfiling 513.8",
+      "CrGpuMain|RunTask 27.3",
+      "CrGpuMain|Scheduler::RunTask 27.1"
+     ],
+     "js": []
+    },
+    {
+     "gapMs": 11.5,
+     "showMs": -977,
+     "top": [
+      "GpuVSyncThread|RunTask 11.5",
+      "CrRendererMain|RunTask 11.5",
+      "CrRendererMain|ProxyMain::BeginMainFrame 11.4",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 10.8",
+      "CrRendererMain|Blink.Animate.UpdateTime 10.8",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 10.8",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 10.7",
+      "CrRendererMain|FireAnimationFrame 10.7",
+      "CrRendererMain|AsyncTask Run 10.7",
+      "CrRendererMain|v8.callFunction 10.7",
+      "CrRendererMain|FunctionCall 10.7",
+      "CrGpuMain|RunTask 8.9",
+      "CrGpuMain|Scheduler::RunTask 8.9",
+      "CrGpuMain|GpuChannel::ExecuteDeferredRequest 8.2"
+     ],
+     "js": [
+      "(program) :undefined x43",
+      "(idle) :undefined x12",
+      "getImageData :undefined x8",
+      "setTransform :undefined x4",
+      "drawImage :undefined x3",
+      "updateTransform pixi.min.js:528 x2",
+      "onTick ripples.mjs:192 x1",
+      "normalize pixi.min.js:12 x1",
+      "STACK x7: getImageData@:undefined < rasterNow@index.mjs:457 < paint@index.mjs:428 < loop@index.mjs:537 < (anon)@index.mjs:643 < (root)@:undefined",
+      "STACK x3: setTransform@:undefined < paint@index.mjs:428 < loop@index.mjs:537 < (anon)@index.mjs:643 < (root)@:undefined",
+      "STACK x3: drawImage@:undefined < ownSil@draw.mjs:283 < sil@draw.mjs:257 < shadow@draw.mjs:918 < paintFrame@draw.mjs:1112 < paint@index.mjs:428 < loop@index.mjs:537"
+     ]
+    },
+    {
+     "gapMs": 11,
+     "showMs": -313,
+     "top": [
+      "GpuVSyncThread|RunTask 11.0",
+      "CrRendererMain|RunTask 8.2",
+      "CrRendererMain|TimerBase::run 7.9",
+      "CrRendererMain|TimerFire 7.9",
+      "CrRendererMain|AsyncTask Run 7.9",
+      "CrRendererMain|v8.callFunction 7.9",
+      "CrRendererMain|FunctionCall 7.8",
+      "CrRendererMain|Document::UpdateStyleAndLayout 2.3",
+      "CrRendererMain|Blink.ForcedStyleAndLayout.UpdateTime 2.3",
+      "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 2.3",
+      "CrGpuMain|RunTask 1.9",
+      "CrGpuMain|Scheduler::RunTask 1.9",
+      "CrRendererMain|Blink.Layout.UpdateTime 1.5",
+      "CrRendererMain|LocalFrameView::layout 1.5"
+     ],
+     "js": [
+      "animate :undefined x238",
+      "(program) :undefined x47",
+      "(idle) :undefined x25",
+      "measure intro-kit.mjs:839 x3",
+      "check :undefined x2",
+      "now :undefined x1",
+      "uniform2fv :undefined x1",
+      "packInterleavedGeometry foundry.mjs:106064 x1",
+      "STACK x238: animate@:undefined < make@intro-kit.mjs:50 < step@intro-kit.mjs:61 < drainAnimations@intro-kit.mjs:58 < mount@look-intro.mjs:260 < mount@player.mjs:236 < (anon)@player.mjs:232",
+      "STACK x3: measure@intro-kit.mjs:839 < fitQuote@intro-layout.mjs:357 < layBalloon@intro-kit.mjs:833 < layoutText@intro-v-collage.mjs:289 < mount@intro-v-collage.mjs:212 < mountIntro@look-intro.mjs:50 < mount@look-intro.mjs:260",
+      "STACK x1: now@:undefined < tick@display.mjs:1771 < DestructionDisplay._tick@display.mjs:248 < L.emit@view-smooth.mjs:103 < update@pixi.min.js:491 < Pt._tick@pixi.min.js:491 < ticker._tick@view-smooth.mjs:120"
+     ]
+    },
+    {
+     "gapMs": 9.4,
+     "showMs": -1186,
+     "top": [
+      "GpuVSyncThread|RunTask 9.3",
+      "CrRendererMain|RunTask 7.7",
+      "CrRendererMain|v8.callFunction 4.0",
+      "CrRendererMain|Document::UpdateStyleAndLayout 2.1",
+      "CrRendererMain|Blink.ForcedStyleAndLayout.UpdateTime 2.1",
+      "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 2.1",
+      "CrGpuMain|RunTask 1.7",
+      "CrGpuMain|Scheduler::RunTask 1.7",
+      "CrRendererMain|Blink.Layout.UpdateTime 1.7",
+      "CrRendererMain|LocalFrameView::layout 1.7",
+      "CrRendererMain|Layout 1.7",
+      "CrRendererMain|LocalFrameView::performLayout 1.6",
+      "CrGpuMain|GpuChannel::ExecuteDeferredRequest 1.2",
+      "CrGpuMain|GPUTask 1.2"
+     ],
+     "js": [
+      "(program) :undefined x28",
+      "(idle) :undefined x13",
+      "applyPose pin.mjs:205 x2",
+      "_renderWithCulling pixi.min.js:528 x1",
+      "set pixi.min.js:14 x1",
+      "update pixi.min.js:528 x1",
+      "bindTexture :undefined x1",
+      "uniformMatrix3fv :undefined x1",
+      "STACK x2: applyPose@pin.mjs:205 < tick@pin.mjs:251 < sharedTick@pin.mjs:16 < L.emit@view-smooth.mjs:103 < update@pixi.min.js:491 < Pt._tick@pixi.min.js:491 < ticker._tick@view-smooth.mjs:120",
+      "STACK x1: _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528",
+      "STACK x1: set@pixi.min.js:14 < stepPresence@pin.mjs:148 < tick@pin.mjs:251 < sharedTick@pin.mjs:16 < L.emit@view-smooth.mjs:103 < update@pixi.min.js:491 < Pt._tick@pixi.min.js:491"
+     ]
+    }
+   ]
+  }
+ ]
+}

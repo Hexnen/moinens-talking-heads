@@ -1,0 +1,50 @@
+b1-gm-cut-in cut-in gm -
+b1-pl-cut-in cut-in pl -
+b1-gm-drop drop gm -
+b1-pl-drop drop pl -
+b1-gm-smash smash gm -
+b1-pl-smash smash pl -
+b1-gm-page page gm -
+b1-pl-page page pl -
+b1-gm-collage collage gm -
+b1-pl-collage collage pl -
+b1-gm-super super gm -
+b1-pl-super super pl -
+b1-gm-press press gm -
+b1-pl-press press pl -
+b2-gm-cut-in cut-in gm -
+b2-pl-cut-in cut-in pl -
+b2-gm-drop drop gm -
+b2-pl-drop drop pl -
+b2-gm-smash smash gm -
+b2-pl-smash smash pl -
+b2-gm-page page gm -
+b2-pl-page page pl -
+b2-gm-collage collage gm -
+b2-pl-collage collage pl -
+b2-gm-super super gm -
+b2-pl-super super pl -
+b2-gm-press press gm -
+b2-pl-press press pl -
+b3-gm-cut-in cut-in gm -
+b3-pl-cut-in cut-in pl -
+b3-gm-drop drop gm -
+b3-pl-drop drop pl -
+b3-gm-smash smash gm -
+b3-pl-smash smash pl -
+b3-gm-page page gm -
+b3-pl-page page pl -
+b3-gm-collage collage gm -
+b3-pl-collage collage pl -
+b3-gm-super super gm -
+b3-pl-super super pl -
+b3-gm-press press gm -
+b3-pl-press press pl -
+bx-gm-drop-2500a drop gm - 1600x900 2500
+bx-gm-drop-2500b drop gm - 1600x900 2500
+bx-gm-smash-8000a smash gm - 1600x900 8000
+bx-gm-smash-8000b smash gm - 1600x900 8000
+bx-gm-page-720a page gm - 1280x720 4500
+bx-gm-page-720b page gm - 1280x720
+bx-pl-super-1440a super pl - 2560x1440
+bx-pl-super-1440b super pl - 2560x1440

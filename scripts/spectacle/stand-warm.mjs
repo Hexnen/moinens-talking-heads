@@ -11,7 +11,7 @@
 // never while a show is scheduled or playing. A show of such a character then finds the stand-in and LETR's art made.
 // A character not warmed here works it out in the show's lead exactly as before (the picture is the same either way).
 import { letters, showing, busyMs, seatMode, decodeOnce } from "./player.mjs";
-import { figureGeom, standIn, nameBitmap, hasStand, hitSpec, idle } from "./intro-kit.mjs";
+import { figureGeom, standIn, nameBitmap, hasStand, hitSpec, idle, fontSpecs } from "./intro-kit.mjs";
 import { introComposition } from "./intro-layout.mjs";
 import { recordOf } from "./adapter.mjs";
 import { introPayload } from "./intro-data.mjs";
@@ -39,6 +39,18 @@ export function warmList(cands, done = new Set(), max = WARM_MAX) {
  *  its decode). A scene full of tokens never pushes the posed characters out of the cap. */
 export function candidateOrder(tokens = [], actors = []) {
   return [...tokens.filter((p) => p?.pose), ...actors.filter((p) => p?.pose), ...tokens.filter((p) => p && !p.pose && p.img).map((p) => ({ pose: "", img: p.img }))];
+}
+
+/** Lead v13 (dev/intro-perf-lead-v13.md): drop what an armed LETR impact (I.prepare) painted: its drawings' canvases and
+ *  figure layers. -> the number of canvases freed. */
+export function freeArmed(a) {
+  let n = 0;
+  for (const f of a?.plan?.frames ?? []) {
+    if (f?.cv) { try { f.cv.width = 0; f.cv.height = 0; } catch { /* a test double */ } f.cv = null; n++; }
+    for (const L of f?.figEls ?? []) { try { L.el.remove?.(); L.el.width = 0; L.el.height = 0; } catch { /* gone */ } n++; }
+    if (f) f.figEls = null;
+  }
+  return n;
 }
 
 /* ---------------- the page ---------------- */
@@ -97,9 +109,30 @@ async function warmOne(url, I) {
     await letrDrained(I, before + n);
     if (busy()) return;
     try { timed(url, "warm", () => I.warm?.(c)); } catch { /* the show works it out */ }             // its own-colour art (the shadow frame's)
+    // lead v13 (dev/intro-perf-lead-v13.md): the intro's impact painted once, unseen (I.prepare: every drawing for the view as
+    // it is, nothing shown or counted), then dropped. Its shadow drawing makes the figure's paper and ink silhouettes, which
+    // LETR keeps with the stand-in: each is a read-back of the (GPU) stand-in, and on a cold first play they were the 10-11 ms
+    // paint (an over-budget frame) about 930 ms before the start; the show's own drawings are then painted as on a warm play
+    await idle();
+    if (busy()) return;
+    if (typeof I.prepare === "function") { try { timed(url, "rehearse", () => freeArmed(I.prepare({ ...hitSpec("stand-warm"), subject: c }))); } catch { /* the show paints it */ } }
     done.add(url);
     await idle();
   } finally { if (own) { try { pic.bitmap.close?.(); } catch { /* gone */ } } }
+}
+
+/** Lead v13 (dev/intro-perf-lead-v13.md): the intro's faces loaded at an unwatched moment. On a fresh page the show's
+ *  prepare() was the first to ask for one of them (Comic bold), and the font set's "loadingdone" then made moinen-maps
+ *  rebuild every district label in the next frame: an over-budget frame at the play call (~1170 ms before the start). */
+let fontsAsked = false;
+export function warmFonts() {
+  if (fontsAsked) return false;
+  try {
+    const H = document.documentElement.clientHeight || innerHeight;
+    for (const spec of fontSpecs(H)) document.fonts.load(spec).catch(() => {});
+    fontsAsked = true;
+  } catch { /* no font API */ }
+  return fontsAsked;
 }
 
 /** What this page warmed (dev): the urls done and whether a pass is running. */
@@ -112,6 +145,7 @@ export function warmStands({ max = WARM_MAX } = {}) {
   if (passes.length < 20) passes.push(pass);
   running = (async () => {
     try {
+      warmFonts();                                                         // (every seat that may play an intro: before the switches)
       let off = false; try { off = globalThis.localStorage?.getItem(WARM_OFF_KEY) === "off"; } catch { /* no storage */ }
       if (off || seatMode() !== "full" || reducedMotion()) return "skip";
       const I = letters()?.impact;

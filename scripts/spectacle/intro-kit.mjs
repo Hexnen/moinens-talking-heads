@@ -55,8 +55,9 @@ export function waapi(node, keyframes, opts, offsetMs) {
 /** From now on queue the animations instead of creating them (a premount); drainAnimations creates them. */
 export function deferAnimations() { if (SHOW0 != null) QUEUE = []; }
 /** Create the queued animations a few per frame (budget ms each, after the frame's paint) until done; all at once when
- *  `deadline` (performance.now()) has passed or `alive()` says the show is gone (then none). -> queued count. */
-export function drainAnimations({ deadline = Infinity, budget = 2.5, alive = () => true } = {}) {
+ *  `deadline` (performance.now()) has passed or `alive()` says the show is gone (then none). defer (lead v13,
+ *  dev/intro-perf-lead-v13.md): the first few one frame on too, not in the caller's task (the premount's). -> queued count. */
+export function drainAnimations({ deadline = Infinity, budget = 2.5, alive = () => true, defer = false } = {}) {
   const q = QUEUE ?? []; QUEUE = null;
   let i = 0;
   const step = () => {
@@ -65,8 +66,15 @@ export function drainAnimations({ deadline = Infinity, budget = 2.5, alive = () 
     while (i < q.length && (all || performance.now() - t0 < budget)) q[i++]();
     if (i < q.length) requestAnimationFrame(() => setTimeout(step, 0));
   };
-  if (q.length) step();
+  if (q.length) { if (defer && performance.now() < deadline) afterFrames(1, step); else step(); }
   return q.length;
+}
+/** Run `fn` in a task after `n` more display frames (rAF, then a task after that frame's paint). */
+export function afterFrames(n, fn) {
+  const raf = globalThis.requestAnimationFrame;
+  if (typeof raf !== "function") { setTimeout(fn, 16 * n); return; }
+  const go = (k) => raf(() => (k > 1 ? go(k - 1) : setTimeout(fn, 0)));
+  go(Math.max(1, n));
 }
 /** WAAPI on the shared timeline: starts at `from` ms of the show, lasts `ms`; offsetMs > from joins mid-way. */
 export function anim(node, keyframes, from, ms, offsetMs, easing = EASE_OUT) {

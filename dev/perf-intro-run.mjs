@@ -4,6 +4,7 @@
 // run, summarised per long frame (the renderer / GPU / compositor events inside each frame over 9 ms, by name).
 // Usage: node dev/perf-intro-run.mjs --url http://127.0.0.11:30001 --user <userId> --actor Actor.xxx --out <dir>
 //          [--variants cut-in,drop,smash,page] [--runs 3] [--trace] [--trace-run 0] [--restart] [--settle 12000] [--size 1600x900]
+//          [--fullscreen] (Chrome --start-fullscreen: 2560x1440 on the 2560x1440 screen; lead-v13)
 // The world settings (introLength, framePacing) are the caller's business (set before, restore after).
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -34,7 +35,7 @@ async function session(variant, { profile = null, runs = RUNS, keep = false, tra
   profile ??= join(tmpdir(), `mth-perf-${PORT}`);
   const chrome = spawn(CHROME, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, `--window-size=${W},${H + 87}`, "--window-position=0,0",
     "--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
-    "--disable-background-timer-throttling", "--new-window", "about:blank"], { stdio: "ignore" });
+    "--disable-background-timer-throttling", "--new-window", ...(has("fullscreen") ? ["--start-fullscreen"] : []), "about:blank"], { stdio: "ignore" });
   let ws, nextId = 1; const pending = new Map(); const events = []; let traceDone = null;
   const send = (method, params = {}) => new Promise((res, rej) => { const id = nextId++; pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params })); });
   const evaluate = async (expr) => { const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600)); return r.result.value; };

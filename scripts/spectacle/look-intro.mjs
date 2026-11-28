@@ -27,7 +27,7 @@ import { introPalette, separatePanel, introText, introComposition, ribbonAt, var
 import { scoreOf } from "./intro-score.mjs";
 import { playable } from "./intro-variants.mjs";
 import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
-  ahead, menace, menaceOpts, figureTones, standIn, standAt, nameBitmap, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, HIT_HOUSE } from "./intro-kit.mjs";
+  ahead, menace, menaceOpts, figureTones, standIn, standAt, nameBitmap, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, afterFrames, HIT_HOUSE } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
 import { dropIn } from "./intro-v-drop.mjs";
@@ -48,7 +48,11 @@ const lookFor = (V, pal) => { if (!V.wordLook) return null; const colors = wordC
 const scoreFor = (V, tl, p, pose) => scoreOf(V.id, tl, { words: wordsOf(p).length, pose, quote: wordsOf(p).length > 0, letters: introText(p).main.replace(/\s+/g, "").length });
 
 /* ---------------- the look ---------------- */
-function mountIntro(ctx, W, H, dpr, seed) {
+/* lead v13 (dev/intro-perf-lead-v13.md): `split` (a premount) leaves the rumble words' spot search and their LETR calls to
+   `later` (comicIntro.mount runs it two frames on, still well before the start: the words wait for their own start on the
+   show's clock), so the mount's one task is shorter; -> { handles, later } (later() -> the words' handles). Unsplit: one
+   list as before. */
+function mountIntro(ctx, W, H, dpr, seed, split = false) {
   const { root, payload: p, timeline: tl } = ctx;
   showClock(ctx.startPage);                                                  // v7 perf: every animation on the show's clock
   const V = variantOf(p);
@@ -77,6 +81,7 @@ function mountIntro(ctx, W, H, dpr, seed) {
   const lay = V.mount(ctx, S) ?? {};
   // v10 (critique A3): the struck figure is LETR's subject (the stand-in prepare made, or made now)
   const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic)), standIn(seed, pic, V.standGeom ? V.standGeom(g, W, H, comp) : g)) : null;
+  if (split) return { handles: [...(hit ? [hit] : []), ...(lay.handles ?? [])], later: () => rumble(ctx, S, lay, seed) };
   return [...(hit ? [hit] : []), ...rumble(ctx, S, lay, seed), ...(lay.handles ?? [])];
 }
 /** The impact's anchor: a small box at the variant's point (comp.hit), held inside the window's middle. */
@@ -267,10 +272,14 @@ export const comicIntro = {
     // per frame in the lead (intro-kit drainAnimations): v6's 13-16 ms mount task (85 % Element.animate) at the start
     showClock(ctx.startPage);                                                // before the queue opens (it queues only on a pinned clock)
     if (ctx.premount) deferAnimations();
-    let handles;
-    try { handles = mountIntro(ctx, W, H, dpr, seed); }
-    finally { if (ctx.premount) drainAnimations({ deadline: ctx.startPage - 12, alive: () => root.isConnected }); }
+    let handles, later = null, gone = false;
+    const split = !!ctx.premount && ctx.startPage - performance.now() > 100;     // (a short premount keeps them in its task)
+    try { if (split) ({ handles, later } = mountIntro(ctx, W, H, dpr, seed, true)); else handles = mountIntro(ctx, W, H, dpr, seed); }
+    finally { if (ctx.premount) drainAnimations({ deadline: ctx.startPage - 12, alive: () => root.isConnected, defer: true }); }
+    // lead v13: the premount's rumble words two frames on (the queued animations start one frame on: drainAnimations defer)
+    if (later) afterFrames(2, () => { if (gone || !root.isConnected) return; try { handles.push(...later()); } catch (e) { console.warn("moinens-talking-heads | intro words", e); } });
     return { destroy() {
+      gone = true;
       for (const h of handles) { try { h.stop?.(); } catch { /* gone */ } }
       // the show is over: its window-sized panel and other own canvases release their pixels now (wave 1 perf P5); the
       // cached figure stays for the next show; LETR's canvases (fx layer) are the engine's

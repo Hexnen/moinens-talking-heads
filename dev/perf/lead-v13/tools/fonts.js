@@ -1,0 +1,15 @@
+await new Promise(r => setTimeout(r, 20000));
+const K = await import('/modules/moinens-talking-heads/scripts/spectacle/intro-kit.mjs');
+const fam = (f) => /Titles|Comic/i.test(f.family);
+const before = [...document.fonts].filter(fam).map(f => `${f.family}|${f.weight}|${f.style}|${f.unicodeRange.slice(0,20)}|${f.status}`);
+const evs = [];
+for (const t of ['loading', 'loadingdone', 'loadingerror']) document.fonts.addEventListener(t, (e) => evs.push([t, Math.round(performance.now()), (e.fontfaces ?? []).map(f => `${f.family}|${f.weight}|${f.status}`)]));
+const H = innerHeight, specs = K.fontSpecs(H);
+const t0 = performance.now();
+const res = await Promise.all(specs.map(s => document.fonts.load(s).then(a => a.map(f => `${f.family}|${f.weight}`))));
+await new Promise(r => setTimeout(r, 500));
+const after = [...document.fonts].filter(fam).map(f => `${f.family}|${f.weight}|${f.style}|${f.status}`);
+const ev2 = []; const evN = evs.length;
+const res2 = await Promise.all(specs.map(s => document.fonts.load(s)));
+await new Promise(r => setTimeout(r, 300));
+return { specs, before, after, evs, res, second: evs.slice(evN), gpuWarm: localStorage.getItem('mth.gpuWarm') };
