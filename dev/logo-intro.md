@@ -351,7 +351,7 @@ unchanged (the static still is still drawn at the glint, 19.18). All `node dev/t
   is an expectation, not a measurement.
 
 ### Not verified (v3)
-- The cold first-play perf (above).
+- The cold first-play perf (above). **Measured since: see "v3 perf (measured)" at the end.**
 - The mix by ear: judged by per-0.25 s levels of the mix and its stems (`--stems`), not by listening. The owner should
   listen to `reel.webm`, especially the tail under the hold (is it audible enough on table speakers?) and the back
   pass's whoosh (about 6 dB under the music's last beat, may read as part of the music).
@@ -360,3 +360,98 @@ unchanged (the static still is still drawn at the glint, 19.18). All `node dev/t
 - Only the Invincible logo at 16:9 was looked at; square logos and 21:9 were not re-rendered for v3.
 - The owner originally asked for 19-20 s; v3 is 23 s (the extra 3 s are the logo's hold). If the length must stay at
   20 s, the alternative is to compress the build before the boom, which breaks its lock to the music; I did not do that.
+
+## v3 perf (measured, 2026-11-28)
+
+**Result: the cold first play of v3 fits 165 Hz (6.06 ms per frame) for GM and player, at 1920x1080 and 2560x1440.**
+- Untraced cold plays: 9 of 10 had no dropped frame in the 23 s show. The 10th had one 12.2 ms frame.
+- The lead-in had no drop on the GM seat. The player seat had one 12.1 ms frame in 5 cold plays, before the film was visible.
+- The film's own cost per frame is at most 0.2 ms CPU (p99) and about 0.3-0.45 ms GPU.
+- Every dropped frame that was traced was V8 major GC of the whole page, or moinen-maps' PIXI frame, not the film.
+
+No code in `logo-gl.mjs`, `logo-intro.mjs` or `logo-score.mjs` was changed, because there was no film-side cause to fix.
+
+### Method
+- **Lane and setup:**
+  - lane 1, world `invincible`;
+  - GM "claude" `http://127.0.0.11:30001`, `api.logo.play`;
+  - player "Test Gracz 1" `http://127.0.0.13:30001`, `api.logo.preview`, which is this seat only;
+  - Invincible logo (`logoIntroImage` = the default), `spectacleMode` full;
+  - Chrome 158, RTX 3070 Ti (ANGLE D3D11), 165 Hz on the 2560x1440 screen;
+  - moinen-maps `framePacing=display`, set inside the throwaway profiles only.
+- **Each trial:**
+  - a FRESH Chrome profile, which is a cold browser: no GPU program cache, fonts or decoded images;
+  - join, then 25 s settle (the logo's world-load warm-up ran in every trial: `before.warmed` true);
+  - one real click, so the AudioContext runs and the sound path is exercised (audio muted at the output);
+  - **run 1 = cold first play**, run 2 = warm.
+  - The GM trials cleared the world's show queue first. The server was not restarted between trials, so there were no phantom shows.
+  - One client at a time.
+- **Sizes:**
+  - 1920x1080 is a window. The first GM trial got 1904x1072 before the window size was corrected.
+  - 2560x1440 is Chrome fullscreen.
+- **Tools** (in `dev/perf/logo-v3/tools/`):
+  - `trial.sh` and `batch.sh`;
+  - `run.mjs`, a copy of `perf-intro-run.mjs` with `--fullscreen`, `--gpu`, `--trace-all`, and the raw trace events kept round each spike;
+  - `sum.mjs` and `spike-win.mjs`.
+- **Changes to shared dev tools** (dev only, additive):
+  - `dev/perf-logo.mjs` gained `{ gpu: true }`: the film's GPU time per frame via `EXT_disjoint_timer_query_webgl2` round `render()`, with a histogram;
+  - `dev/perf-trace.mjs` gives each long frame its show ms.
+- **Data:** per-trial `logo.json` in `dev/perf/logo-v3/<trial>/`, all rows in `summary.txt`, raw event windows in `tra-g1440-2/spikes-run*.json`.
+- **Numbers:**
+  - Frame times are rAF intervals from the call to end + 400 ms, so they are vsync-bound: 6.1 means on time.
+  - A "drop" is a frame over 9 ms.
+  - "Lead" means from the play call to the show's 0: about 1.2-1.5 s, including the 450 ms premount.
+
+### Results: untraced (10 sessions = 10 cold + 10 warm plays, 23 s, ~3800 frames each)
+
+| seat | size | cold show: max / drops | warm show: max / drops | lead (cold): max | render CPU p99 / max | film GPU p50 / p95 |
+|---|---|---|---|---|---|---|
+| GM | 1920x1080 (x3) | 6.3 / 0, 6.3 / 0, 6.2 / 0 | 6.3 / 0, 6.3 / 0, 12.1 / 1 (@19473, hold) | 6.3, 6.3, 6.2 | 0.2 / 1.4 | 0.27-0.34 / 0.43 or 4.2 * |
+| player | 1920x1080 (x3) | 6.4 / 0, 6.3 / 0, 6.3 / 0 | 6.3 / 0 (x3) | 6.3, 6.2, 6.3 | 0.2 / 1.5 | 0.34-0.35 / 0.42-0.44 |
+| GM | 2560x1440 (x2) | **12.2 / 1 (@10816, rally)**, 6.5 / 0 | 6.3 / 0, 12.0 / 1 (@12705, rally) | 6.2, 6.3 | 0.2 / 0.5 | 0.30-0.34 / 4.2 * |
+| player | 2560x1440 (x2) | 6.3 / 0, 6.3 / 0 | 6.3 / 0, 6.3 / 0 | 6.2, **12.1 (@-1220)** | 0.2 / 0.3 | 0.31-0.35 / 4.2 * |
+
+- Every phase (dark, impact, rally, hit, hold, exit) had p50 6.1 and p99 6.2 in every run. The only exceptions are the single frames listed.
+- **The sound:** it started -0.6 to -0.8 ms from the picture's 0 in every run (AudioContext running, output latency 40 ms).
+- **Float targets:** on in every run, with no context loss.
+- **\* The GPU timer:** the query reads two clusters.
+  - The lower cluster is 0.27-0.35 ms (p50), 0.42-0.44 (p95), and up to 2.6 ms (max). This is the film's work: at 2560x1440 it is the same as at 1080.
+  - Some sessions also show a second cluster at a fixed 4.1-4.6 ms in 20-31 % of frames. These are all 1440 sessions and two of the three GM 1080 sessions.
+  - The second cluster comes at the same level in the dark opening, where almost nothing is drawn. It does not grow with resolution, and those sessions drop no more frames.
+  - So I read it as the query also timing waits on other GPU work: the compositor, the map's canvas and the present. That reading is **not verified**.
+  - The worst single reading in all runs was 5.27 ms, which is still under 6.06.
+
+### What the dropped frames are (traced: 4 cold-only sessions + 3 sessions with every run traced)
+- **Tracing perturbs the result.** The CPU profiler allocates, so traced sessions drop more frames (up to 4 per play) than untraced ones (0-1). Traced numbers are used only to attribute frames, never as the result.
+- **Traced cold plays at 1440:** all 5 were clean (0 drops). Traced cold plays at 1080: two of two had 4 single drops, all at GC moments.
+- **Every in-show drop that was traced (13 frames in 6 plays) falls on a V8 major GC**:
+  - background marking for 10-33 ms on the worker threads, then on the main thread `V8.GCFinalizeMC` (5-9 ms) or `GCIncrementalMarking` with embedder tracing (6-14 ms);
+  - this sits on top of the map's 3-5 ms rAF frame, so that frame misses its vsync.
+  - The one 18.2 ms frame (traced, 1080 cold @8179) is GC plus a 6.7 ms `DXGISwapChainImageBacking::Present`.
+  - Raw windows are in `tra-g1440-2/spikes-run*.json`; run `node tools/spike-win.mjs` on them.
+- **One drop (@19540) is a 9.1 ms rAF callback of moinen-maps' PIXI frame** (`_renderWithCulling` / `getBounds`; a pixel-vfx `player.mjs` tick in it). The film's `render()` in that frame took 0.1-0.2 ms.
+- **The film is not the cause of the GC:**
+  - its score allocates about 266 bytes per frame (node, all of `frameLights` / `logoAt` / `cameraAt` / exposure / cover / bars / frost over 23 s at 165 Hz), about 44 KB/s;
+  - its `render()` CPU is p99 0.2 ms.
+  - The GC comes from the whole page (Foundry, PIXI, moinen-maps). intro-perf-v9 found the same.
+- **The lead-in:**
+  - GM: clean in all untraced runs.
+  - Player: one 12.1 ms frame at -1220 ms in one cold run, which is the moment of the `preview` call. It was not traced, so its cause is unverified.
+  - In traced runs, the lead frames before the show were:
+    - Foundry's chat clock (`updateTimestamps`, a 10.5 ms layout) at -1502, just before the play call. The show was not "busy" yet, so `quietChatClock` cannot hold it;
+    - the trace's own `CpuProfiler::StartProfiling`.
+  - Both are on the map, before anything of the film is visible.
+- **After the end:** one 11-13 ms frame about 570-640 ms after the end in every traced run. This is `perf-logo.mjs`'s own processing of its samples (`phase`, `run` in the trace): an artefact of the tool, not the module.
+
+### Verified vs not
+- **Verified live** (lane 1, Chrome 158, RTX 3070 Ti, 165 Hz):
+  - the cold first play and the warm play, GM and player, at 1920x1080 and 2560x1440, with the Invincible logo: 0 drops in 9 of 10 untraced cold shows, the 10th with one 12.2 ms frame;
+  - the film's CPU per frame;
+  - the attribution of every traced drop (GC or the map), from trace events.
+- **Not verified:**
+  - The cause of the untraced single drops: cold 1440 GM @10816, two warm drops, and the player's lead frame @-1220. By the traced pattern they are probably GC, but that is unproven.
+  - The meaning of the GPU timer's 4.2 ms cluster.
+  - The player seat ran the show through `api.logo.preview` (this seat only), not through a GM's world write. A two-seat run would break the one-client-while-measuring rule. The look, `prepare` and renderer are the same; only the trigger differs.
+  - Pipeline compiles were not counted: there were no Skia trace categories. Cold and warm plays give the same numbers, which is the evidence that nothing compiles in the show.
+  - A play started before the world-load warm-up finished (in the first ~5 s after load). Square logos and 21:9. Other GPUs or browsers.
+  - Sound under load was heard by nobody (output muted). Only its start offset was measured.

@@ -1,0 +1,87 @@
+[
+ {
+  "variant": "logo",
+  "runs": [
+   {
+    "run": "cold",
+    "all": {
+     "n": 3799,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "top": [],
+    "trace": [
+     {
+      "gapMs": 13.1,
+      "showMs": -1506,
+      "top": [
+       "GpuVSyncThread|RunTask 13.1",
+       "CrRendererMain|RunTask 13.0",
+       "CrRendererMain|ProxyMain::BeginMainFrame 12.1",
+       "CrRendererMain|WebFrameWidgetImpl::UpdateLifecycle 7.9",
+       "CrRendererMain|LocalFrameView::RunStyleAndLayoutLifecyclePhases 7.3",
+       "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 7.3",
+       "CrRendererMain|Blink.Layout.UpdateTime 6.7",
+       "CrRendererMain|LocalFrameView::layout 6.7",
+       "CrRendererMain|Layout 6.7",
+       "CrRendererMain|LocalFrameView::performLayout 6.7",
+       "CrRendererMain|AsyncTask Run 5.1",
+       "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 3.8",
+       "CrRendererMain|Blink.Animate.UpdateTime 3.6",
+       "CrRendererMain|PageAnimator::serviceScriptedAnimations 3.6"
+      ],
+      "js": []
+     },
+     {
+      "gapMs": 13,
+      "showMs": 23641,
+      "top": [
+       "CrRendererMain|RunTask 12.8",
+       "CrRendererMain|AsyncTask Run 12.5",
+       "CrRendererMain|v8.callFunction 12.5",
+       "GpuVSyncThread|RunTask 11.9",
+       "CrRendererMain|TimerBase::run 9.9",
+       "CrRendererMain|TimerFire 9.9",
+       "CrGpuMain|RunTask 3.8",
+       "CrGpuMain|Scheduler::RunTask 3.8",
+       "CrRendererMain|ProxyMain::BeginMainFrame 2.8",
+       "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 2.6",
+       "CrRendererMain|Blink.Animate.UpdateTime 2.6",
+       "CrRendererMain|PageAnimator::serviceScriptedAnimations 2.6",
+       "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 2.6",
+       "CrRendererMain|FireAnimationFrame 2.6"
+      ],
+      "js": [
+       "(program) :undefined x31",
+       "(idle) :undefined x14",
+       "updateTransform pixi.min.js:528 x2",
+       "tick pin.mjs:251 x1",
+       "calculateVertices pixi.min.js:528 x1",
+       "_renderWithCulling pixi.min.js:528 x1",
+       "get scale pixi.min.js:528 x1",
+       "tick display.mjs:1771 x1",
+       "STACK x2: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528",
+       "STACK x1: tick@pin.mjs:251 < sharedTick@pin.mjs:16 < emit@pixi.min.js:491 < L.emit@view-smooth.mjs:103 < update@pixi.min.js:491 < Pt._tick@pixi.min.js:491 < ticker._tick@view-smooth.mjs:120",
+       "STACK x1: calculateVertices@pixi.min.js:528 < _render@pixi.min.js:928 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528"
+      ]
+     }
+    ]
+   },
+   {
+    "run": "warm",
+    "all": {
+     "n": 3798,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.3,
+     "drops": 0
+    },
+    "top": []
+   }
+  ]
+ }
+]

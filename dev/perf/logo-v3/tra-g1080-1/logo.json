@@ -1,0 +1,1284 @@
+{
+ "variant": "logo",
+ "info": {
+  "w": 1920,
+  "h": 1080,
+  "dpr": 1,
+  "pacing": "display",
+  "len": 3000
+ },
+ "runs": [
+  {
+   "variant": "logo",
+   "here": false,
+   "endMs": 23000,
+   "before": {
+    "warmed": "systems/invincible/assets/invincible-logo.webp|1920x1080",
+    "made": true
+   },
+   "all": {
+    "n": 3795,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 12.2,
+    "drops": 4
+   },
+   "phases": {
+    "lead": {
+     "n": 207,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "dark": {
+     "n": 1370,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.2,
+     "drops": 2
+    },
+    "impact": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "rally": {
+     "n": 1449,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 2
+    },
+    "hit": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 652,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "exit": {
+     "n": 157,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 69,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "renderCpu": {
+    "n": 3794,
+    "p50": 0.1,
+    "p95": 0.2,
+    "p99": 0.2,
+    "max": 0.5,
+    "drops": 0
+   },
+   "renderGpu": {
+    "n": 3794,
+    "p50": 0.27,
+    "p95": 0.38,
+    "p99": 4.13,
+    "max": 6.25,
+    "drops": 1,
+    "disjoint": 0,
+    "hist": {
+     "<0.5": 3728,
+     "<1": 4,
+     "<2": 0,
+     "<3": 1,
+     "<4": 2,
+     "<5": 58,
+     "<6.06": 0,
+     "<inf": 1
+    },
+    "phases": {
+     "dark": {
+      "n": 1369,
+      "p50": 0.26,
+      "p95": 0.29,
+      "p99": 4.04,
+      "max": 4.39,
+      "drops": 0
+     },
+     "impact": {
+      "n": 83,
+      "p50": 0.25,
+      "p95": 0.27,
+      "p99": 4.13,
+      "max": 4.13,
+      "drops": 0
+     },
+     "rally": {
+      "n": 1450,
+      "p50": 0.26,
+      "p95": 0.28,
+      "p99": 4.17,
+      "max": 6.25,
+      "drops": 1
+     },
+     "hit": {
+      "n": 82,
+      "p50": 0.31,
+      "p95": 0.45,
+      "p99": 4.12,
+      "max": 4.12,
+      "drops": 0
+     },
+     "hold": {
+      "n": 653,
+      "p50": 0.34,
+      "p95": 0.38,
+      "p99": 4.16,
+      "max": 4.25,
+      "drops": 0
+     },
+     "exit": {
+      "n": 157,
+      "p50": 0.33,
+      "p95": 0.46,
+      "p99": 4.12,
+      "max": 4.16,
+      "drops": 0
+     }
+    },
+    "top": [
+     {
+      "d": 6.25,
+      "ms": 15730
+     },
+     {
+      "d": 4.43,
+      "ms": 11283
+     },
+     {
+      "d": 4.41,
+      "ms": 11313
+     },
+     {
+      "d": 4.41,
+      "ms": 11925
+     },
+     {
+      "d": 4.41,
+      "ms": 11423
+     },
+     {
+      "d": 4.4,
+      "ms": 11095
+     },
+     {
+      "d": 4.39,
+      "ms": 7886
+     },
+     {
+      "d": 4.34,
+      "ms": 16533
+     }
+    ]
+   },
+   "spikes": [
+    {
+     "d": 12.2,
+     "ms": 5958,
+     "ph": "dark"
+    },
+    {
+     "d": 12.1,
+     "ms": 533,
+     "ph": "dark"
+    },
+    {
+     "d": 12.1,
+     "ms": 10814,
+     "ph": "rally"
+    },
+    {
+     "d": 12,
+     "ms": 15743,
+     "ph": "rally"
+    }
+   ],
+   "loafs": [],
+   "sound": {
+    "lastSound": {
+     "when": 3.5912440000476837,
+     "offset": 0,
+     "at": 3.192,
+     "startPage": 33365,
+     "page": 32917.09999990463
+    },
+    "soundLagMs": -0.7,
+    "ctxState": "running",
+    "outputLatency": 0.04
+   },
+   "gl": {
+    "floatRT": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "lost": false
+   },
+   "trace": [
+    {
+     "gapMs": 12.6,
+     "showMs": -1509,
+     "top": [
+      "GpuVSyncThread|RunTask 12.6",
+      "CrRendererMain|RunTask 12.2",
+      "CrRendererMain|ProxyMain::BeginMainFrame 11.2",
+      "CrRendererMain|WebFrameWidgetImpl::UpdateLifecycle 10.5",
+      "CrRendererMain|LocalFrameView::RunStyleAndLayoutLifecyclePhases 9.6",
+      "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 9.6",
+      "CrRendererMain|Blink.Layout.UpdateTime 8.9",
+      "CrRendererMain|LocalFrameView::layout 8.9",
+      "CrRendererMain|Layout 8.9",
+      "CrRendererMain|LocalFrameView::performLayout 8.8",
+      "CrGpuMain|RunTask 1.3",
+      "CrGpuMain|Scheduler::RunTask 1.3",
+      "Compositor|Graphics.Pipeline 1.0",
+      "CrRendererMain|TimerBase::run 0.9"
+     ],
+     "js": [
+      "(program) :undefined x9",
+      "formatDuration foundry.mjs:81506 x4",
+      "quiet index.mjs:182 x1",
+      "updateTimestamps foundry.mjs:129600 x1",
+      "tick ripples.mjs:240 x1",
+      "set value pixi.min.js:12 x1",
+      "_render pixi.min.js:528 x1",
+      "render pixi.min.js:528 x1",
+      "STACK x4: formatDuration@foundry.mjs:81506 < formatAgo@foundry.mjs:81532 < format@foundry.mjs:81299 < timeSince@foundry.mjs:39442 < updateTimestamps@foundry.mjs:129600 < quiet@index.mjs:182 < (root)@:undefined",
+      "STACK x1: quiet@index.mjs:182 < (root)@:undefined",
+      "STACK x1: updateTimestamps@foundry.mjs:129600 < quiet@index.mjs:182 < (root)@:undefined"
+     ]
+    },
+    {
+     "gapMs": 11.5,
+     "showMs": 23573,
+     "top": [
+      "GpuVSyncThread|RunTask 11.5",
+      "CrRendererMain|RunTask 11.4",
+      "CrRendererMain|AsyncTask Run 11.1",
+      "CrRendererMain|v8.callFunction 11.1",
+      "CrRendererMain|TimerBase::run 8.9",
+      "CrRendererMain|TimerFire 8.9",
+      "CrGpuMain|RunTask 3.2",
+      "CrGpuMain|Scheduler::RunTask 3.2",
+      "CrRendererMain|ProxyMain::BeginMainFrame 2.5",
+      "CrGpuMain|GpuChannel::ExecuteDeferredRequest 2.4",
+      "CrGpuMain|GPUTask 2.4",
+      "CrGpuMain|WebGL 2.4",
+      "CrGpuMain|CommandBuffer::Flush 2.4",
+      "CrGpuMain|CommandBufferStub::OnAsyncFlush 2.4"
+     ],
+     "js": [
+      "(program) :undefined x29",
+      "(idle) :undefined x13",
+      "updateTransform pixi.min.js:528 x2",
+      "render pixi.min.js:528 x2",
+      "(anon) perf-logo.mjs?v=1795832105258:73 x2",
+      "phase perf-logo.mjs?v=1795832105258:72 x2",
+      "get scale pixi.min.js:528 x1",
+      "ensureSamplerType pixi.min.js:491 x1",
+      "STACK x2: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528",
+      "STACK x2: (anon)@perf-logo.mjs?v=1795832105258:73 < run@perf-logo.mjs?v=1795832105258:11 < (root)@:undefined",
+      "STACK x2: phase@perf-logo.mjs?v=1795832105258:72 < (anon)@perf-logo.mjs?v=1795832105258:73 < run@perf-logo.mjs?v=1795832105258:11 < (root)@:undefined"
+     ]
+    },
+    {
+     "gapMs": 9.8,
+     "showMs": 525,
+     "top": [
+      "ThreadPoolForegroundWorker|V8.GC_MC_BACKGROUND_SWEEPING 17.5",
+      "GpuVSyncThread|RunTask 9.8",
+      "CrRendererMain|RunTask 9.6",
+      "CrRendererMain|MajorGC 8.9",
+      "CrRendererMain|V8.GCFinalizeMC 8.8",
+      "CrRendererMain|V8.GC_MARK_COMPACTOR 8.8",
+      "CrRendererMain|V8.GC_MC_EVACUATE 2.6",
+      "ThreadPoolForegroundWorker|V8.GC_MC_BACKGROUND_MARKING 2.5",
+      "CrRendererMain|V8.GC_MC_EVACUATE_UPDATE_POINTERS 2.4",
+      "CrGpuMain|RunTask 2.4",
+      "CrGpuMain|Scheduler::RunTask 2.3",
+      "CrRendererMain|V8.GC_MC_FINISH 2.0",
+      "CrRendererMain|V8.GC_MC_EVACUATE_UPDATE_POINTERS_TO_NEW_ROOTS 1.7",
+      "CrRendererMain|V8.GC_MC_CLEAR 1.2"
+     ],
+     "js": [
+      "updateTransform pixi.min.js:528 x1",
+      "bind pixi.min.js:491 x1",
+      "update pixi.min.js:528 x1",
+      "_renderWithCulling pixi.min.js:528 x1",
+      "STACK x1: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < render@pixi.min.js:528",
+      "STACK x1: bind@pixi.min.js:491 < bindAndClearTexArray@pixi.min.js:347 < drawBatches@pixi.min.js:347 < flush@pixi.min.js:347 < stop@pixi.min.js:347 < setObjectRenderer@pixi.min.js:380 < flush@pixi.min.js:380",
+      "STACK x1: update@pixi.min.js:528 < updateBuffers@pixi.min.js:380 < updateGeometry@pixi.min.js:347 < flush@pixi.min.js:347 < stop@pixi.min.js:347 < setObjectRenderer@pixi.min.js:380 < flush@pixi.min.js:380"
+     ]
+    },
+    {
+     "gapMs": 9.7,
+     "showMs": -1528,
+     "top": [
+      "GpuVSyncThread|RunTask 9.7",
+      "CrRendererMain|RunTask 9.0",
+      "CrRendererMain|TimerBase::run 7.8",
+      "CrRendererMain|TimerFire 7.8",
+      "CrRendererMain|AsyncTask Run 7.5",
+      "CrRendererMain|v8.callFunction 7.5",
+      "CrRendererMain|FunctionCall 7.4",
+      "CrGpuMain|RunTask 1.4",
+      "CrGpuMain|Scheduler::RunTask 1.4",
+      "CrRendererMain|ProxyMain::BeginMainFrame 1.0",
+      "CrGpuMain|SkiaOutputSurfaceImplOnGpu::SwapBuffers 0.8",
+      "CrRendererMain|Commit 0.5",
+      "CrGpuMain|GpuChannel::ExecuteDeferredRequest 0.4",
+      "CrGpuMain|GPUTask 0.4"
+     ],
+     "js": [
+      "(program) :undefined x9",
+      "intersects pixi.min.js:14 x2",
+      "_calculateBounds pixi-graphics-smooth.js:490 x1",
+      "begin vram.mjs:194 x1",
+      "STACK x2: intersects@pixi.min.js:14 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528",
+      "STACK x1: _calculateBounds@pixi-graphics-smooth.js:490 < getBounds@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528",
+      "STACK x1: begin@vram.mjs:194 < sampleInParts@vram.mjs:242 < (anon)@vram.mjs:273 < (root)@:undefined"
+     ]
+    }
+   ]
+  },
+  {
+   "variant": "logo",
+   "here": false,
+   "endMs": 23000,
+   "before": {
+    "warmed": "systems/invincible/assets/invincible-logo.webp|1920x1080",
+    "made": true
+   },
+   "all": {
+    "n": 3797,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 12.1,
+    "drops": 2
+   },
+   "phases": {
+    "lead": {
+     "n": 206,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "dark": {
+     "n": 1372,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 1
+    },
+    "impact": {
+     "n": 82,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "rally": {
+     "n": 1451,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 1
+    },
+    "hit": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 652,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "exit": {
+     "n": 157,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 71,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "renderCpu": {
+    "n": 3797,
+    "p50": 0.1,
+    "p95": 0.2,
+    "p99": 0.2,
+    "max": 0.3,
+    "drops": 0
+   },
+   "renderGpu": {
+    "n": 3797,
+    "p50": 0.29,
+    "p95": 0.38,
+    "p99": 4.09,
+    "max": 4.46,
+    "drops": 0,
+    "disjoint": 0,
+    "hist": {
+     "<0.5": 3742,
+     "<1": 1,
+     "<2": 0,
+     "<3": 0,
+     "<4": 5,
+     "<5": 49,
+     "<6.06": 0,
+     "<inf": 0
+    },
+    "phases": {
+     "dark": {
+      "n": 1371,
+      "p50": 0.3,
+      "p95": 0.32,
+      "p99": 4.04,
+      "max": 4.12,
+      "drops": 0
+     },
+     "impact": {
+      "n": 83,
+      "p50": 0.28,
+      "p95": 0.3,
+      "p99": 4.12,
+      "max": 4.12,
+      "drops": 0
+     },
+     "rally": {
+      "n": 1451,
+      "p50": 0.26,
+      "p95": 0.28,
+      "p99": 3.92,
+      "max": 4.46,
+      "drops": 0
+     },
+     "hit": {
+      "n": 82,
+      "p50": 0.28,
+      "p95": 0.44,
+      "p99": 4.07,
+      "max": 4.07,
+      "drops": 0
+     },
+     "hold": {
+      "n": 653,
+      "p50": 0.35,
+      "p95": 0.39,
+      "p99": 4.16,
+      "max": 4.24,
+      "drops": 0
+     },
+     "exit": {
+      "n": 157,
+      "p50": 0.33,
+      "p95": 0.46,
+      "p99": 4.22,
+      "max": 4.37,
+      "drops": 0
+     }
+    },
+    "top": [
+     {
+      "d": 4.46,
+      "ms": 11012
+     },
+     {
+      "d": 4.44,
+      "ms": 11690
+     },
+     {
+      "d": 4.43,
+      "ms": 11932
+     },
+     {
+      "d": 4.37,
+      "ms": 22940
+     },
+     {
+      "d": 4.24,
+      "ms": 21178
+     },
+     {
+      "d": 4.22,
+      "ms": 12853
+     },
+     {
+      "d": 4.22,
+      "ms": 22075
+     },
+     {
+      "d": 4.21,
+      "ms": 22049
+     }
+    ]
+   },
+   "spikes": [
+    {
+     "d": 12.1,
+     "ms": 2205,
+     "ph": "dark"
+    },
+    {
+     "d": 12.1,
+     "ms": 17118,
+     "ph": "rally"
+    }
+   ],
+   "loafs": [],
+   "sound": {
+    "lastSound": {
+     "when": 47.02883099995231,
+     "offset": 0,
+     "at": 46.632,
+     "startPage": 76801.29999995232,
+     "page": 76351.59999990463
+    },
+    "soundLagMs": -0.7,
+    "ctxState": "running",
+    "outputLatency": 0.04
+   },
+   "gl": {
+    "floatRT": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "lost": false
+   },
+   "trace": [
+    {
+     "gapMs": 11,
+     "showMs": 23589,
+     "top": [
+      "CrRendererMain|RunTask 10.9",
+      "CrRendererMain|AsyncTask Run 10.6",
+      "CrRendererMain|v8.callFunction 10.6",
+      "CrRendererMain|TimerBase::run 8.2",
+      "CrRendererMain|TimerFire 8.2",
+      "GpuVSyncThread|RunTask 5.9",
+      "CrGpuMain|RunTask 3.2",
+      "CrGpuMain|Scheduler::RunTask 3.1",
+      "CrRendererMain|ProxyMain::BeginMainFrame 2.6",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 2.4",
+      "CrRendererMain|Blink.Animate.UpdateTime 2.4",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 2.4",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 2.4",
+      "CrRendererMain|FireAnimationFrame 2.4"
+     ],
+     "js": [
+      "(program) :undefined x23",
+      "(idle) :undefined x18",
+      "_renderWithCulling pixi.min.js:528 x2",
+      "updateTransform pixi.min.js:528 x2",
+      "(anon) :0 x1",
+      "uniform1fv :undefined x1",
+      "set pixi.min.js:491 x1",
+      "packInterleavedGeometry foundry.mjs:106064 x1",
+      "STACK x2: _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528",
+      "STACK x1: (anon)@:0 < syncUniforms@pixi.min.js:491 < syncUniformGroup@pixi.min.js:491 < bind@pixi.min.js:491 < render@static-cache.mjs:249 < render@pixi.min.js:528 < render@pixi.min.js:528",
+      "STACK x1: uniform1fv@:undefined < (anon)@:0 < syncUniforms@pixi.min.js:491 < syncUniformGroup@pixi.min.js:491 < bind@pixi.min.js:491 < _renderDirect@pixi-graphics-smooth.js:490 < _render@pixi-graphics-smooth.js:490"
+     ]
+    }
+   ]
+  },
+  {
+   "variant": "logo",
+   "here": false,
+   "endMs": 23000,
+   "before": {
+    "warmed": "systems/invincible/assets/invincible-logo.webp|1920x1080",
+    "made": true
+   },
+   "all": {
+    "n": 3795,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 12.1,
+    "drops": 4
+   },
+   "phases": {
+    "lead": {
+     "n": 205,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12,
+     "drops": 1
+    },
+    "dark": {
+     "n": 1372,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 1
+    },
+    "impact": {
+     "n": 82,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "rally": {
+     "n": 1450,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 2
+    },
+    "hit": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.3,
+     "max": 6.3,
+     "drops": 0
+    },
+    "hold": {
+     "n": 651,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 1
+    },
+    "exit": {
+     "n": 157,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 68,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "renderCpu": {
+    "n": 3795,
+    "p50": 0.1,
+    "p95": 0.2,
+    "p99": 0.2,
+    "max": 0.4,
+    "drops": 0
+   },
+   "renderGpu": {
+    "n": 3795,
+    "p50": 0.28,
+    "p95": 0.37,
+    "p99": 0.43,
+    "max": 0.51,
+    "drops": 0,
+    "disjoint": 0,
+    "hist": {
+     "<0.5": 3794,
+     "<1": 1,
+     "<2": 0,
+     "<3": 0,
+     "<4": 0,
+     "<5": 0,
+     "<6.06": 0,
+     "<inf": 0
+    },
+    "phases": {
+     "dark": {
+      "n": 1371,
+      "p50": 0.28,
+      "p95": 0.32,
+      "p99": 0.32,
+      "max": 0.36,
+      "drops": 0
+     },
+     "impact": {
+      "n": 83,
+      "p50": 0.28,
+      "p95": 0.29,
+      "p99": 0.34,
+      "max": 0.34,
+      "drops": 0
+     },
+     "rally": {
+      "n": 1450,
+      "p50": 0.27,
+      "p95": 0.28,
+      "p99": 0.29,
+      "max": 0.35,
+      "drops": 0
+     },
+     "hit": {
+      "n": 82,
+      "p50": 0.29,
+      "p95": 0.44,
+      "p99": 0.45,
+      "max": 0.45,
+      "drops": 0
+     },
+     "hold": {
+      "n": 651,
+      "p50": 0.35,
+      "p95": 0.39,
+      "p99": 0.4,
+      "max": 0.51,
+      "drops": 0
+     },
+     "exit": {
+      "n": 157,
+      "p50": 0.32,
+      "p95": 0.46,
+      "p99": 0.46,
+      "max": 0.46,
+      "drops": 0
+     },
+     "after": {
+      "n": 1,
+      "p50": 0.28,
+      "p95": 0.28,
+      "p99": 0.28,
+      "max": 0.28,
+      "drops": 0
+     }
+    },
+    "top": [
+     {
+      "d": 0.51,
+      "ms": 19938
+     },
+     {
+      "d": 0.46,
+      "ms": 22250
+     },
+     {
+      "d": 0.46,
+      "ms": 21578
+     },
+     {
+      "d": 0.46,
+      "ms": 22244
+     },
+     {
+      "d": 0.46,
+      "ms": 22220
+     },
+     {
+      "d": 0.46,
+      "ms": 22226
+     },
+     {
+      "d": 0.46,
+      "ms": 22256
+     },
+     {
+      "d": 0.46,
+      "ms": 21511
+     }
+    ]
+   },
+   "spikes": [
+    {
+     "d": 12.1,
+     "ms": 4167,
+     "ph": "dark"
+    },
+    {
+     "d": 12.1,
+     "ms": 8981,
+     "ph": "rally"
+    },
+    {
+     "d": 12.1,
+     "ms": 8999,
+     "ph": "rally"
+    },
+    {
+     "d": 12.1,
+     "ms": 19014,
+     "ph": "hold"
+    },
+    {
+     "d": 12,
+     "ms": -701,
+     "ph": "lead"
+    }
+   ],
+   "loafs": [],
+   "sound": {
+    "lastSound": {
+     "when": 90.33335299995234,
+     "offset": 0,
+     "at": 89.93066666666667,
+     "startPage": 120104.59999990463,
+     "page": 119655.89999985695
+    },
+    "soundLagMs": -0.7,
+    "ctxState": "running",
+    "outputLatency": 0.04
+   },
+   "gl": {
+    "floatRT": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "lost": false
+   },
+   "trace": [
+    {
+     "gapMs": 13,
+     "showMs": 8982,
+     "top": [
+      "ThreadPoolForegroundWorker|V8.GC_MC_BACKGROUND_MARKING 73.3",
+      "CrRendererMain|RunTask 13.0",
+      "CrRendererMain|ProxyMain::BeginMainFrame 13.0",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 13.0",
+      "CrRendererMain|Blink.Animate.UpdateTime 13.0",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 13.0",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 13.0",
+      "CrRendererMain|FireAnimationFrame 13.0",
+      "CrRendererMain|AsyncTask Run 13.0",
+      "CrRendererMain|v8.callFunction 12.9",
+      "GpuVSyncThread|RunTask 12.9",
+      "CrRendererMain|FunctionCall 12.9",
+      "CrGpuMain|RunTask 11.2",
+      "CrGpuMain|Scheduler::RunTask 11.2"
+     ],
+     "js": [
+      "(program) :undefined x30",
+      "(idle) :undefined x15",
+      "render pixi.min.js:528 x2",
+      "_render pixi-graphics-smooth.js:490 x1",
+      "_calculateBounds pixi.min.js:928 x1",
+      "flush :undefined x1",
+      "get worldTransform pixi.min.js:528 x1",
+      "bindTexture :undefined x1",
+      "STACK x1: render@pixi.min.js:528 < render@pixi.min.js:528 < drawResidual@adaptive-render.mjs:53 < apply@adaptive-render.mjs:89 < tick@player.mjs:525 < Pt._tick@pixi.min.js:491 < ticker._tick@view-smooth.mjs:120",
+      "STACK x1: render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528 < render@pixi.min.js:528 < render@foundry.mjs:104188 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528",
+      "STACK x1: _render@pixi-graphics-smooth.js:490 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528 < render@pixi.min.js:528"
+     ]
+    },
+    {
+     "gapMs": 12.3,
+     "showMs": 23573,
+     "top": [
+      "GpuVSyncThread|RunTask 11.8",
+      "CrGpuMain|RunTask 11.5",
+      "CrGpuMain|Scheduler::RunTask 11.5",
+      "CrRendererMain|RunTask 11.2",
+      "CrRendererMain|AsyncTask Run 10.9",
+      "CrRendererMain|v8.callFunction 10.9",
+      "CrRendererMain|TimerBase::run 8.5",
+      "CrRendererMain|TimerFire 8.4",
+      "CrGpuMain|SkiaOutputSurfaceImplOnGpu::SwapBuffers 6.3",
+      "CrGpuMain|Graphics.Pipeline 6.0",
+      "CrGpuMain|SkiaOutputDevice->ScheduleOverlays() 6.0",
+      "CrGpuMain|DXGISwapChainImageBacking::Present 6.0",
+      "CrGpuMain|GpuChannel::ExecuteDeferredRequest 5.0",
+      "CrGpuMain|GPUTask 5.0"
+     ],
+     "js": [
+      "(program) :undefined x32",
+      "(idle) :undefined x12",
+      "bufferSubData :undefined x2",
+      "heading presets.mjs:425 x1",
+      "_renderWithCulling pixi.min.js:528 x1",
+      "(anon) :0 x1",
+      "update pixi.min.js:528 x1",
+      "set value pixi.min.js:12 x1",
+      "STACK x2: bufferSubData@:undefined < update@pixi.min.js:528 < updateBuffers@pixi.min.js:380 < updateGeometry@pixi.min.js:347 < flush@pixi.min.js:347 < stop@pixi.min.js:347 < setObjectRenderer@pixi.min.js:380",
+      "STACK x1: heading@presets.mjs:425 < apply@adaptive-render.mjs:89 < tick@player.mjs:525 < Pt._tick@pixi.min.js:491 < ticker._tick@view-smooth.mjs:120 < (root)@:undefined",
+      "STACK x1: _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528"
+     ]
+    },
+    {
+     "gapMs": 10.1,
+     "showMs": -708,
+     "top": [
+      "ThreadPoolForegroundWorker|V8.GC_MC_BACKGROUND_MARKING 58.5",
+      "CrRendererMain|RunTask 10.1",
+      "CrRendererMain|ProxyMain::BeginMainFrame 10.1",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 10.1",
+      "CrRendererMain|Blink.Animate.UpdateTime 10.1",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 10.1",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 10.1",
+      "CrRendererMain|FireAnimationFrame 10.1",
+      "CrRendererMain|AsyncTask Run 10.1",
+      "GpuVSyncThread|RunTask 10.1",
+      "CrRendererMain|v8.callFunction 10.1",
+      "CrRendererMain|FunctionCall 10.1",
+      "CrGpuMain|RunTask 9.5",
+      "CrGpuMain|Scheduler::RunTask 9.5"
+     ],
+     "js": []
+    }
+   ]
+  },
+  {
+   "variant": "logo",
+   "here": false,
+   "endMs": 23000,
+   "before": {
+    "warmed": "systems/invincible/assets/invincible-logo.webp|1920x1080",
+    "made": true
+   },
+   "all": {
+    "n": 3796,
+    "p50": 6.1,
+    "p95": 6.1,
+    "p99": 6.2,
+    "max": 12.1,
+    "drops": 3
+   },
+   "phases": {
+    "lead": {
+     "n": 206,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "dark": {
+     "n": 1371,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 2
+    },
+    "impact": {
+     "n": 82,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "rally": {
+     "n": 1451,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 12,
+     "drops": 1
+    },
+    "hit": {
+     "n": 83,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "hold": {
+     "n": 652,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "exit": {
+     "n": 157,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "after": {
+     "n": 66,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    }
+   },
+   "renderCpu": {
+    "n": 3796,
+    "p50": 0.1,
+    "p95": 0.2,
+    "p99": 0.2,
+    "max": 0.7,
+    "drops": 0
+   },
+   "renderGpu": {
+    "n": 3796,
+    "p50": 0.29,
+    "p95": 0.37,
+    "p99": 4.06,
+    "max": 4.87,
+    "drops": 0,
+    "disjoint": 0,
+    "hist": {
+     "<0.5": 3752,
+     "<1": 1,
+     "<2": 0,
+     "<3": 1,
+     "<4": 1,
+     "<5": 41,
+     "<6.06": 0,
+     "<inf": 0
+    },
+    "phases": {
+     "dark": {
+      "n": 1370,
+      "p50": 0.3,
+      "p95": 0.32,
+      "p99": 0.34,
+      "max": 4.15,
+      "drops": 0
+     },
+     "impact": {
+      "n": 83,
+      "p50": 0.28,
+      "p95": 0.29,
+      "p99": 4.08,
+      "max": 4.08,
+      "drops": 0
+     },
+     "rally": {
+      "n": 1451,
+      "p50": 0.26,
+      "p95": 0.28,
+      "p99": 4.05,
+      "max": 4.87,
+      "drops": 0
+     },
+     "hit": {
+      "n": 82,
+      "p50": 0.27,
+      "p95": 0.4,
+      "p99": 4.22,
+      "max": 4.22,
+      "drops": 0
+     },
+     "hold": {
+      "n": 652,
+      "p50": 0.35,
+      "p95": 0.38,
+      "p99": 4.15,
+      "max": 4.36,
+      "drops": 0
+     },
+     "exit": {
+      "n": 157,
+      "p50": 0.32,
+      "p95": 0.45,
+      "p99": 4.12,
+      "max": 4.15,
+      "drops": 0
+     },
+     "after": {
+      "n": 1,
+      "p50": 0.29,
+      "p95": 0.29,
+      "p99": 0.29,
+      "max": 0.29,
+      "drops": 0
+     }
+    },
+    "top": [
+     {
+      "d": 4.87,
+      "ms": 14179
+     },
+     {
+      "d": 4.86,
+      "ms": 14391
+     },
+     {
+      "d": 4.85,
+      "ms": 14658
+     },
+     {
+      "d": 4.36,
+      "ms": 18823
+     },
+     {
+      "d": 4.28,
+      "ms": 17110
+     },
+     {
+      "d": 4.23,
+      "ms": 18351
+     },
+     {
+      "d": 4.22,
+      "ms": 17866
+     },
+     {
+      "d": 4.22,
+      "ms": 18054
+     }
+    ]
+   },
+   "spikes": [
+    {
+     "d": 12.1,
+     "ms": 1140,
+     "ph": "dark"
+    },
+    {
+     "d": 12,
+     "ms": 1128,
+     "ph": "dark"
+    },
+    {
+     "d": 12,
+     "ms": 16332,
+     "ph": "rally"
+    }
+   ],
+   "loafs": [],
+   "sound": {
+    "lastSound": {
+     "when": 133.91722600004766,
+     "offset": 0,
+     "at": 133.52,
+     "startPage": 163687.20000004768,
+     "page": 163238.39999985695
+    },
+    "soundLagMs": -0.7,
+    "ctxState": "running",
+    "outputLatency": 0.04
+   },
+   "gl": {
+    "floatRT": true,
+    "size": [
+     1920,
+     1080
+    ],
+    "lost": false
+   },
+   "trace": [
+    {
+     "gapMs": 15.3,
+     "showMs": 1127,
+     "top": [
+      "ThreadPoolForegroundWorker|V8.GC_MC_BACKGROUND_MARKING 63.7",
+      "GpuVSyncThread|RunTask 15.3",
+      "CrRendererMain|RunTask 14.9",
+      "CrRendererMain|V8.GCIncrementalMarking 13.7",
+      "CrRendererMain|V8.GC_MC_INCREMENTAL 13.7",
+      "CrRendererMain|V8.GC_MC_INCREMENTAL_EMBEDDER_TRACING 13.7",
+      "CrGpuMain|RunTask 2.0",
+      "CrGpuMain|Scheduler::RunTask 2.0",
+      "CrGpuMain|GpuChannel::ExecuteDeferredRequest 1.0",
+      "CrGpuMain|GPUTask 1.0",
+      "CrGpuMain|WebGL 1.0",
+      "CrGpuMain|CommandBuffer::Flush 1.0",
+      "CrGpuMain|CommandBufferStub::OnAsyncFlush 1.0",
+      "CrGpuMain|CommandBufferService:PutChanged 1.0"
+     ],
+     "js": [
+      "(program) :undefined x35",
+      "(idle) :undefined x15",
+      "updateTransform pixi.min.js:528 x2",
+      "render pixi.min.js:528 x2",
+      "requestAnimationFrame :undefined x1",
+      "bufferSubData :undefined x1",
+      "voidMesh.render foundry.mjs:171410 x1",
+      "packInterleavedGeometry pixi.min.js:347 x1",
+      "STACK x1: requestAnimationFrame@:undefined < frame@logo-intro.mjs:173 < (root)@:undefined",
+      "STACK x1: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < render@pixi.min.js:528",
+      "STACK x1: render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528 < render@pixi.min.js:528 < render@foundry.mjs:104188 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528"
+     ]
+    },
+    {
+     "gapMs": 10.7,
+     "showMs": 23559,
+     "top": [
+      "CrRendererMain|RunTask 10.5",
+      "CrRendererMain|AsyncTask Run 10.3",
+      "CrRendererMain|v8.callFunction 10.3",
+      "CrRendererMain|TimerBase::run 7.9",
+      "CrRendererMain|TimerFire 7.9",
+      "GpuVSyncThread|RunTask 5.9",
+      "CrGpuMain|RunTask 3.1",
+      "CrGpuMain|Scheduler::RunTask 3.1",
+      "CrRendererMain|ProxyMain::BeginMainFrame 2.6",
+      "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 2.4",
+      "CrRendererMain|Blink.Animate.UpdateTime 2.4",
+      "CrRendererMain|PageAnimator::serviceScriptedAnimations 2.4",
+      "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 2.4",
+      "CrRendererMain|FireAnimationFrame 2.4"
+     ],
+     "js": [
+      "(program) :undefined x20",
+      "(idle) :undefined x18",
+      "updateTransform pixi.min.js:528 x2",
+      "render foundry.mjs:165380 x1",
+      "set value pixi.min.js:12 x1",
+      "drawBatches pixi.min.js:347 x1",
+      "buildDrawCalls pixi.min.js:347 x1",
+      "updateRings ripples.mjs:127 x1",
+      "STACK x2: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528",
+      "STACK x1: render@foundry.mjs:165380 < render@pixi.min.js:528 < render@foundry.mjs:104188 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528",
+      "STACK x1: set value@pixi.min.js:12 < setValue@pixi.min.js:12 < _renderDirect@pixi-graphics-smooth.js:490 < _render@pixi-graphics-smooth.js:490 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,43 @@
+# untraced (the measured batch)
+g1080-1 | cold | 1904x1072 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.6 | gpu p50 0.27 p95 4.19 max 4.59 hi(>3ms) 0 | warmed true | lag -0.7 | 
+g1080-1 | warm | 1904x1072 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.29 p95 4.18 max 4.6 hi(>3ms) 0 | warmed true | lag -0.7 | 
+g1080-2 | cold | 1920x1080 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.28 p95 4.16 max 4.57 hi(>3ms) 757 | warmed true | lag -0.6 | 
+g1080-2 | warm | 1920x1080 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.29 p95 4.19 max 4.58 hi(>3ms) 768 | warmed true | lag -0.7 | 
+g1080-3 | cold | 1920x1080 | n3799 | p50 6.1 | p99 6.2 | max 6.2 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 1.4 | gpu p50 0.34 p95 0.43 max 1.88 hi(>3ms) 0 | warmed true | lag -0.8 | 
+g1080-3 | warm | 1920x1080 | n3798 | p50 6.1 | p99 6.2 | max 12.1 | drops 1 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.34 p95 0.43 max 2.52 hi(>3ms) 0 | warmed true | lag -0.7 | spikes 12.1@19473
+g1440-1 | cold | 2560x1440 | n3798 | p50 6.1 | p99 6.2 | max 12.2 | drops 1 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.34 p95 4.19 max 4.53 hi(>3ms) 845 | warmed true | lag -0.7 | spikes 12.2@10816
+g1440-1 | warm | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.32 p95 4.19 max 4.64 hi(>3ms) 838 | warmed true | lag -0.7 | 
+g1440-2 | cold | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.5 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.5 | gpu p50 0.3 p95 4.2 max 4.66 hi(>3ms) 909 | warmed true | lag -0.7 | 
+g1440-2 | warm | 2560x1440 | n3798 | p50 6.1 | p99 6.2 | max 12 | drops 1 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.33 p95 4.2 max 4.62 hi(>3ms) 949 | warmed true | lag -0.8 | spikes 12@12705
+p1080-1 | cold | 1920x1080 | n3799 | p50 6.1 | p99 6.2 | max 6.4 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.35 p95 0.44 max 2.51 hi(>3ms) 0 | warmed true | lag -0.7 | 
+p1080-1 | warm | 1920x1080 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.35 p95 0.43 max 2.53 hi(>3ms) 0 | warmed true | lag -0.7 | 
+p1080-2 | cold | 1920x1080 | n3798 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.35 p95 0.42 max 2.44 hi(>3ms) 0 | warmed true | lag -0.6 | 
+p1080-2 | warm | 1920x1080 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.35 p95 0.43 max 2.6 hi(>3ms) 0 | warmed true | lag -0.7 | 
+p1080-3 | cold | 1920x1080 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.34 p95 0.44 max 2.51 hi(>3ms) 0 | warmed true | lag -0.8 | 
+p1080-3 | warm | 1920x1080 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 1.5 | gpu p50 0.34 p95 0.44 max 2.39 hi(>3ms) 0 | warmed true | lag -0.7 | 
+p1440-1 | cold | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.35 p95 4.2 max 4.58 hi(>3ms) 1186 | warmed true | lag -0.7 | 
+p1440-1 | warm | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.35 p95 4.22 max 4.55 hi(>3ms) 1183 | warmed true | lag -0.8 | 
+p1440-2 | cold | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 12.1 drops 1 | cpu p99 0.2 max 0.3 | gpu p50 0.31 p95 4.2 max 4.55 hi(>3ms) 1067 | warmed true | lag -0.6 | spikes 12.1@-1220
+p1440-2 | warm | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.34 p95 4.23 max 5.27 hi(>3ms) 1106 | warmed true | lag -0.6 | 
+
+# traced (Chrome trace on; perturbed, used for attribution only)
+tr-g1080-1 | cold | 1920x1080 | n3793 | p50 6.1 | p99 6.2 | max 18.2 | drops 4 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.9 | gpu p50 0.28 p95 0.37 max 0.5 hi(>3ms) 0 | warmed true | lag -0.8 | spikes 18.2@8179 12.1@8197 12.1@13386 12.1@18412
+tr-g1080-1 | warm | 1920x1080 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.3 p95 4.18 max 4.59 hi(>3ms) 884 | warmed true | lag -0.8 | 
+tr-g1440-1 | cold | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.2 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.33 p95 0.41 max 4.54 hi(>3ms) 97 | warmed true | lag -0.7 | 
+tr-g1440-1 | warm | 2560x1440 | n3798 | p50 6.1 | p99 6.2 | max 12.1 | drops 1 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.33 p95 4.18 max 4.67 hi(>3ms) 979 | warmed true | lag -0.7 | spikes 12.1@7806
+tr-g1440-2 | cold | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.28 p95 0.41 max 4.59 hi(>3ms) 72 | warmed true | lag -0.8 | 
+tr-g1440-2 | warm | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.33 p95 4.19 max 4.65 hi(>3ms) 957 | warmed true | lag -0.7 | 
+tr-p1440-1 | cold | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.2 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.5 | gpu p50 0.3 p95 0.49 max 4.54 hi(>3ms) 172 | warmed true | lag -0.8 | 
+tr-p1440-1 | warm | 2560x1440 | n3798 | p50 6.1 | p99 6.2 | max 6.3 | drops 0 | lead max 6.3 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.35 p95 4.22 max 4.57 hi(>3ms) 1217 | warmed true | lag -0.8 | 
+tra-g1080-1 | cold | 1920x1080 | n3795 | p50 6.1 | p99 6.2 | max 12.2 | drops 4 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.5 | gpu p50 0.27 p95 0.38 max 6.25 hi(>3ms) 61 | warmed true | lag -0.7 | spikes 12.2@5958 12.1@533 12.1@10814 12@15743
+tra-g1080-1 | warm | 1920x1080 | n3797 | p50 6.1 | p99 6.2 | max 12.1 | drops 2 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.29 p95 0.38 max 4.46 hi(>3ms) 54 | warmed true | lag -0.7 | spikes 12.1@2205 12.1@17118
+tra-g1080-1 | warm | 1920x1080 | n3795 | p50 6.1 | p99 6.2 | max 12.1 | drops 4 | lead max 12 drops 1 | cpu p99 0.2 max 0.4 | gpu p50 0.28 p95 0.37 max 0.51 hi(>3ms) 0 | warmed true | lag -0.7 | spikes 12.1@4167 12.1@8981 12.1@8999 12.1@19014 12@-701
+tra-g1080-1 | warm | 1920x1080 | n3796 | p50 6.1 | p99 6.2 | max 12.1 | drops 3 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.7 | gpu p50 0.29 p95 0.37 max 4.87 hi(>3ms) 42 | warmed true | lag -0.7 | spikes 12.1@1140 12@1128 12@16332
+tra-g1440-1 | cold | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.2 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.28 p95 0.41 max 4.58 hi(>3ms) 72 | warmed true | lag -0.7 | 
+tra-g1440-1 | warm | 2560x1440 | n3798 | p50 6.1 | p99 6.2 | max 12 | drops 1 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.3 p95 0.42 max 4.45 hi(>3ms) 49 | warmed true | lag -0.7 | spikes 12@2889
+tra-g1440-1 | warm | 2560x1440 | n3798 | p50 6.1 | p99 6.2 | max 12 | drops 1 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.3 p95 0.42 max 4.57 hi(>3ms) 75 | warmed true | lag -0.7 | spikes 12@1061
+tra-g1440-1 | warm | 2560x1440 | n3797 | p50 6.1 | p99 6.2 | max 12.2 | drops 2 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.3 | gpu p50 0.3 p95 0.41 max 4.55 hi(>3ms) 70 | warmed true | lag -0.8 | spikes 12.2@8308 12.1@8296
+tra-g1440-2 | cold | 2560x1440 | n3799 | p50 6.1 | p99 6.2 | max 6.2 | drops 0 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.28 p95 0.41 max 4.48 hi(>3ms) 87 | warmed true | lag -0.7 | 
+tra-g1440-2 | warm | 2560x1440 | n3798 | p50 6.1 | p99 6.2 | max 12 | drops 1 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.3 p95 0.41 max 4.54 hi(>3ms) 95 | warmed true | lag -0.6 | spikes 12@19540
+tra-g1440-2 | warm | 2560x1440 | n3796 | p50 6.1 | p99 6.2 | max 12.1 | drops 3 | lead max 12.1 drops 1 | cpu p99 0.2 max 0.5 | gpu p50 0.3 p95 0.42 max 4.59 hi(>3ms) 88 | warmed true | lag -0.7 | spikes 12.1@-120 12.1@4760 12.1@14914 12@14932
+tra-g1440-2 | warm | 2560x1440 | n3798 | p50 6.1 | p99 6.2 | max 12.1 | drops 1 | lead max 6.2 drops 0 | cpu p99 0.2 max 0.4 | gpu p50 0.3 p95 0.41 max 4.55 hi(>3ms) 69 | warmed true | lag -0.8 | spikes 12.1@13673

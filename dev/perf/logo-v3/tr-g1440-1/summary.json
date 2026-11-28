@@ -1,0 +1,138 @@
+[
+ {
+  "variant": "logo",
+  "runs": [
+   {
+    "run": "cold",
+    "all": {
+     "n": 3799,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 6.2,
+     "drops": 0
+    },
+    "top": [],
+    "trace": [
+     {
+      "gapMs": 11.9,
+      "showMs": 23579,
+      "top": [
+       "GpuVSyncThread|RunTask 11.9",
+       "CrRendererMain|RunTask 11.7",
+       "CrRendererMain|AsyncTask Run 11.5",
+       "CrRendererMain|v8.callFunction 11.5",
+       "CrRendererMain|TimerBase::run 8.9",
+       "CrRendererMain|TimerFire 8.9",
+       "CrGpuMain|RunTask 3.3",
+       "CrGpuMain|Scheduler::RunTask 3.3",
+       "CrRendererMain|ProxyMain::BeginMainFrame 2.8",
+       "CrRendererMain|WebFrameWidgetImpl::BeginMainFrame 2.5",
+       "CrRendererMain|Blink.Animate.UpdateTime 2.5",
+       "CrRendererMain|PageAnimator::serviceScriptedAnimations 2.5",
+       "CrRendererMain|FrameRequestCallbackCollection::ExecuteFrameCallbacks 2.5",
+       "CrRendererMain|FireAnimationFrame 2.5"
+      ],
+      "js": [
+       "(program) :undefined x18",
+       "(idle) :undefined x14",
+       "uniform3fv :undefined x2",
+       "bind pixi.min.js:380 x1",
+       "packInterleavedGeometry pixi.min.js:347 x1",
+       "_render pixi-graphics-smooth.js:490 x1",
+       "fingerprint static-cache.mjs:358 x1",
+       "updateTransform pixi.min.js:14 x1",
+       "STACK x2: uniform3fv@:undefined < (anon)@:0 < syncUniforms@pixi.min.js:491 < syncUniformGroup@pixi.min.js:491 < bind@pixi.min.js:491 < _renderDirect@pixi-graphics-smooth.js:490 < _render@pixi-graphics-smooth.js:490",
+       "STACK x1: bind@pixi.min.js:380 < _renderDirect@pixi-graphics-smooth.js:490 < _render@pixi-graphics-smooth.js:490 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528",
+       "STACK x1: packInterleavedGeometry@pixi.min.js:347 < packInterleavedGeometry@foundry.mjs:106064 < buildTexturesAndDrawCalls@pixi.min.js:347 < flush@pixi.min.js:347 < stop@pixi.min.js:347 < setObjectRenderer@pixi.min.js:380 < flush@pixi.min.js:380"
+      ]
+     },
+     {
+      "gapMs": 11.4,
+      "showMs": -1522,
+      "top": [
+       "GpuVSyncThread|RunTask 11.4",
+       "CrRendererMain|RunTask 10.7",
+       "CrRendererMain|TimerBase::run 10.3",
+       "CrRendererMain|TimerFire 10.3",
+       "CrRendererMain|AsyncTask Run 10.3",
+       "CrRendererMain|v8.callFunction 10.3",
+       "CrRendererMain|FunctionCall 10.1",
+       "CrGpuMain|RunTask 2.0",
+       "CrGpuMain|Scheduler::RunTask 2.0",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 1.2",
+       "CrGpuMain|GPUTask 1.2",
+       "CrGpuMain|WebGL 1.2",
+       "CrGpuMain|CommandBuffer::Flush 1.2",
+       "CrGpuMain|CommandBufferStub::OnAsyncFlush 1.2"
+      ],
+      "js": [
+       "(program) :undefined x6",
+       "updateTransform pixi.min.js:528 x1",
+       "updateTransform pixi.min.js:14 x1",
+       "calculateVertices pixi.min.js:528 x1",
+       "buildTexturesAndDrawCalls pixi.min.js:347 x1",
+       "render pixi.min.js:528 x1",
+       "refreshInt pixi.min.js:12 x1",
+       "isJSON foundry.mjs:5759 x1",
+       "STACK x1: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528",
+       "STACK x1: updateTransform@pixi.min.js:14 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528",
+       "STACK x1: calculateVertices@pixi.min.js:528 < _render@pixi.min.js:928 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528 < renderAdvanced@pixi.min.js:528"
+      ]
+     },
+     {
+      "gapMs": 10.3,
+      "showMs": -1508,
+      "top": [
+       "GpuVSyncThread|RunTask 10.3",
+       "CrRendererMain|RunTask 9.8",
+       "CrRendererMain|ProxyMain::BeginMainFrame 9.8",
+       "CrRendererMain|WebFrameWidgetImpl::UpdateLifecycle 9.1",
+       "CrRendererMain|LocalFrameView::RunStyleAndLayoutLifecyclePhases 8.4",
+       "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 8.4",
+       "CrRendererMain|Blink.Layout.UpdateTime 7.8",
+       "CrRendererMain|LocalFrameView::layout 7.8",
+       "CrRendererMain|Layout 7.8",
+       "CrRendererMain|LocalFrameView::performLayout 7.7",
+       "CrGpuMain|RunTask 1.7",
+       "CrGpuMain|Scheduler::RunTask 1.7",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 1.3",
+       "CrGpuMain|GPUTask 1.3"
+      ],
+      "js": [
+       "(program) :undefined x15",
+       "formatDuration foundry.mjs:81506 x13",
+       "format foundry.mjs:81299 x1",
+       "querySelector :undefined x1",
+       "onTick submerge.mjs:143 x1",
+       "updateTransform pixi.min.js:528 x1",
+       "_render pixi-graphics-smooth.js:490 x1",
+       "(anon) :0 x1",
+       "STACK x13: formatDuration@foundry.mjs:81506 < formatAgo@foundry.mjs:81532 < format@foundry.mjs:81299 < timeSince@foundry.mjs:39442 < updateTimestamps@foundry.mjs:129600 < quiet@index.mjs:182 < (root)@:undefined",
+       "STACK x1: format@foundry.mjs:81299 < timeSince@foundry.mjs:39442 < updateTimestamps@foundry.mjs:129600 < quiet@index.mjs:182 < (root)@:undefined",
+       "STACK x1: querySelector@:undefined < _updateStatsFooter@main.js:26 < (anon)@main.js:26 < (root)@:undefined"
+      ]
+     }
+    ]
+   },
+   {
+    "run": "warm",
+    "all": {
+     "n": 3798,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 12.1,
+     "drops": 1
+    },
+    "top": [
+     {
+      "d": 12.1,
+      "ms": 7806,
+      "ph": "dark"
+     }
+    ]
+   }
+  ]
+ }
+]

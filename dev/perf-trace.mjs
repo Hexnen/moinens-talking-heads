@@ -36,12 +36,14 @@ export function summarise(events, r) {
   };
   const raf = events.filter((e) => e.name === "FireAnimationFrame").map((e) => e.ts).sort((a, b) => a - b);
   const gaps = raf.slice(1).map((t, i) => ({ at: t, d: (t - raf[i]) / 1000 })).filter((g) => g.d > 9).sort((a, b) => b.d - a.d).slice(0, 8);
+  // the show's 0 (perf-intro / perf-logo console.timeStamp "mth-show-0"): each gap also gets its show time
+  const show0 = events.find((e) => e.name === "TimeStamp" && (e.args?.data?.message === "mth-show-0" || e.args?.data?.name === "mth-show-0"))?.ts ?? null;
   return gaps.map((g) => {
     const from = g.at - g.d * 1000, to = g.at;
     const inWin = X.filter((e) => e.ts < to && e.ts + e.dur > from);
     const by = new Map();
     for (const e of inWin) { const k = `${names.get(`${e.pid}:${e.tid}`) ?? e.tid}|${e.name}`; by.set(k, (by.get(k) ?? 0) + Math.min(e.ts + e.dur, to) - Math.max(e.ts, from)); }
-    return { gapMs: +g.d.toFixed(1), top: [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}`), js: jsIn(from, to) };
+    return { gapMs: +g.d.toFixed(1), showMs: show0 == null ? null : Math.round((g.at - show0) / 1000), top: [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}`), js: jsIn(from, to) };
   });
 }
 
@@ -49,7 +51,7 @@ export function summarise(events, r) {
 if (process.argv[1]?.endsWith("perf-trace.mjs") && process.argv[2]) {
   const ev = JSON.parse(readFileSync(process.argv[2], "utf8")).traceEvents;
   for (const f of summarise(ev).slice(0, Number(process.argv[3] ?? 8))) {
-    console.log(`-- gap ${f.gapMs} ms`);
+    console.log(`-- gap ${f.gapMs} ms${f.showMs != null ? ` (frame ends at show ${f.showMs} ms)` : ""}`);
     for (const t of f.top.filter((x) => !/RunTask|AsyncTask|Scheduler|v8.callFunction|BeginMainFrame|GpuVSync|ExecuteFrameCallbacks|serviceScripted|Animate.Update|FireAnimationFrame|FunctionCall|TimerBase|TimerFire|OnBeginFrameDeadline|Display::Draw|DisplayScheduler/.test(x)).slice(0, 5)) console.log("   ", t);
     for (const j of f.js ?? []) console.log("    JS", j.slice(0, 400));
   }

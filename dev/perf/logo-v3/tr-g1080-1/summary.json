@@ -1,0 +1,172 @@
+[
+ {
+  "variant": "logo",
+  "runs": [
+   {
+    "run": "cold",
+    "all": {
+     "n": 3793,
+     "p50": 6.1,
+     "p95": 6.1,
+     "p99": 6.2,
+     "max": 18.2,
+     "drops": 4
+    },
+    "top": [
+     {
+      "d": 18.2,
+      "ms": 8179,
+      "ph": "dark"
+     },
+     {
+      "d": 12.1,
+      "ms": 8197,
+      "ph": "dark"
+     },
+     {
+      "d": 12.1,
+      "ms": 13386,
+      "ph": "rally"
+     },
+     {
+      "d": 12.1,
+      "ms": 18412,
+      "ph": "hold"
+     }
+    ],
+    "trace": [
+     {
+      "gapMs": 14.7,
+      "showMs": 8170,
+      "top": [
+       "ThreadPoolForegroundWorker|V8.GC_MC_BACKGROUND_MARKING 78.8",
+       "GpuVSyncThread|RunTask 14.6",
+       "CrGpuMain|RunTask 12.8",
+       "CrGpuMain|Scheduler::RunTask 12.8",
+       "CrGpuMain|SkiaOutputSurfaceImplOnGpu::SwapBuffers 7.3",
+       "CrGpuMain|Graphics.Pipeline 6.7",
+       "CrGpuMain|SkiaOutputDevice->ScheduleOverlays() 6.7",
+       "CrGpuMain|DXGISwapChainImageBacking::Present 6.7",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 5.4",
+       "CrGpuMain|GPUTask 5.4",
+       "CrGpuMain|WebGL 5.4",
+       "CrGpuMain|CommandBuffer::Flush 5.4",
+       "CrGpuMain|CommandBufferStub::OnAsyncFlush 5.3",
+       "CrGpuMain|CommandBufferService:PutChanged 5.3"
+      ],
+      "js": [
+       "(program) :undefined x34",
+       "(idle) :undefined x8",
+       "updateTransform pixi.min.js:528 x4",
+       "render pixi.min.js:528 x2",
+       "(anon) pixi.min.js:12 x2",
+       "uniform2fv :undefined x1",
+       "apply pixi.min.js:380 x1",
+       "calculateVertices pixi.min.js:528 x1",
+       "STACK x4: updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528 < updateTransform@pixi.min.js:528",
+       "STACK x2: (anon)@pixi.min.js:12 < normalize@pixi.min.js:12 < packInterleavedGeometry@pixi.min.js:347 < packInterleavedGeometry@foundry.mjs:106064 < buildTexturesAndDrawCalls@pixi.min.js:347 < flush@pixi.min.js:347 < stop@pixi.min.js:347",
+       "STACK x1: render@pixi.min.js:528 < render@pixi.min.js:868 < L.emit@view-smooth.mjs:103 < update@pixi.min.js:491 < Pt._tick@pixi.min.js:491 < ticker._tick@view-smooth.mjs:120 < (root)@:undefined"
+      ]
+     },
+     {
+      "gapMs": 12.1,
+      "showMs": 23586,
+      "top": [
+       "CrRendererMain|RunTask 11.9",
+       "GpuVSyncThread|RunTask 11.8",
+       "CrRendererMain|AsyncTask Run 11.6",
+       "CrRendererMain|v8.callFunction 11.6",
+       "CrGpuMain|RunTask 11.3",
+       "CrGpuMain|Scheduler::RunTask 11.3",
+       "CrRendererMain|TimerBase::run 9.0",
+       "CrRendererMain|TimerFire 9.0",
+       "CrGpuMain|SkiaOutputSurfaceImplOnGpu::SwapBuffers 6.0",
+       "CrGpuMain|Graphics.Pipeline 5.7",
+       "CrGpuMain|SkiaOutputDevice->ScheduleOverlays() 5.7",
+       "CrGpuMain|DXGISwapChainImageBacking::Present 5.7",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 5.2",
+       "CrGpuMain|GPUTask 5.2"
+      ],
+      "js": [
+       "(program) :undefined x26",
+       "(idle) :undefined x12",
+       "_renderWithCulling pixi.min.js:528 x2",
+       "uniform3fv :undefined x1",
+       "_calculateBounds pixi-graphics-smooth.js:490 x1",
+       "Pt._tick pixi.min.js:491 x1",
+       "requestIdleCallback :undefined x1",
+       "now :undefined x1",
+       "STACK x1: uniform3fv@:undefined < (anon)@:0 < syncUniforms@pixi.min.js:491 < syncUniformGroup@pixi.min.js:491 < bind@pixi.min.js:491 < _renderDirect@pixi-graphics-smooth.js:490 < _render@pixi-graphics-smooth.js:490",
+       "STACK x1: _calculateBounds@pixi-graphics-smooth.js:490 < getBounds@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < _renderWithCulling@pixi.min.js:528 < render@pixi.min.js:528 < render@pixi.min.js:528",
+       "STACK x1: Pt._tick@pixi.min.js:491 < ticker._tick@view-smooth.mjs:120 < (root)@:undefined"
+      ]
+     },
+     {
+      "gapMs": 10.3,
+      "showMs": 8191,
+      "top": [
+       "ThreadPoolForegroundWorker|V8.GC_MC_BACKGROUND_SWEEPING 19.6",
+       "GpuVSyncThread|RunTask 10.3",
+       "CrRendererMain|RunTask 10.2",
+       "CrRendererMain|MajorGC 9.5",
+       "CrRendererMain|V8.GCFinalizeMC 9.4",
+       "CrRendererMain|V8.GC_MARK_COMPACTOR 9.4",
+       "CrGpuMain|RunTask 9.1",
+       "CrGpuMain|Scheduler::RunTask 9.1",
+       "CrGpuMain|SkiaOutputSurfaceImplOnGpu::SwapBuffers 4.9",
+       "CrGpuMain|Graphics.Pipeline 4.8",
+       "CrGpuMain|SkiaOutputDevice->ScheduleOverlays() 4.7",
+       "CrGpuMain|DXGISwapChainImageBacking::Present 4.7",
+       "CrGpuMain|GpuChannel::ExecuteDeferredRequest 4.1",
+       "CrGpuMain|GPUTask 4.1"
+      ],
+      "js": [
+       "(program) :undefined x2"
+      ]
+     },
+     {
+      "gapMs": 9.9,
+      "showMs": -1463,
+      "top": [
+       "GpuVSyncThread|RunTask 9.9",
+       "CrRendererMain|RunTask 9.8",
+       "CrRendererMain|ProxyMain::BeginMainFrame 9.8",
+       "CrGpuMain|RunTask 9.6",
+       "CrGpuMain|Scheduler::RunTask 9.6",
+       "CrGpuMain|SkiaOutputSurfaceImplOnGpu::SwapBuffers 9.6",
+       "CrRendererMain|WebFrameWidgetImpl::UpdateLifecycle 9.4",
+       "CrGpuMain|Graphics.Pipeline 9.3",
+       "CrGpuMain|SkiaOutputDevice->ScheduleOverlays() 9.3",
+       "CrGpuMain|DXGISwapChainImageBacking::Present 9.3",
+       "CrRendererMain|LocalFrameView::RunStyleAndLayoutLifecyclePhases 8.6",
+       "CrRendererMain|LocalFrameView::UpdateStyleAndLayout 8.6",
+       "CrRendererMain|Blink.Layout.UpdateTime 8.0",
+       "CrRendererMain|LocalFrameView::layout 8.0"
+      ],
+      "js": [
+       "formatDuration foundry.mjs:81506 x10",
+       "(program) :undefined x2",
+       "updateTextureStyle pixi.min.js:491 x1",
+       "(anon) main.mjs:302 x1",
+       "STACK x10: formatDuration@foundry.mjs:81506 < formatAgo@foundry.mjs:81532 < format@foundry.mjs:81299 < timeSince@foundry.mjs:39442 < updateTimestamps@foundry.mjs:129600 < quiet@index.mjs:182 < (root)@:undefined",
+       "STACK x1: updateTextureStyle@pixi.min.js:491 < updateTexture@pixi.min.js:491 < bind@pixi.min.js:491 < bindAndClearTexArray@pixi.min.js:347 < drawBatches@pixi.min.js:347 < flush@pixi.min.js:347 < stop@pixi.min.js:347",
+       "STACK x1: (anon)@main.mjs:302 < layoutRelevant@main.mjs:302 < (anon)@main.mjs:321 < (root)@:undefined"
+      ]
+     }
+    ]
+   },
+   {
+    "run": "warm",
+    "all": {
+     "n": 3799,
+     "p50": 6.1,
+     "p95": 6.2,
+     "p99": 6.2,
+     "max": 6.3,
+     "drops": 0
+    },
+    "top": []
+   }
+  ]
+ }
+]
