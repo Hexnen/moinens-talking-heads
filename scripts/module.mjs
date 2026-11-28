@@ -4,6 +4,7 @@ import { MODULE_ID, STAGE_SETTING, COMBAT_VIEWS } from "./constants.mjs";
 import { normalizeState, findSame, rememberedEmotion } from "./state.mjs";
 import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.mjs";
 import { registerWriter, stageOp, readStage, stageWriter } from "./writer.mjs";
+import { registerTabLeader } from "./tab-leader.mjs";
 import { registerStage } from "./stage.mjs";
 import { registerControls } from "./controls.mjs";
 import { registerVoice } from "./voice.mjs";
@@ -164,6 +165,7 @@ function buildApi() {
 }
 
 Hooks.once("init", () => {
+  registerTabLeader(); // one page of the writer user acts on queries and start-up work (bughunt r4)
   registerSettings();
   registerWriter();
   registerExpressions({ find: async (target) => findSame(readStage(), await entryFor(target))?.id ?? null });

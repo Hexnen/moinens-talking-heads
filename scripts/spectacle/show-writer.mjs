@@ -10,6 +10,7 @@
 //   { type: "stop" }                       stop the live show for everyone
 import { MODULE_ID } from "../constants.mjs";
 import { stageWriter } from "../writer.mjs";
+import { actingTab, siblingStaysSilent } from "../tab-leader.mjs";
 import { startShow, stopShow, clampLead, clampLength, normalizeShow } from "./show-state.mjs";
 import { vsPayload } from "./cast-pure.mjs";
 import { introPayload, introVariantOf, withColors } from "./intro-data.mjs";
@@ -85,6 +86,15 @@ async function opStop() {
 
 function applyHere(op) {
   const run = chain.then(() => {
+    // the designated writer may have changed while this op waited in the queue (a higher-ranked GM connected): a write
+    // here now would race the new writer's own read-modify-write of the setting, so the op goes to it instead, as in
+    // writer.mjs (bughunt r4); an automatic VS is dropped, the new writer sees the round change itself
+    const writer = stageWriter();
+    if (writer?.id !== game.user.id) {
+      if (!writer) throw new Error("noWriter");
+      if (op?.auto) return { ok: false, reason: "notWriter" };
+      return writer.query(QUERY_SHOW, op, { timeout: 8000 });
+    }
     switch (op?.type) {
       case "vs": return opVs(op);
       case "intro": return opIntro(op);
@@ -98,9 +108,11 @@ function applyHere(op) {
 }
 
 /** Query handler (registered on every client in init): GMs only, and only on the writer. */
-async function handleShowQuery(op, { user } = {}) {
+async function handleShowQuery(op, { user, timeout } = {}) {
   if (!user?.isGM) throw new Error("notPermitted");
   if (stageWriter()?.id !== game.user.id) throw new Error("notWriter");
+  // the server delivers the query to every page of the writer user: only one of them writes (tab-leader.mjs, bughunt r4)
+  await siblingStaysSilent(timeout);
   // a remote GM never triggers the automatic path: that one is the writer's own reaction to the round change
   const clean = { type: op?.type, combatId: typeof op?.combatId === "string" ? op.combatId : null, uuid: typeof op?.uuid === "string" ? op.uuid : null, force: op?.force === true, variant: cleanVariant(op?.variant),
     color: typeof op?.color === "string" ? op.color : "", color2: typeof op?.color2 === "string" ? op.color2 : "" };
@@ -113,10 +125,19 @@ export async function showOp(op) {
   const writer = stageWriter();
   if (!writer) throw new Error("noWriter");
   if (writer.id === game.user.id) return applyHere(op);
+  const silent = (e, who) => {
+    if (!/time/i.test(String(e?.message))) return e;
+    const err = new Error("writerSilent"); err.writer = who.name; return err;
+  };
   try { return await writer.query(QUERY_SHOW, op, { timeout: 8000 }); }
   catch (e) {
-    if (/time/i.test(String(e?.message))) { const err = new Error("writerSilent"); err.writer = writer.name; throw err; }
-    throw e;
+    // our view of the writer was a moment behind (a hand-over): ask the current one once more, as stageOp does (bughunt r4)
+    if (e?.message !== "notWriter") throw silent(e, writer);
+    const now = stageWriter();
+    if (!now) throw new Error("noWriter");
+    if (now.id === writer.id) throw e;
+    if (now.id === game.user.id) return applyHere(op);
+    try { return await now.query(QUERY_SHOW, op, { timeout: 8000 }); } catch (e2) { throw silent(e2, now); }
   }
 }
 
@@ -136,8 +157,10 @@ function onUpdateCombat(combat, changes, options, userId) {
   known.set(combat.id, to);
   if (!(from === 0 && to >= 1)) return;
   if (stageWriter()?.id !== game.user.id) return;
-  if (userId === game.user.id && !mine) return; // another page of this same user issued it and acts there
-  applyHere({ type: "vs", combatId: combat.id, auto: true }).catch((e) => {
+  // the writer user may be logged in on several pages: the page that issued the round change acts (issuedHere); a change
+  // from anyone else is acted on by the writer user's one acting page (tab-leader.mjs; bughunt r4)
+  const acts = userId === game.user.id ? Promise.resolve(mine) : actingTab();
+  acts.then((yes) => yes ? applyHere({ type: "vs", combatId: combat.id, auto: true }) : null).catch((e) => {
     console.warn(`${MODULE_ID} | auto VS`, e);
     // wave 2 T2: too many shows already wait; the VS is not used up (playedAt unset), the GM can play it by hand
     if (e?.message === "queueFull") ui.notifications?.warn(game.i18n.localize("MTH.Show.Err.queueFullVs"));

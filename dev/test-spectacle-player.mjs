@@ -240,6 +240,47 @@ await test("bughunt r3: the writer user on two pages: only the page that issued 
   clean();
 });
 
+await test("bughunt r4: a round change issued by another user is acted on by the writer's acting page (tab-leader; one page here)", async () => {
+  const flags = {};
+  const combat = { id: "C11", round: 1, scene: { id: "S1" }, active: true, combatants: { contents: [] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } };
+  combats.set(combat.id, combat);
+  const of = (n) => [...hooks.values()].filter((h) => h.n === n).map((h) => h.f);
+  for (const f of of("createCombat")) f({ id: "C11", round: 0 });
+  const w0 = writes.length;
+  for (const f of of("updateCombat")) f(combat, { round: 1 }, {}, "someOtherGM");
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.equal(writes.length, w0 + 1, "written once");
+  // the guard sits in the query handler and the auto path (the same one election, scripts/tab-leader.mjs)
+  const src = (await import("node:fs")).readFileSync(new URL("../scripts/spectacle/show-writer.mjs", import.meta.url), "utf8");
+  assert.match(src, /await siblingStaysSilent\(timeout\)/);
+  assert.match(src, /userId === game\.user\.id \? Promise\.resolve\(mine\) : actingTab\(\)/);
+  clean();
+});
+
+await test("bughunt r4: writer hand-over: showOp retries a 'notWriter' on the new writer; a queued op goes to the new writer", async () => {
+  const keep = game.users.getDesignatedUser;
+  let designated, calls = [];
+  game.users.getDesignatedUser = () => designated;
+  try {
+    // our view was behind: B says notWriter, the role is ours now -> applied here (nothing live: the stop's own answer)
+    const B = { id: "gmB", name: "B", query: async (q, op) => { calls.push(["B", op.type]); designated = me; throw new Error("notWriter"); } };
+    designated = B;
+    assert.deepEqual(await W.showOp({ type: "stop" }), { ok: false, reason: "nothingLive" });
+    assert.deepEqual(calls, [["B", "stop"]]);
+    // the role moves while the op waits in this writer's queue: it is forwarded, an automatic VS is dropped
+    const C = { id: "gmC", name: "C", query: async (q, op) => { calls.push(["C", op.type]); return { ok: true, forwarded: true }; } };
+    designated = me;
+    const p = W.showOp({ type: "stop" });
+    designated = C;
+    assert.deepEqual(await p, { ok: true, forwarded: true });
+    assert.deepEqual(calls.at(-1), ["C", "stop"]);
+    // a third GM's notWriter that is not a hand-over (same writer) still rejects
+    designated = { id: "gmD", name: "D", query: async () => { throw new Error("notWriter"); } };
+    await assert.rejects(W.showOp({ type: "stop" }), /notWriter/);
+  } finally { game.users.getDesignatedUser = keep; }
+  clean();
+});
+
 await test("S7: with vsNames off the writer's payload carries no names", async () => {
   settings.set("moinens-talking-heads.vsNames", false);
   const Ct = foundry.documents.Combatant;

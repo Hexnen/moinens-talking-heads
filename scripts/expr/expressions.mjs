@@ -11,6 +11,7 @@
 import { MODULE_ID } from "../constants.mjs";
 import { normalizeArt, listExpressions as listOf, expressionPatch, expressionDenied, makeThrottle } from "./art.mjs";
 import { stageOp, stageWriter, readStage, applyAsWriter } from "../writer.mjs";
+import { siblingStaysSilent } from "../tab-leader.mjs";
 
 export const QUERY_EXPR = `${MODULE_ID}.expr`;
 export const PLAYER_SETTING = "playerExpressions";
@@ -84,8 +85,9 @@ export async function listExpressions(target) {
 }
 
 /** Writer side of a player's request. Only {id, key} is read from the caller. */
-async function handleExprQuery(data, { user } = {}) {
+async function handleExprQuery(data, { user, timeout } = {}) {
   if (stageWriter()?.id !== game.user.id) throw new Error("notWriter");
+  await siblingStaysSilent(timeout); // every page of the writer user gets the query: one of them applies it (bughunt r4)
   const id = typeof data?.id === "string" ? data.id : "";
   const key = typeof data?.key === "string" ? data.key : null;
   const check = () => {

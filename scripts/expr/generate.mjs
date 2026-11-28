@@ -22,6 +22,7 @@ import { POSE_KEY, POSE_GEN, POSE_DIR, POSE_REF_MAX_EDGE, posePrompt, posePrompt
 import { chromaCutout, alphaCutout } from "./chroma.mjs";
 import { batchKindLabel, failuresByActor, countParts } from "./batch-ui.mjs";
 import { registerJobSource } from "./jobs-source.mjs";
+import { actingTab } from "../tab-leader.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId, exprBatchFailures, pendingKeys } from "./gen-plan.mjs";
 import {
@@ -554,7 +555,8 @@ const actorList = () => {
  */
 export function requeuePendingDepth() {
   if (!game.user?.isGM) return 0;
-  // one GM only: every GM client loads at start-up, and two of them would each pay for the same owed maps (bughunt r3)
+  // one GM only: every GM client loads at start-up, and two of them would each pay for the same owed maps (bughunt r3);
+  // the same GM on two pages passes this per-user test on both: the caller asks actingTab() first (bughunt r4)
   if (game.users?.activeGM && !game.users.activeGM.isSelf) return 0;
   let n = 0;
   for (const actor of actorList()) {
@@ -1530,7 +1532,8 @@ function registerWithAigen(api) {
   if (pendingBatches().length) startPolling();
   // ai-gen's Pracownia (UX phase 3): our in-browser work as rows; feature-detected (older ai-gen: nothing happens)
   registerJobSource(api, { progress, progressFrom, labelOf: (p) => batchItemKind(p, { then: false }), openWorkshopFor });
-  try { requeuePendingDepth(); } catch (e) { console.warn(`${MODULE_ID} | depth orders after start-up`, e); }
+  // one page of the GM only (tab-leader.mjs): two pages of the same GM would each order the same paid maps (bughunt r4)
+  actingTab().then((yes) => { if (yes) requeuePendingDepth(); }).catch((e) => console.warn(`${MODULE_ID} | depth orders after start-up`, e));
 }
 
 export function registerGeneration() {

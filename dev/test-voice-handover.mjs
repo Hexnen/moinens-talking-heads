@@ -44,7 +44,8 @@ const store = {
   discordUsers: { "123456789012345678": "P1" },
   stage: { v: 1, rev: 1, order: ["e1"], entries: { e1: { id: "e1", actorUuid: "Actor.x", tokenUuid: "", name: "X", img: "a.webp" } }, pin: null, combatView: "thumbs", slots: {} }
 };
-const emitted = [];
+const emitted = [];   // voice lists only
+const others = [];    // every other socket message (speakAs, speakAsAsk)
 let onSocket = null;
 const voiceHook = [];
 globalThis.game = {
@@ -52,7 +53,7 @@ globalThis.game = {
   users: { get: (id) => users[id], contents: Object.values(users),
     getDesignatedUser: (fn) => Object.values(users).filter(fn).sort((a, b) => b.role - a.role || a.id.localeCompare(b.id))[0] ?? null },
   settings: { register() {}, registerMenu() {}, get: (_m, k) => store[k], set: async (_m, k, v) => { store[k] = v; } },
-  socket: { on: (_c, f) => { onSocket = f; }, emit: (_ch, p) => emitted.push({ at: now, ...p }) },
+  socket: { on: (_c, f) => { onSocket = f; }, emit: (_ch, p) => (p.t === "voice" ? emitted : others).push({ at: now, ...p }) },
   modules: { get: () => (globalThis.__mod ??= { api: { setVoice() {} } }) },
   i18n: { localize: (k) => k, format: (k) => k }
 };
@@ -107,6 +108,22 @@ test("receivers: a voice list only from the writer; an empty list from the sende
   advance(20_000); // no stale timer surprises
 });
 
+test("bughunt r4: a (new) writer asks every GM for its 'speak as' choice; a GM answers only the writer's ask", () => {
+  assert.deepEqual(others[0], { at: others[0].at, t: "speakAsAsk" }, "A asked at ready (it was the writer)");
+  const api = game.modules.get().api;
+  others.length = 0;
+  api.speakAs("e1");                        // A is not the writer now: it tells B
+  assert.deepEqual(others.map((o) => [o.t, o.id]), [["speakAs", "e1"]]);
+  onSocket({ t: "speakAsAsk" }, "B");       // B reloaded and asks once it listens
+  assert.deepEqual(others.map((o) => [o.t, o.id]), [["speakAs", "e1"], ["speakAs", "e1"]], "A answers the writer");
+  onSocket({ t: "speakAsAsk" }, "P1");
+  assert.equal(others.length, 2, "not a player's ask");
+  api.speakAs(null);
+  onSocket({ t: "speakAsAsk" }, "B");
+  assert.equal(others.length, 3, "nothing to answer with the narrator (only the speakAs(null) itself went out)");
+  others.length = 0;
+});
+
 test("A becomes writer again (B leaves): it reconnects and broadcasts anew", async () => {
   const n0 = emitted.length;
   users.B.active = false;
@@ -119,6 +136,7 @@ test("A becomes writer again (B leaves): it reconnects and broadcasts anew", asy
   sock.onmessage({ data: JSON.stringify({ t: "speaking", id: "123456789012345678", on: true }) });
   advance(200);
   assert.deepEqual(emitted.slice(n0).map((e) => e.ids), [["e1"]]);
+  assert.ok(others.some((o) => o.t === "speakAsAsk"), "A, writer again, asks for the GMs' choices");
 });
 
 for (const [name, fn] of queue) {

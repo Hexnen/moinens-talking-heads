@@ -799,6 +799,11 @@ test("F3: vsPayload carries names: true / false; sanitizePayload keeps it, a mis
   const off = C.vsPayload(recs, { names: false });
   assert.equal(off.names, false);
   assert.ok(!/Hero|Villain/.test(JSON.stringify(off)));
+  // bughunt r4: no picture path either (it would name the card), except the one a manual eye frame draws from
+  assert.ok(!/tokens\/|actors\//.test(JSON.stringify(off)), JSON.stringify(off));
+  assert.ok(C.vsPayload(recs).sides.heroes[0].img, "names on: the picture stays");
+  const framed = C.vsPayload([rec({ side: "heroes", combatantName: "Eve", art: "art/eve.webp", eyes: { src: "art/eve.webp", x: 0.2, y: 0.12, w: 0.6, h: 0.0844 } }), rec({ combatantName: "Foe" })], { names: false });
+  assert.equal(framed.sides.heroes[0].img, "art/eve.webp"); assert.equal(framed.sides.foes[0].img, "");
   assert.equal(C.sanitizePayload("vs", { ...off }).names, false, "survives the sanitizer (every seat reads it back)");
   assert.equal(S.normalizeShow(S.startShow(null, req({ payload: off }), ctxAt(0, "f3")).show).payload.names, false, "and the show state");
   assert.equal(C.sanitizePayload("vs", { sides: {} }).names, true);

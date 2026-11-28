@@ -8,7 +8,7 @@
 // primary) and a sampler: the pose (else the portrait) drawn in the window, a click on it sets the chosen field, and a
 // row of suggested colours taken from the picture sets it in one click (color-sample.mjs).
 import { MODULE_ID } from "../constants.mjs";
-import { cleanIntro, isEmptyIntro, introPayload, introVariantOf } from "./intro-data.mjs";
+import { cleanIntro, isEmptyIntro, introPayload, introVariantOf, mergeIntro } from "./intro-data.mjs";
 import { INTRO_VARIANTS, resolveVariant, cleanVariant } from "./intro-variants.mjs";
 import { docsOf, introOf, ownIntroOf, recordOf } from "./adapter.mjs";
 import { playLocal, tableNow } from "./player.mjs";
@@ -226,13 +226,15 @@ class IntroConfig extends ApplicationV2 {
     else await holder.setFlag(MODULE_ID, "intro", intro);
   }
   static #preview() {
-    const { token, actor } = docsOf(this.target);
-    const base = introOf(this.target), own = this.#values();
-    const ownOnly = holderOf(this.target) === token ? own : {};
-    // the form's variant wins ("" = random: a fresh pick on every click)
+    const { token, actor, base } = docsOf(this.target);
+    const own = this.#values();
+    // the form stands for the level it edits, as it is (a cleared field = cleared, not the saved value; bughunt r4): an
+    // unlinked token's form goes over the base actor's flag (mergeIntro, as the show does); an actor's (or a linked
+    // token's) form is the whole intro. The form's variant wins ("" = random: a fresh pick on every click)
+    const tokenLevel = holderOf(this.target) === token && !!token;
+    const intro = tokenLevel ? mergeIntro(base?.getFlag?.(MODULE_ID, "intro"), own) : own;
     try {
-      previewIntro(token ?? actor, { title: own.title || base.title, quote: own.quote || base.quote, color: own.color || base.color,
-        color2: own.color2 || base.color2, variant: own.variant || base.variant }, ownOnly, cleanVariant(own.variant || base.variant));
+      previewIntro(token ?? actor, intro, tokenLevel ? own : {}, cleanVariant(own.variant));
     } catch (e) { console.warn(`${MODULE_ID} | intro preview`, e); }
   }
   static #clear() {

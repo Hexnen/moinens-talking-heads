@@ -245,7 +245,9 @@ export function surfaceStep(key, w, h, painters, stripes = PANEL_STRIPES) {
     b.ctx.save(); b.ctx.beginPath(); b.ctx.rect(0, rows[0], cw, rows[1] - rows[0]); b.ctx.clip();
     painters[s.layer](b.ctx, cw, ch);
     b.ctx.restore();
-    b.ctx.getImageData(0, Math.min(ch - 1, Math.round(rows[0])), 1, 1);   // raster now, not in the show
+    // raster now, not in the show; a cross-origin picture without CORS taints the canvas and the read throws: it only
+    // forced the raster, so the surface stands as painted (bughunt r4: the 'page' intro failed to mount)
+    try { b.ctx.getImageData(0, Math.min(ch - 1, Math.round(rows[0])), 1, 1); } catch { /* tainted: drawn on use */ }
   }
   return b.step >= painters.length * stripes;
 }

@@ -227,7 +227,9 @@ export function fitSide(cards, max = PAYLOAD_LIMITS.cards) {
 export function vsPayload(records, { names = true } = {}) {
   const cast = buildCast(records);
   const h = fitSide(cast.heroes), f = fitSide(cast.foes);
-  if (names === false) for (const c of [...h.cards, ...f.cards]) c.name = "";
+  // names off: no picture path either unless a manual eye frame needs it (the eye strips draw nothing else from it), as
+  // a path like ".../omni-man.webp" would tell who stands behind a "?" card (bughunt r4)
+  if (names === false) for (const c of [...h.cards, ...f.cards]) { c.name = ""; if (!cleanEyeRect(c.eyes)) c.img = ""; }
   return sanitizePayload("vs", { layout: "auto", names: names !== false, sides: { heroes: h.cards, foes: f.cards }, more: { heroes: h.more, foes: f.more } });
 }
 

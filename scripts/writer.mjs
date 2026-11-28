@@ -8,6 +8,7 @@
 // the writer checks ownership, resolves the files itself and then runs an ordinary `set` here.
 import { MODULE_ID, STAGE_SETTING, QUERY_OP } from "./constants.mjs";
 import { applyOp, normalizeState } from "./state.mjs";
+import { siblingStaysSilent } from "./tab-leader.mjs";
 
 /** The designated writer, or null when nobody online may modify world settings. */
 export function stageWriter() {
@@ -44,9 +45,10 @@ export function applyAsWriter(op) {
 }
 
 /** Query handler, registered on every client in init. Rejections reach the caller as errors. */
-export async function handleOpQuery(op, { user } = {}) {
+export async function handleOpQuery(op, { user, timeout } = {}) {
   if (!user?.isGM) throw new Error("notPermitted");
   if (stageWriter()?.id !== game.user.id) throw new Error("notWriter");
+  await siblingStaysSilent(timeout); // every page of the writer user gets the query: one of them applies it (bughunt r4)
   return applyHere(op);
 }
 

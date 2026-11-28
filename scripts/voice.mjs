@@ -291,7 +291,23 @@ function onSocket(payload, senderId) {
     if (!sender?.isGM || !amWriter()) return;
     speakAsByUser.set(senderId, typeof payload.id === "string" && ENTRY_ID.test(payload.id) ? payload.id : null);
     recompute();
+  } else if (payload.t === "speakAsAsk") {
+    // a (new) writer collects the choices it may have missed while it was still loading (bughunt r4)
+    if (!sender?.isGM || !game.user.isGM || amWriter() || senderId !== stageWriter()?.id || !mySpeakAs) return;
+    game.socket.emit(SOCKET, { t: "speakAs", id: mySpeakAs });
   }
+}
+
+/**
+ * Writer: ask every GM for its "speak as" choice when this client becomes the writer (at ready, or when the role moves
+ * here). A choice another GM re-sent on the userConnected edge reaches a reloading writer before its socket listener
+ * exists (it is added at ready) and was lost for good; the ask comes from the writer once it listens (bughunt r4).
+ */
+let wasWriter = false;
+function askSpeakAsIfNewWriter() {
+  const now = amWriter();
+  if (now && !wasWriter) game.socket.emit(SOCKET, { t: "speakAsAsk" });
+  wasWriter = now;
 }
 
 // ------------------------------------------------------------------------------------------------ speak as
@@ -319,6 +335,7 @@ function onStageChanged(state) {
 
 function onUserConnected(user, connected) {
   if (!connected && user.id === recv.from) applyVoice([], null);
+  askSpeakAsIfNewWriter();
   syncConnection();
   if (amWriter()) {
     if (!connected) speakAsByUser.delete(user.id);
@@ -482,6 +499,7 @@ export function registerVoice() {
   Hooks.once("ready", () => {
     isReady = true;
     game.socket.on(SOCKET, onSocket);
+    askSpeakAsIfNewWriter();
     Hooks.on(`${HOOK}.stageChanged`, onStageChanged);
     Hooks.on("userConnected", onUserConnected);
     syncConnection();
