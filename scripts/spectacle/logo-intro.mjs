@@ -102,9 +102,12 @@ function soundtrack() {
   return S.audio;
 }
 
-/** Everything a show needs, made ahead: renderer, logo on the GPU, sound decoded, every pass drawn once at this size. */
-async function ready(url, { draw = true } = {}) {
+/** Everything a show needs, made ahead: renderer, logo on the GPU, sound decoded, every pass drawn once at this size.
+ *  `own`: the caller is the film mounting now. Anyone else (a queued show's prepare, a preview) only loads and decodes
+ *  while a film plays: the one renderer is that film's, a logo swap or warm passes would show in it (bughunt r5). */
+async function ready(url, { draw = true, own = false } = {}) {
   const [R, logo] = await Promise.all([renderer(), logoOf(url), soundtrack()]);
+  if (S.run && !own) return R;
   const key = url || LOGO_DEFAULT;
   if (S.logoOn !== key) { R.setLogo(logo.src, logo.glints); S.logoOn = key; S.warmed = ""; }
   R.setSize(...filmSize());
@@ -163,7 +166,7 @@ export const logoLook = {
     S.run = h;
     (async () => {
       let R;
-      try { R = await ready(url, { draw: false }); } catch (e) { console.warn(`${MODULE_ID} | logo intro`, e); return; }
+      try { R = await ready(url, { draw: false, own: true }); } catch (e) { console.warn(`${MODULE_ID} | logo intro`, e); return; }
       if (dead) return;
       R.setSize(...filmSize());
       ctx.root.append(S.canvas);

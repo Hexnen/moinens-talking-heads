@@ -522,4 +522,26 @@ await test("v7 perf: a look with premountMs mounts that early, invisible and cli
   } finally { P.registerLook("intro", look); clean(); }
 });
 
+await test("bughunt r5: Escape / skip key in an invisible premount lead are not swallowed and do not skip the show", () => {
+  P.registerLook("intro", { ...look, premountMs: 300 });
+  try {
+    const A = write({ kind: "intro", sceneId: "S1", payload: intro });
+    const startA = A.at - P.tableNow() + now;
+    advance(startA - now - 200);                           // premounted, still invisible
+    assert.deepEqual(ids(), [`${A.id}:on`]);
+    assert.equal(P.showing(), true, "busy for warm-ups");
+    assert.equal(P.onScreen(), false, "not on screen yet");
+    let swallowed = false;
+    const ev = { key: "Escape", target: body, preventDefault() { swallowed = true; }, stopImmediatePropagation() { swallowed = true; } };
+    for (const [f, t] of [...winListeners]) if (t === "keydown") f(ev);
+    assert.equal(swallowed, false, "Escape reaches Foundry");
+    assert.equal(P.skipLocal({ mountedOnly: true }), false, "the skip key leaves the premount alone");
+    assert.deepEqual(ids(), [`${A.id}:on`]);
+    advance(201);                                          // the start: on screen now
+    assert.equal(P.onScreen(), true);
+    pressEscape();
+    assert.deepEqual(ids(), [], "Escape skips the visible show");
+  } finally { P.registerLook("intro", look); clean(); }
+});
+
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

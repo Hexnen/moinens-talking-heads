@@ -6,6 +6,7 @@
 // Pure logic: voice-core.mjs (tested in Node). Bot protocol: tools/discord-voice/protocol.mjs.
 import { MODULE_ID, SOCKET } from "./constants.mjs";
 import { readStage, stageWriter } from "./writer.mjs";
+import { actingTab, onTabsChanged } from "./tab-leader.mjs";
 import { VoiceActivity, voiceEntries, cleanVoiceIds, cleanMembers, cleanUserMap, sameIds, backoffMs } from "./voice-core.mjs";
 
 const HOOK = "moinensTalkingHeads";
@@ -16,6 +17,7 @@ const HOLD_MS = 300;       // a speaker stays lit this long after silence
 const KEEPALIVE_MS = 5000; // the writer repeats a non-empty list (late joiners, lost packets)
 const STALE_MS = 15000;    // receivers drop a non-empty list that was not repeated (writer gone)
 const ENTRY_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const RECHECK_MS = 10000;  // a page of the writer user that does not act asks the tab election again this often
 
 const bridge = { ws: null, status: "off", error: null, discord: null, members: [], attempt: 0, timer: null, perm: null, seq: 0, told: new Set() };
 const activity = new VoiceActivity({ holdMs: HOLD_MS });
@@ -27,7 +29,11 @@ let isReady = false;
 
 const setting = (k) => game.settings.get(MODULE_ID, k);
 const api = () => game.modules.get(MODULE_ID).api;
-const amWriter = () => stageWriter()?.id === game.user.id;
+// The writer user may have several pages open (two tabs, two browsers): only its ACTING page (tab-leader.mjs) runs the
+// bot bridge, broadcasts and collects the GMs' "speak as" choices; two pages broadcasting different lists made the heads
+// flicker for everyone (bughunt r5). False until the election has answered (checkActing).
+let actingHere = false;
+const amWriter = () => actingHere && stageWriter()?.id === game.user.id;
 const log = (...a) => console.log(`${MODULE_ID} | voice:`, ...a);
 
 // ------------------------------------------------------------------------------------------------ settings
@@ -288,6 +294,7 @@ function onSocket(payload, senderId) {
     if (senderId !== stageWriter()?.id && !(ids.length === 0 && senderId === recv.from)) return;
     applyVoice(ids, senderId);
   } else if (payload.t === "speakAs") {
+    if (senderId === game.user.id) { adoptSpeakAs(payload.id); return; } // another page of this user (bughunt r5)
     if (!sender?.isGM || !amWriter()) return;
     speakAsByUser.set(senderId, typeof payload.id === "string" && ENTRY_ID.test(payload.id) ? payload.id : null);
     recompute();
@@ -312,16 +319,49 @@ function askSpeakAsIfNewWriter() {
 
 // ------------------------------------------------------------------------------------------------ speak as
 
-/** GM: who the GM's own Discord voice speaks as (entry id), or null for the narrator (no focus). Local to this client. */
+/** GM: who the GM's own Discord voice speaks as (entry id), or null for the narrator (no focus). One choice per user:
+ *  it also goes to this user's other pages (the acting one may be another page: bughunt r5). */
 function speakAs(id = null) {
   if (!game.user.isGM) throw new Error("notPermitted");
   const next = typeof id === "string" && readStage().entries[id] ? id : null;
   if (next === mySpeakAs) return next;
   mySpeakAs = next;
   if (amWriter()) recompute();
-  else game.socket.emit(SOCKET, { t: "speakAs", id: next });
+  game.socket.emit(SOCKET, { t: "speakAs", id: next }); // the writer, and this user's other pages
   Hooks.callAll(`${HOOK}.speakAs`, next);
   return next;
+}
+
+/** A choice made on another page of this user. */
+function adoptSpeakAs(id) {
+  if (!game.user.isGM) return;
+  const next = typeof id === "string" && ENTRY_ID.test(id) && readStage().entries[id] ? id : null;
+  if (next === mySpeakAs) return;
+  mySpeakAs = next;
+  if (amWriter()) recompute();
+  Hooks.callAll(`${HOOK}.speakAs`, next);
+}
+
+// ------------------------------------------------------------------------------------------------ acting page
+
+let checking = null, checkAgain = false, recheck = null;
+/** Ask the tab election whether this page acts for its user; on a change, connect / disconnect and broadcast or stop. */
+function checkActing() {
+  if (checking) { checkAgain = true; return checking; }
+  clearTimeout(recheck); recheck = null;
+  checking = actingTab().catch(() => false).then((yes) => {
+    checking = null;
+    if (yes !== actingHere) {
+      actingHere = yes;
+      askSpeakAsIfNewWriter();
+      syncConnection();
+      recompute();
+    }
+    // a sibling page that closed without a word is only found by asking again (the election pings it then)
+    if (!yes && game.user.isGM && stageWriter()?.id === game.user.id) recheck = setTimeout(checkActing, RECHECK_MS);
+    if (checkAgain) { checkAgain = false; checkActing(); }
+  });
+  return checking;
 }
 
 // ------------------------------------------------------------------------------------------------ hooks
@@ -335,6 +375,7 @@ function onStageChanged(state) {
 
 function onUserConnected(user, connected) {
   if (!connected && user.id === recv.from) applyVoice([], null);
+  if (!actingHere) checkActing(); // the writer role may have come to this user
   askSpeakAsIfNewWriter();
   syncConnection();
   if (amWriter()) {
@@ -503,5 +544,7 @@ export function registerVoice() {
     Hooks.on(`${HOOK}.stageChanged`, onStageChanged);
     Hooks.on("userConnected", onUserConnected);
     syncConnection();
+    onTabsChanged(() => { if (isReady) checkActing(); });
+    checkActing();
   });
 }

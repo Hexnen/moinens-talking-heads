@@ -4,7 +4,7 @@ import { MODULE_ID, STAGE_SETTING, COMBAT_VIEWS } from "./constants.mjs";
 import { normalizeState, findSame, rememberedEmotion } from "./state.mjs";
 import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.mjs";
 import { registerWriter, stageOp, readStage, stageWriter } from "./writer.mjs";
-import { registerTabLeader } from "./tab-leader.mjs";
+import { registerTabLeader, actingTab } from "./tab-leader.mjs";
 import { registerStage } from "./stage.mjs";
 import { registerControls } from "./controls.mjs";
 import { registerVoice } from "./voice.mjs";
@@ -101,11 +101,13 @@ function seedFromLog() {
   refreshFocus();
 }
 
-/** Clear the cast when a different scene is activated (decision 2026-11-24). Only the writer acts. */
+/** Clear the cast when a different scene is activated (decision 2026-11-24). Only the writer acts, on its one acting
+ *  page (tab-leader.mjs): the hook fires on every page of the writer user (bughunt r5). */
 function onUpdateScene(scene, changes) {
   if (changes.active !== true) return;
   if (stageWriter()?.id !== game.user.id) return;
-  stageOp({ type: "clear" }).catch((e) => console.warn(`${MODULE_ID} | clear on scene change`, e));
+  actingTab().then((yes) => (yes ? stageOp({ type: "clear" }) : null))
+    .catch((e) => console.warn(`${MODULE_ID} | clear on scene change`, e));
 }
 
 /**

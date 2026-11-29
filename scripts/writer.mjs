@@ -8,7 +8,7 @@
 // the writer checks ownership, resolves the files itself and then runs an ordinary `set` here.
 import { MODULE_ID, STAGE_SETTING, QUERY_OP } from "./constants.mjs";
 import { applyOp, normalizeState } from "./state.mjs";
-import { siblingStaysSilent } from "./tab-leader.mjs";
+import { siblingStaysSilent, actingTab } from "./tab-leader.mjs";
 
 /** The designated writer, or null when nobody online may modify world settings. */
 export function stageWriter() {
@@ -52,6 +52,8 @@ export async function handleOpQuery(op, { user, timeout } = {}) {
   return applyHere(op);
 }
 
+let asked = Promise.resolve();
+
 /**
  * Change the stage from any GM client. Resolves with the operation's result; rejects with
  * "notPermitted" (not a GM), "noWriter" (nobody online can write) or the operation's error.
@@ -60,7 +62,15 @@ export async function stageOp(op) {
   if (!game.user.isGM) throw new Error("notPermitted");
   const writer = stageWriter();
   if (!writer) throw new Error("noWriter");
-  if (writer.id === game.user.id) return applyHere(op);
+  if (writer.id === game.user.id) {
+    // in call order: the election answers asynchronously, two ops of this page must still reach the queue in order
+    const turn = asked.then(() => actingTab());
+    asked = turn.catch(() => {});
+    if (await turn) return applyHere(op);
+    // the writer user on several pages: every write goes through the acting page's one queue (bughunt r5). A query to
+    // ourselves reaches every page of this user; only the acting page answers (handleOpQuery: siblingStaysSilent).
+    return writer.query(QUERY_OP, op, { timeout: 8000 });
+  }
   try {
     return await writer.query(QUERY_OP, op, { timeout: 8000 });
   } catch (err) {

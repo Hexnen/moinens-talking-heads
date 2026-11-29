@@ -239,7 +239,7 @@ export function schedule(show, { local = false } = {}) {
   // the run's start and end on THIS page's clock, fixed now: a table clock that jumps later (a server restart: wave 2
   // live QA F1) cannot move a run that is already scheduled, nor make busyMs() report the old run's hours
   const startPage = toPage(show.at), endPage = toPage(show.until);
-  const run = { show, local, timers: [], mounted: false, handle: null, root: null, startPage, endPage, images: payloadImages(show.kind, show.payload), stat: { id: show.id, kind: show.kind, local } };
+  const run = { show, local, timers: [], mounted: false, started: false, handle: null, root: null, startPage, endPage, images: payloadImages(show.kind, show.payload), stat: { id: show.id, kind: show.kind, local } };
   stat(run, "recvMs", Math.round(now - show.wrote));
   stat(run, "lateMs", Math.max(0, Math.round(plan.offset)));
   runs.set(show.id, run);
@@ -287,10 +287,10 @@ function mount(run) {
     // before the start, not in the show's first frames; a second animation on the same clock, over the first
     const pre = rasterPlan(ahead, lookOf(show.kind)?.rasterAheadMs, leadV16On());
     if (pre) { try { const b = root.animate([{ opacity: PRERASTER_OPACITY }, { opacity: PRERASTER_OPACITY }], { duration: pre.ms, delay: pre.from, fill: "none" }); b.startTime = startPage - ahead; } catch { /* no WAAPI */ } }
-    run.timers.push(setTimeout(() => { root.style.pointerEvents = ""; emit("start", show, tl.endMs); }, ahead));
+    run.timers.push(setTimeout(() => { root.style.pointerEvents = ""; run.started = true; emit("start", show, tl.endMs); }, ahead));
   }
   document.body.append(root);
-  run.root = root; run.mounted = true;
+  run.root = root; run.mounted = true; run.started = !premount;
   pauseDepth(true);
   addEscape();
   stat(run, "mountLateMs", Math.round(Math.max(0, offsetMs)));
@@ -333,13 +333,17 @@ export function finish(run, reason = "end") {
 }
 
 /** Skip here. mountedOnly (Escape, the skip key): only the show on screen, the one queued behind it still plays, the
- *  same as a click (review S9); else everything that plays or waits (spectacles switched off, api.spectacle.skip). */
+ *  same as a click (review S9); a premounted run still invisible in its lead is not on screen yet and is left alone
+ *  (bughunt r5); else everything that plays or waits (spectacles switched off, api.spectacle.skip). */
 export function skipLocal({ mountedOnly = false } = {}) {
   let any = false;
-  for (const run of [...runs.values()]) { if (mountedOnly && !run.mounted) continue; finish(run, "skipped"); any = true; }
+  for (const run of [...runs.values()]) { if (mountedOnly && !run.started) continue; finish(run, "skipped"); any = true; }
   return any;
 }
+/** A show is mounted here (also a premount still invisible in its lead: busy for warm-ups). */
 export const showing = () => [...runs.values()].some((r) => r.mounted);
+/** A show is visible here (past its start): what Escape and the skip key act on (bughunt r5). */
+export const onScreen = () => [...runs.values()].some((r) => r.started);
 
 /** ms until the end of what this seat plays or waits to play (0 = nothing). */
 export function busyMs() {
@@ -349,7 +353,7 @@ export function busyMs() {
 }
 
 function onKey(ev) {
-  if (ev.key !== "Escape" || !showing()) return;
+  if (ev.key !== "Escape" || !onScreen()) return;       // an invisible premount does not swallow Escape (bughunt r5)
   const t = ev.target;
   if (t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
   ev.preventDefault(); ev.stopImmediatePropagation();

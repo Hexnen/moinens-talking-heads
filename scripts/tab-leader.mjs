@@ -31,8 +31,8 @@ export class TabElection {
    * @param {string} o.user   this page's user id
    * @param {Function} o.emit (message) => void, to every other page
    */
-  constructor({ tab, born, user, emit, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, settleMs = SETTLE_MS, pingMs = PING_MS }) {
-    Object.assign(this, { tab, born, user, emit, now, setTimer, clearTimer, settleMs, pingMs });
+  constructor({ tab, born, user, emit, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, settleMs = SETTLE_MS, pingMs = PING_MS, onChange = () => {} }) {
+    Object.assign(this, { tab, born, user, emit, now, setTimer, clearTimer, settleMs, pingMs, onChange });
     this.peers = new Map(); // sibling page id -> born
     this.pings = new Map(); // nonce -> resolve(alive)
     this.helloAt = null;
@@ -56,10 +56,12 @@ export class TabElection {
     if (!msg || typeof msg !== "object" || typeof msg.t !== "string" || !msg.t.startsWith("tab:")) return;
     if (senderId !== this.user || msg.user !== this.user || typeof msg.tab !== "string" || msg.tab === this.tab) return;
     const born = Number(msg.born);
-    if (msg.t === "tab:bye") { this.peers.delete(msg.tab); return; }
+    if (msg.t === "tab:bye") { if (this.peers.delete(msg.tab)) this.onChange(); return; }
     if (!Number.isFinite(born)) return;
     if (msg.to !== undefined && msg.to !== this.tab) return; // addressed to a sibling
+    const known = this.peers.get(msg.tab) === born;
     this.peers.set(msg.tab, born);
+    if (!known) this.onChange(); // a new (or reloaded) sibling page: the acting page may have changed (bughunt r5)
     if (msg.t === "tab:hello") this.#say("tab:here", { to: msg.tab });
     else if (msg.t === "tab:ping") this.#say("tab:pong", { to: msg.tab, nonce: msg.nonce });
     else if (msg.t === "tab:pong") { const r = this.pings.get(msg.nonce); if (r) r(true); }
@@ -93,19 +95,25 @@ export class TabElection {
       const lead = leaderOf([{ tab: this.tab, born: this.born }, ...[...this.peers].map(([tab, born]) => ({ tab, born }))]);
       if (lead.tab === this.tab) return true;
       if (await this.ping(lead.tab)) return false;
-      if (this.peers.get(lead.tab) === lead.born) this.peers.delete(lead.tab); // gone (it would have answered)
+      if (this.peers.get(lead.tab) === lead.born) { this.peers.delete(lead.tab); this.onChange(); } // gone (it would have answered)
     }
   }
 }
 
 let election = null;
+const tabListeners = new Set();
+
+/** Call `fn` when this user's set of pages changes (a sibling page came, left or was found gone): whoever caches
+ *  actingTab() asks again then (bughunt r5: the voice bridge). */
+export function onTabsChanged(fn) { tabListeners.add(fn); }
+const tabsChanged = () => { for (const fn of tabListeners) { try { fn(); } catch (e) { console.warn("tab-leader listener", e); } } };
 
 /** Called once in init (game.socket and game.userId exist then; the page's other modules are not needed). */
 export function registerTabLeader() {
   if (election || !game.socket) return;
   election = new TabElection({
     tab: foundry.utils.randomID(16), born: Date.now(), user: game.userId,
-    emit: (m) => game.socket.emit(SOCKET, m)
+    emit: (m) => game.socket.emit(SOCKET, m), onChange: tabsChanged
   });
   game.socket.on(SOCKET, (m, senderId) => election.receive(m, senderId));
   game.socket.on("connect", () => election.hello()); // a reconnect: the siblings may have dropped this page
