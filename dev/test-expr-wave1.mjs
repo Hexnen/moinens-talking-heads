@@ -3,6 +3,7 @@
 // Node with Foundry, the canvas and ai-gen's save / batch / depth-run parts stubbed (pixels are synthetic pictures on a
 // key colour, so the real chroma cutout runs). NO network, NO key. Run from the module folder: node dev/test-expr-wave1.mjs
 import assert from "node:assert/strict";
+import { applyUpdate, ForcedDeletion, ForcedReplacement } from "./flag-merge.mjs";
 import { register } from "node:module";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -82,7 +83,7 @@ const confirms = [];
 let confirmAnswer = false;
 class AppV2 { constructor(o) { this.options = o; this.rendered = false; } render() { return this; } }
 globalThis.foundry = {
-  data: { fields: { NumberField: F, StringField: F, ObjectField: F, BooleanField: F, DataField: F, ArrayField: F, SchemaField: F }, operators: { ForcedReplacement: { create: (x) => x } } },
+  data: { fields: { NumberField: F, StringField: F, ObjectField: F, BooleanField: F, DataField: F, ArrayField: F, SchemaField: F }, operators: { ForcedReplacement, ForcedDeletion } },
   utils: { escapeHTML: (s) => String(s), getRoute: (p) => `/${p}`, debounce: (fn) => fn },
   applications: {
     api: { ApplicationV2: AppV2, DialogV2: { confirm: (o) => { confirms.push(o); return new Promise((r) => setTimeout(() => r(confirmAnswer), 30)); } } },
@@ -143,7 +144,7 @@ function makeActor({ key = "cyan", exprs = ["sad", "laugh"] } = {}) {
     getFlag: (m, k) => a.flags[m]?.[k],
     update: async (ch) => {
       if (a.failUpdate > 0) { a.failUpdate--; throw new Error("update refused"); }
-      for (const [k, v] of Object.entries(ch)) if (k === `flags.${MODULE_ID}.art`) a.flags[MODULE_ID].art = v;
+      applyUpdate(a, ch);   // Foundry merge: writeArt writes changed paths only (TH-6)
     }
   };
   actors.set(a.id, a);

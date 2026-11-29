@@ -38,7 +38,8 @@ function onRenderTracker(app, html) {
     const off = vsFlag(combat).off === true;
     const label = `${t("Tracker.Off")}: ${t(off ? "Tracker.OffOn" : "Tracker.OffOff")}`;
     const b = button(`inline-control combat-control icon mth-vs-off${off ? " active" : ""}`, off ? "fa-solid fa-ban" : "fa-solid fa-bolt", label, async () => {
-      try { await combat.setFlag(MODULE_ID, "vs", { ...vsFlag(combat), off: !(vsFlag(combat).off === true) }); } catch (e) { warnShow(e); }
+      // only the switch (cleanup TH-7): a whole-flag write from this page's copy could drop a playedAt the writer just set
+      try { await combat.setFlag(MODULE_ID, "vs.off", !(vsFlag(combat).off === true)); } catch (e) { warnShow(e); }
     });
     b.setAttribute("aria-pressed", String(off));
     begin.after(b);

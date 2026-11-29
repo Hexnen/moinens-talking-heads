@@ -5,6 +5,7 @@
 // only what the recipe asks for. The harness is test-expr-wave1.mjs's (Foundry, canvas and ai-gen stubbed).
 // NO network, NO key. Run from the module folder: node dev/test-expr-cast.mjs
 import assert from "node:assert/strict";
+import { applyUpdate, ForcedDeletion, ForcedReplacement } from "./flag-merge.mjs";
 import { register } from "node:module";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -84,7 +85,7 @@ const confirms = [];
 let confirmAnswer = false;
 class AppV2 { constructor(o) { this.options = o; this.rendered = false; } render() { return this; } }
 globalThis.foundry = {
-  data: { fields: { NumberField: F, StringField: F, ObjectField: F, BooleanField: F, DataField: F, ArrayField: F, SchemaField: F }, operators: { ForcedReplacement: { create: (x) => x } } },
+  data: { fields: { NumberField: F, StringField: F, ObjectField: F, BooleanField: F, DataField: F, ArrayField: F, SchemaField: F }, operators: { ForcedReplacement, ForcedDeletion } },
   utils: { escapeHTML: (s) => String(s), getRoute: (p) => `/${p}`, debounce: (fn) => fn },
   applications: {
     api: { ApplicationV2: AppV2, DialogV2: { confirm: (o) => { confirms.push(o); return new Promise((r) => setTimeout(() => r(confirmAnswer), 30)); } } },
@@ -145,7 +146,7 @@ function makeActor({ key = "cyan", exprs = ["sad", "laugh"] } = {}) {
     getFlag: (m, k) => a.flags[m]?.[k],
     update: async (ch) => {
       if (a.failUpdate > 0) { a.failUpdate--; throw new Error("update refused"); }
-      for (const [k, v] of Object.entries(ch)) if (k === `flags.${MODULE_ID}.art`) a.flags[MODULE_ID].art = v;
+      applyUpdate(a, ch);   // Foundry merge: writeArt writes changed paths only (TH-6)
     }
   };
   actors.set(a.id, a);
@@ -289,7 +290,7 @@ await test("#4: an anchor that is no longer the current one sends no strip / pos
   art.sets[SET].anchor.raw = `${SETDIR}/anchor.other_raw.png`;
   await a.update({ [`flags.${MODULE_ID}.art`]: art });
   const orig = a.update;
-  a.update = async (ch) => { const v = ch[`flags.${MODULE_ID}.art`]; if (v?.sets?.[SET]?.anchor) v.sets[SET].anchor.raw = `${SETDIR}/anchor.other_raw.png`; return orig(ch); };
+  a.update = async (ch) => { await orig(ch); const an = a.flags[MODULE_ID].art?.sets?.[SET]?.anchor; if (an) an.raw = `${SETDIR}/anchor.other_raw.png`; };
   await handler({ path: raw1, payload: { ...item.payload, r: "t5aaaa", canvas: CANVAS }, cost: 0.02, batch: { id: "recT5" } });
   a.update = orig;
   await tick(20);

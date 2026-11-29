@@ -25,6 +25,8 @@ import {
 import { kit, statusPillFor, kitSource, orderOf, runBlock, runModeOf } from "./kit.mjs";
 import { CUSTOM_ID, prefsFromRecipe, recipeFromPrefs, filterSelection, levelsOf, recipeKeys, SETTING_FIELDS, customBase } from "./recipe.mjs";
 import { registerReadiness } from "./readiness.mjs";
+import { stageWriter } from "../writer.mjs";
+import { actingTab } from "../tab-leader.mjs";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
@@ -105,10 +107,14 @@ function syncCustomSoon() {
     if (api) api.saveCustom(recipeFromPrefs(prefs())).catch((e) => console.warn(`${MODULE_ID} | recipe Własny`, e));
   }, 800);
 }
-/** First start with an ai-gen that has recipes: "Własny" is created from the saved workshop settings (once). */
-async function migrateCustom(api) {
+/** First start with an ai-gen that has recipes: "Własny" is created from the saved workshop settings (once). Exported for tests.
+ *  One executor (cleanup TH-10): the stage writer user (as every other duty of the module), on its one acting page
+ *  (tab-leader.mjs) - two pages of that GM would each write ai-gen's recipes, from two different browsers' prefs. */
+export async function migrateCustom(api) {
   const r = api?.recipes;
-  if (!game.user?.isGM || !r?.saveCustom || (game.users?.activeGM && !game.users.activeGM.isSelf)) return;
+  if (!game.user?.isGM || !r?.saveCustom) return;
+  if (game.users && stageWriter()?.id !== game.user.id) return;
+  if (!(await actingTab())) return;
   const cur = r.get(CUSTOM_ID);
   if (cur && Object.keys(cur.options?.[MODULE_ID] ?? {}).length) return;
   try { await r.saveCustom(recipeFromPrefs(prefs())); } catch (e) { console.warn(`${MODULE_ID} | recipe Własny`, e); }

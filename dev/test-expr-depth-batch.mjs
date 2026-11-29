@@ -3,6 +3,7 @@
 // run.mjs (runDepth) are replaced by recorders; their own logic is tested in ai-gen (dev/test-depth-gen-batch.mjs,
 // dev/test-depth-store.mjs). NO network, NO key. Run from the module folder: node dev/test-expr-depth-batch.mjs
 import assert from "node:assert/strict";
+import { applyUpdate, ForcedDeletion, ForcedReplacement } from "./flag-merge.mjs";
 import { register } from "node:module";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import path from "node:path";
@@ -39,7 +40,7 @@ globalThis.Hooks = {
 };
 globalThis.ui = { notifications: { info: (m) => notes.push(["info", m]), warn: (m) => notes.push(["warn", m]), error: (m) => notes.push(["error", m]) } };
 globalThis.foundry = {
-  data: { fields: { NumberField: F, StringField: F, ObjectField: F, BooleanField: F, DataField: F, ArrayField: F, SchemaField: F }, operators: { ForcedReplacement: { create: (x) => x } } },
+  data: { fields: { NumberField: F, StringField: F, ObjectField: F, BooleanField: F, DataField: F, ArrayField: F, SchemaField: F }, operators: { ForcedReplacement, ForcedDeletion } },
   utils: { escapeHTML: (s) => String(s), getRoute: (p) => `/${p}`, debounce: (fn) => fn },
   applications: { apps: { FilePicker: { implementation: { browse: async (_s, dir) => ({ files: [...files].filter((f) => f.startsWith(`${dir}/`)) }) } } } }
 };
@@ -78,7 +79,7 @@ function makeActor({ portrait = "worlds/invincible/portraits/rudy.webp" } = {}) 
   const a = {
     id: "rudy", uuid: "Actor.rudy", name: "Rudy", img: portrait, flags: { [MODULE_ID]: { art } },
     getFlag: (m, k) => a.flags[m]?.[k],
-    update: async (ch) => { for (const [k, v] of Object.entries(ch)) if (k === `flags.${MODULE_ID}.art`) a.flags[MODULE_ID].art = v; }
+    update: async (ch) => { applyUpdate(a, ch); }   // Foundry merge: writeArt writes changed paths only (TH-6)
   };
   actors.set(a.id, a);
   return a;

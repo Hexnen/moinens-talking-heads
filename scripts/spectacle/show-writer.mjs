@@ -50,7 +50,9 @@ async function opVs(op) {
     if (empty && op.auto) show = await write({ ...base, skip: true });                   // seats waiting for this VS hear "end" now
     else if (!payload.sides.heroes.length && !payload.sides.foes.length) throw new Error("emptyCast");
     else show = await write({ ...base, payload });
-    if (!(Number(flag.playedAt) > 0)) await combat.setFlag(MODULE_ID, "vs", { ...flag, playedAt: Date.now() });
+    // only the one key (cleanup TH-7): writing the whole flag from `flag` (read before the show was written) would put
+    // back an `off` another GM switched meanwhile
+    if (!(Number(flag.playedAt) > 0)) await combat.setFlag(MODULE_ID, "vs.playedAt", Date.now());
     return { ok: !show.skip, id: show.id, skip: show.skip, at: show.at };
   } finally { inFlight.delete(combat.id); }
 }
@@ -119,12 +121,26 @@ async function handleShowQuery(op, { user, timeout } = {}) {
   return applyHere(clean);
 }
 
+let asked = Promise.resolve();
+/**
+ * This page is a page of the writer user: run the op here only when this is the user's one acting page (tab-leader.mjs),
+ * else send it to that page (a query to our own user reaches every page of it; only the acting one answers, see
+ * handleShowQuery). Two pages of the writer must never each run their own write queue of the `spectacle` setting
+ * (cleanup TH-9, as stageOp in writer.mjs). The election answers asynchronously: ops of this page keep their call order.
+ */
+async function hereOrActingPage(op, writer) {
+  const turn = asked.then(() => actingTab());
+  asked = turn.catch(() => {});
+  if (await turn) return applyHere(op);
+  return writer.query(QUERY_SHOW, op, { timeout: 8000 });
+}
+
 /** Any GM: run a show operation on the writer. Rejects notPermitted / noWriter / writerSilent:<name> / the op's error. */
 export async function showOp(op) {
   if (!game.user.isGM) throw new Error("notPermitted");
   const writer = stageWriter();
   if (!writer) throw new Error("noWriter");
-  if (writer.id === game.user.id) return applyHere(op);
+  if (writer.id === game.user.id) return hereOrActingPage(op, writer);
   const silent = (e, who) => {
     if (!/time/i.test(String(e?.message))) return e;
     const err = new Error("writerSilent"); err.writer = who.name; return err;
@@ -136,7 +152,7 @@ export async function showOp(op) {
     const now = stageWriter();
     if (!now) throw new Error("noWriter");
     if (now.id === writer.id) throw e;
-    if (now.id === game.user.id) return applyHere(op);
+    if (now.id === game.user.id) return hereOrActingPage(op, now);
     try { return await now.query(QUERY_SHOW, op, { timeout: 8000 }); } catch (e2) { throw silent(e2, now); }
   }
 }

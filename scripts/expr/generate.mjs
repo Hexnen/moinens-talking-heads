@@ -23,6 +23,8 @@ import { chromaCutout, alphaCutout } from "./chroma.mjs";
 import { batchKindLabel, failuresByActor, countParts } from "./batch-ui.mjs";
 import { registerJobSource } from "./jobs-source.mjs";
 import { actingTab } from "../tab-leader.mjs";
+import { patchUpdate } from "../flag-patch.mjs";
+import { stageWriter } from "../writer.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId, exprBatchFailures, pendingKeys } from "./gen-plan.mjs";
 import {
@@ -556,8 +558,9 @@ const actorList = () => {
 export function requeuePendingDepth() {
   if (!game.user?.isGM) return 0;
   // one GM only: every GM client loads at start-up, and two of them would each pay for the same owed maps (bughunt r3);
-  // the same GM on two pages passes this per-user test on both: the caller asks actingTab() first (bughunt r4)
-  if (game.users?.activeGM && !game.users.activeGM.isSelf) return 0;
+  // the same GM on two pages passes this per-user test on both: the caller asks actingTab() first (bughunt r4). The one
+  // executor is the stage writer, as for every other duty of the module (cleanup TH-10; was game.users.activeGM)
+  if (game.users && stageWriter()?.id !== game.user.id) return 0;
   let n = 0;
   for (const actor of actorList()) {
     let owed = [];
@@ -712,13 +715,20 @@ function onBatchUpdate(rec) {
 // ------------------------------------------------------------------------------------------------ flag queue
 
 let chain = Promise.resolve();
-/** Read the actor's art fresh, change it (pure fn -> new art or null), save the WHOLE flag with _replace. Serialised. */
+/**
+ * Read the actor's art fresh, change it (pure fn -> new art or null), save it. Serialised on this page; the change is built
+ * when the write runs, not when it is queued. Only the paths that changed are written (scripts/flag-patch.mjs; cleanup
+ * TH-6): a whole-flag write from this page's copy would drop what another page / GM wrote to other keys meanwhile.
+ */
 export function writeArt(actor, change) {
   const run = chain.then(async () => {
     const fresh = game.actors.get(actor.id) ?? actor;
-    const next = change(normalizeArt(fresh.getFlag(MODULE_ID, "art")));
+    const raw = fresh.getFlag(MODULE_ID, "art");
+    const stored = raw === undefined ? undefined : structuredClone(raw);   // the change fn never sees (or edits) the stored copy
+    const next = change(normalizeArt(raw === undefined ? undefined : structuredClone(raw)));
     if (!next) return null;
-    await fresh.update({ [`flags.${MODULE_ID}.art`]: foundry.data.operators.ForcedReplacement.create(next) });
+    const upd = patchUpdate(`flags.${MODULE_ID}.art`, stored, next);
+    if (Object.keys(upd).length) await fresh.update(upd);
     return next;
   });
   chain = run.catch(() => {});

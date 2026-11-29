@@ -3,6 +3,7 @@
 // dev/test-expr-wave1.mjs: Foundry, the canvas and ai-gen's save / batch / depth-run parts are stubbed, the real
 // chroma / alpha cutout runs on synthetic pictures. NO network, NO key. Run from the module folder: node dev/test-expr-wave2.mjs
 import assert from "node:assert/strict";
+import { applyUpdate, ForcedDeletion, ForcedReplacement } from "./flag-merge.mjs";
 import { register } from "node:module";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -94,7 +95,7 @@ const confirms = [];
 let confirmAnswer = false;
 class AppV2 { constructor(o) { this.options = o; this.rendered = false; } render() { return this; } }
 globalThis.foundry = {
-  data: { fields: { NumberField: F, StringField: F, ObjectField: F, BooleanField: F, DataField: F, ArrayField: F, SchemaField: F }, operators: { ForcedReplacement: { create: (x) => x } } },
+  data: { fields: { NumberField: F, StringField: F, ObjectField: F, BooleanField: F, DataField: F, ArrayField: F, SchemaField: F }, operators: { ForcedReplacement, ForcedDeletion } },
   utils: { escapeHTML: (s) => String(s), getRoute: (p) => `/${p}`, debounce: (fn) => fn },
   applications: {
     api: { ApplicationV2: AppV2, DialogV2: { confirm: (o) => { confirms.push(o); return new Promise((r) => setTimeout(() => r(confirmAnswer), 30)); } } },
@@ -155,7 +156,7 @@ function makeActor({ key = "cyan", exprs = ["sad", "laugh"] } = {}) {
     getFlag: (m, k) => a.flags[m]?.[k],
     update: async (ch) => {
       if (a.failUpdate > 0) { a.failUpdate--; throw new Error("update refused"); }
-      for (const [k, v] of Object.entries(ch)) if (k === `flags.${MODULE_ID}.art`) a.flags[MODULE_ID].art = v;
+      applyUpdate(a, ch);   // Foundry merge: writeArt writes changed paths only (TH-6)
     }
   };
   actors.set(a.id, a);
@@ -319,9 +320,12 @@ await test("W2-L2: start-up re-queues owed maps once; a key already in a depth b
   const onlyC = [...actors.values()].filter((x) => x !== c);
   for (const x of onlyC) actors.delete(x.id);   // start-up sees this actor only
   try {
-    // bughunt r3: another GM is the active GM: this client does not re-order (that one does)
-    game.users = { activeGM: { isSelf: false } };
-    try { assert.equal(G.requeuePendingDepth(), 0, "not the active GM: no start-up re-order"); } finally { delete game.users; }
+    // bughunt r3: another GM is the stage writer (the module's one executor, TH-10): this client does not re-order (that one does)
+    game.users = { getDesignatedUser: () => ({ id: "otherGM" }) };
+    try { assert.equal(G.requeuePendingDepth(), 0, "not the stage writer: no start-up re-order"); } finally { delete game.users; }
+    // ... and an active GM that is not the stage writer (the old activeGM test) no longer decides it
+    game.users = { activeGM: { isSelf: false }, getDesignatedUser: () => game.user };
+    try { assert.equal(G.requeuePendingDepth(), 2, "the stage writer re-orders"); } finally { delete game.users; }
     assert.equal(G.requeuePendingDepth(), 2);
     await G.flushDepthQueue("");
     assert.equal(seen.submits.length, 1);
@@ -505,6 +509,41 @@ await test("native alpha: an expression and a pose that came back transparent ar
   assert.match(img, /na2na2\.png$/);
   assert.equal(artOf(a).introPose, img);
   assert.equal(artOf(a).introPoseGen.raw, praw);
+});
+
+// ================================================================= cleanup TH-6 (P2) and TH-10
+await test("TH-6: writeArt writes only the changed paths: another page's write to other keys, landing first, survives", async () => {
+  const a = makeActor();
+  const orig = a.update;
+  const sent = [];
+  // another page (a second tab of the GM, another GM) writes the display name; its write reaches the server just before ours
+  a.update = async (ch) => { sent.push(ch); applyUpdate(a, { [`flags.${MODULE_ID}.art.displayName`]: "Remote" }); return orig(ch); };
+  await G.writeArt(a, (art) => putExpression(art, "smile", { img: `${SETDIR}/smile.p6.png`, keyed: `${SETDIR}/smile.p6_key.png`, raw: `${SETDIR}/smile.p6_raw.png`, depth: "", level: 2, at: 9100, anchorAt: 1000 }));
+  a.update = orig;
+  assert.equal(artOf(a).displayName, "Remote", "the other page's key is kept (a whole-flag write would drop it)");
+  assert.equal(artOf(a).sets[SET].items.smile.img, `${SETDIR}/smile.p6.png`);
+  assert.equal(sent.length, 1);
+  assert.ok(Object.keys(sent[0]).every((k) => k.startsWith(`flags.${MODULE_ID}.art.sets.`)), `only set paths written: ${Object.keys(sent[0])}`);
+  // a change that removes something deletes exactly that (ForcedDeletion), the stored flag ends equal to the change's result
+  const before = artOf(a);
+  const next = await G.writeArt(a, (art) => { const n = structuredClone(art); delete n.displayName; return n; });
+  assert.equal(artOf(a).displayName, undefined);
+  assert.deepEqual(artOf(a), next);
+  assert.deepEqual({ ...artOf(a), displayName: "Remote" }, before);
+});
+
+await test("TH-10: the Własny migration runs on the stage writer's acting page only (not by activeGM)", async () => {
+  const { migrateCustom } = await import("../scripts/expr/workshop.mjs");
+  const saved = [];
+  const api = { recipes: { saveCustom: async (r) => { saved.push(r); }, get: () => null } };
+  game.users = { activeGM: game.user, getDesignatedUser: () => ({ id: "otherGM" }) };
+  try { await migrateCustom(api); } finally { delete game.users; }
+  assert.equal(saved.length, 0, "another user is the stage writer: no migration here, although this user is activeGM");
+  game.users = { activeGM: { isSelf: false }, getDesignatedUser: () => game.user };
+  try { await migrateCustom(api); } finally { delete game.users; }
+  assert.equal(saved.length, 1, "the stage writer migrates (its acting page: actingTab is true without an election)");
+  const src = (await import("node:fs")).readFileSync(new URL("../scripts/expr/workshop.mjs", import.meta.url), "utf8");
+  assert.match(src, /export async function migrateCustom[\s\S]{0,300}stageWriter\(\)\?\.id !== game\.user\.id\) return;\s*if \(!\(await actingTab\(\)\)\) return;/);
 });
 
 console.log(`${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);

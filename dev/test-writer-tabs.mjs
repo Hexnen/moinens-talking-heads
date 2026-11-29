@@ -51,6 +51,27 @@ await test("ops of one page keep their order although the election answers late 
   assert.deepEqual(order, ["hidden", "thumbs"]);
 });
 
+await test("cleanup TH-9: a hand-over that makes this user the writer still goes through its acting page (not written on a sibling page)", async () => {
+  const keep = game.users.getDesignatedUser;
+  let designated;
+  const B = { id: "gmB", query: async () => { designated = me; throw new Error("notWriter"); } };
+  designated = B; game.users.getDesignatedUser = () => designated;
+  globalThis.__acting = false; wrote = 0; sent.length = 0;
+  try {
+    const r = await W.stageOp({ type: "combatView", view: "full" });
+    assert.equal(r.via, "query"); assert.equal(wrote, 0, "this page is not the acting one: no write here");
+    assert.deepEqual(sent, [["moinens-talking-heads.op", "combatView"]]);
+  } finally { game.users.getDesignatedUser = keep; globalThis.__acting = true; }
+});
+
+await test("cleanup TH-9: showOp (show-writer.mjs) asks the election like stageOp, in call order, on both paths", () => {
+  const src = readFileSync(new URL("../scripts/spectacle/show-writer.mjs", import.meta.url), "utf8");
+  assert.match(src, /async function hereOrActingPage\(op, writer\) \{\s*const turn = asked\.then\(\(\) => actingTab\(\)\);[\s\S]{0,120}if \(await turn\) return applyHere\(op\);\s*return writer\.query\(QUERY_SHOW, op/);
+  assert.match(src, /if \(writer\.id === game\.user\.id\) return hereOrActingPage\(op, writer\);/);
+  assert.match(src, /if \(now\.id === game\.user\.id\) return hereOrActingPage\(op, now\);/);
+  assert.doesNotMatch(src.slice(src.indexOf("export async function showOp")), /return applyHere\(op\)/);
+});
+
 await test("the scene-change clear asks the election first (module.mjs)", () => {
   const src = readFileSync(new URL("../scripts/module.mjs", import.meta.url), "utf8");
   assert.match(src, /function onUpdateScene[\s\S]{0,400}actingTab\(\)\.then\(\(yes\) => \(yes \? stageOp\(\{ type: "clear" \}\) : null\)\)/);

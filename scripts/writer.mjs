@@ -53,6 +53,16 @@ export async function handleOpQuery(op, { user, timeout } = {}) {
 }
 
 let asked = Promise.resolve();
+/** A page of the writer user: apply here only on the user's one acting page, else send the op to that page. */
+async function hereOrActingPage(op, writer) {
+  // in call order: the election answers asynchronously, two ops of this page must still reach the queue in order
+  const turn = asked.then(() => actingTab());
+  asked = turn.catch(() => {});
+  if (await turn) return applyHere(op);
+  // the writer user on several pages: every write goes through the acting page's one queue (bughunt r5). A query to
+  // ourselves reaches every page of this user; only the acting page answers (handleOpQuery: siblingStaysSilent).
+  return writer.query(QUERY_OP, op, { timeout: 8000 });
+}
 
 /**
  * Change the stage from any GM client. Resolves with the operation's result; rejects with
@@ -62,15 +72,7 @@ export async function stageOp(op) {
   if (!game.user.isGM) throw new Error("notPermitted");
   const writer = stageWriter();
   if (!writer) throw new Error("noWriter");
-  if (writer.id === game.user.id) {
-    // in call order: the election answers asynchronously, two ops of this page must still reach the queue in order
-    const turn = asked.then(() => actingTab());
-    asked = turn.catch(() => {});
-    if (await turn) return applyHere(op);
-    // the writer user on several pages: every write goes through the acting page's one queue (bughunt r5). A query to
-    // ourselves reaches every page of this user; only the acting page answers (handleOpQuery: siblingStaysSilent).
-    return writer.query(QUERY_OP, op, { timeout: 8000 });
-  }
+  if (writer.id === game.user.id) return hereOrActingPage(op, writer);
   try {
     return await writer.query(QUERY_OP, op, { timeout: 8000 });
   } catch (err) {
@@ -79,7 +81,8 @@ export async function stageOp(op) {
     const now = stageWriter();
     if (!now) throw new Error("noWriter");
     if (now.id === writer.id) throw err;
-    return now.id === game.user.id ? applyHere(op) : now.query(QUERY_OP, op, { timeout: 8000 });
+    // the role came to this user: still only its acting page applies (cleanup TH-9)
+    return now.id === game.user.id ? hereOrActingPage(op, now) : now.query(QUERY_OP, op, { timeout: 8000 });
   }
 }
 

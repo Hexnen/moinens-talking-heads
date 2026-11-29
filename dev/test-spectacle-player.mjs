@@ -4,11 +4,18 @@
 //   node dev/test-spectacle-player.mjs
 import assert from "node:assert/strict";
 import { register } from "node:module";
+import { applyUpdate } from "./flag-merge.mjs";
 
 register("data:text/javascript," + encodeURIComponent(`
 export async function resolve(spec, ctx, next) {
   if (/(^|\\/)stage\\.mjs$/.test(spec) && ctx.parentURL && /\\/scripts\\/spectacle\\//.test(ctx.parentURL))
     return { url: "data:text/javascript,export const stageDebug = () => null;", shortCircuit: true };
+  // the page election: globalThis.__acting (default true = this is the writer user's acting page, as with no election)
+  if (/(^|\\/)tab-leader\\.mjs$/.test(spec)) return { url: "data:text/javascript," + encodeURIComponent(\`
+    export const actingTab = () => Promise.resolve(globalThis.__acting ?? true);
+    export async function siblingStaysSilent() { if (!(globalThis.__acting ?? true)) throw new Error("otherTab"); return false; }
+    export function onTabsChanged() {}
+    export function registerTabLeader() {}\`), shortCircuit: true };
   return next(spec, ctx);
 }`));
 
@@ -75,6 +82,8 @@ globalThis.foundry = {
   documents: { Combatant: class {}, TokenDocument: class {}, Actor: class {} }
 };
 const combats = new Map();
+/** combat.setFlag as Foundry does it: the key may be a dot path, objects merge into the stored flag (getFlag(m, k) = flags[k]). */
+const flagSetter = (flags) => async (m, k, v) => { applyUpdate(flags, { [k]: v }); };
 globalThis.game = {
   user: me,
   users: { getDesignatedUser: (fn) => (fn(me) ? me : null) },
@@ -206,7 +215,7 @@ await test("S11: the bitmap cache holds a byte budget, not just a count; evicted
 await test("S10: the automatic VS during a technical break is not used up (no write, no playedAt)", async () => {
   W.registerShowWriter();
   const flags = {};
-  const setFlag = async (m, k, v) => { flags[k] = v; };
+  const setFlag = flagSetter(flags);
   const combat = { id: "C7", round: 1, scene: { id: "S1" }, active: true, combatants: { contents: [] }, getFlag: (m, k) => flags[k], setFlag };
   combats.set(combat.id, combat);
   const upd = [...hooks.values()].filter((h) => h.n === "updateCombat").map((h) => h.f);
@@ -223,7 +232,7 @@ await test("S10: the automatic VS during a technical break is not used up (no wr
 
 await test("bughunt r3: the writer user on two pages: only the page that issued the round change writes the automatic VS", async () => {
   const flags = {};
-  const combat = { id: "C10", round: 1, scene: { id: "S1" }, active: true, combatants: { contents: [] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } };
+  const combat = { id: "C10", round: 1, scene: { id: "S1" }, active: true, combatants: { contents: [] }, getFlag: (m, k) => flags[k], setFlag: flagSetter(flags) };
   combats.set(combat.id, combat);
   const of = (n) => [...hooks.values()].filter((h) => h.n === n).map((h) => h.f);
   for (const f of of("createCombat")) f({ id: "C10", round: 0 });
@@ -242,7 +251,7 @@ await test("bughunt r3: the writer user on two pages: only the page that issued 
 
 await test("bughunt r4: a round change issued by another user is acted on by the writer's acting page (tab-leader; one page here)", async () => {
   const flags = {};
-  const combat = { id: "C11", round: 1, scene: { id: "S1" }, active: true, combatants: { contents: [] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } };
+  const combat = { id: "C11", round: 1, scene: { id: "S1" }, active: true, combatants: { contents: [] }, getFlag: (m, k) => flags[k], setFlag: flagSetter(flags) };
   combats.set(combat.id, combat);
   const of = (n) => [...hooks.values()].filter((h) => h.n === n).map((h) => h.f);
   for (const f of of("createCombat")) f({ id: "C11", round: 0 });
@@ -287,7 +296,7 @@ await test("S7: with vsNames off the writer's payload carries no names", async (
   const mk = (name, disposition, owned) => Object.assign(Object.create(Ct.prototype), { id: `cb${name}`, name, hidden: false, initiative: 1, token: { id: `t${name}`, name, disposition, hidden: false, texture: { src: "t.webp" }, actorLink: true, getFlag: () => null },
     actor: { id: `a${name}`, type: "npc", hasPlayerOwner: owned, img: "", prototypeToken: { texture: { src: "t.webp" }, name }, getFlag: () => null }, getFlag: () => null });
   const flags = {};
-  const combat = { id: "C8", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [mk("Heroname", 1, true), mk("Villainname", -1, false)] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } };
+  const combat = { id: "C8", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [mk("Heroname", 1, true), mk("Villainname", -1, false)] }, getFlag: (m, k) => flags[k], setFlag: flagSetter(flags) };
   combats.set(combat.id, combat);
   const res = await W.showOp({ type: "vs", combatId: "C8", force: true });
   assert.ok(res.ok, JSON.stringify(res));
@@ -309,7 +318,7 @@ await test("S1: through the real adapter and writer, a disguised combatant's art
     token: { id: "tH", name: "Mark", disposition: 1, hidden: false, texture: { src: "t/m.webp" }, actorLink: true, getFlag: () => null },
     actor: { id: "aH", type: "superhero", hasPlayerOwner: true, img: "", prototypeToken: { texture: { src: "t/m.webp" }, name: "Mark" }, getFlag: () => null }, getFlag: () => null });
   const flags = {};
-  combats.set("C9", { id: "C9", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [hero, foe] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } });
+  combats.set("C9", { id: "C9", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [hero, foe] }, getFlag: (m, k) => flags[k], setFlag: flagSetter(flags) });
   await W.showOp({ type: "vs", combatId: "C9", force: true });
   const vsJson = JSON.stringify(settings.get(KEY).payload);
   assert.ok(vsJson.includes("Mysterious Stranger"), vsJson);
@@ -335,7 +344,7 @@ await test("wave 2 T1: a renamed TOKEN (same texture) masks the VS card; an intr
     token: { id: "tH2", name: "Mark", disposition: 1, hidden: false, texture: { src: "t/m.webp" }, actorLink: true, getFlag: () => null },
     actor: { id: "aH2", type: "superhero", hasPlayerOwner: true, img: "", prototypeToken: { texture: { src: "t/m.webp" }, name: "Mark" }, getFlag: () => null }, getFlag: () => null });
   const flags = {};
-  combats.set("C10", { id: "C10", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [hero, foe] }, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } });
+  combats.set("C10", { id: "C10", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [hero, foe] }, getFlag: (m, k) => flags[k], setFlag: flagSetter(flags) });
   await W.showOp({ type: "vs", combatId: "C10", force: true });
   const vsJson = JSON.stringify(settings.get(KEY).payload);
   assert.ok(vsJson.includes("Mysterious Stranger"), vsJson);
@@ -429,7 +438,7 @@ await test("F1: after a restart the writer schedules from now, the stale queue i
   const api = idx.spectacleApi();
   P.registerLook("vs", look); P.registerLook("intro", look);   // registerSpectacle (S7) put the real looks back
   const flags = {};
-  const combat = { id: "C11", round: 0, scene: { id: "S1" }, active: true, combatants: combats.get("C8").combatants, getFlag: (m, k) => flags[k], setFlag: async (m, k, v) => { flags[k] = v; } };
+  const combat = { id: "C11", round: 0, scene: { id: "S1" }, active: true, combatants: combats.get("C8").combatants, getFlag: (m, k) => flags[k], setFlag: flagSetter(flags) };
   combats.set("C11", combat);
   oldRun();
   write({ kind: "intro", sceneId: "S1", payload: intro });
@@ -542,6 +551,49 @@ await test("bughunt r5: Escape / skip key in an invisible premount lead are not 
     pressEscape();
     assert.deepEqual(ids(), [], "Escape skips the visible show");
   } finally { P.registerLook("intro", look); clean(); }
+});
+
+await test("cleanup TH-7: the writer's playedAt write names only that key: an `off` another GM switched meanwhile survives", async () => {
+  const Ct = foundry.documents.Combatant;
+  const mk = (name, disposition, owned) => Object.assign(Object.create(Ct.prototype), { id: `cb${name}`, name, hidden: false, initiative: 1, token: { id: `t${name}`, name, disposition, hidden: false, texture: { src: "t.webp" }, actorLink: true, getFlag: () => null },
+    actor: { id: `a${name}`, type: "npc", hasPlayerOwner: owned, img: "", prototypeToken: { texture: { src: "t.webp" }, name }, getFlag: () => null }, getFlag: () => null });
+  const flags = { vs: { off: false } };
+  const keys = [];
+  const set = flagSetter(flags);
+  const combat = { id: "C12", round: 0, scene: { id: "S1" }, active: true, combatants: { contents: [mk("H", 1, true), mk("V", -1, false)] }, getFlag: (m, k) => flags[k],
+    setFlag: async (m, k, v) => { keys.push(k); return set(m, k, v); } };
+  combats.set(combat.id, combat);
+  const gs = game.settings.set;
+  // another GM switches the automatic VS off while the writer writes the show (after the writer read the flag)
+  game.settings.set = async (m, k, v) => { if (k === "spectacle") flags.vs.off = true; return gs(m, k, v); };
+  try { assert.ok((await W.showOp({ type: "vs", combatId: "C12", force: true })).ok); } finally { game.settings.set = gs; }
+  assert.deepEqual(keys, ["vs.playedAt"]);
+  assert.ok(flags.vs.playedAt > 0);
+  assert.equal(flags.vs.off, true, "the switch is not put back from the writer's old copy");
+  // the tracker switch writes only `off`
+  const src = (await import("node:fs")).readFileSync(new URL("../scripts/spectacle/vs-controls.mjs", import.meta.url), "utf8");
+  assert.match(src, /combat\.setFlag\(MODULE_ID, "vs\.off", !\(vsFlag\(combat\)\.off === true\)\)/);
+  assert.doesNotMatch(src, /setFlag\(MODULE_ID, "vs", \{/);
+  clean();
+});
+
+await test("cleanup TH-9: the writer user on two pages: showOp on the page that does not act sends the op to the acting page, writes nothing", async () => {
+  const sent = [];
+  me.query = async (q, op) => { sent.push([q, op.type]); return { ok: true, via: "query" }; };
+  const w0 = writes.length;
+  globalThis.__acting = false;
+  try {
+    assert.deepEqual(await W.showOp({ type: "logo" }), { ok: true, via: "query" });
+    assert.deepEqual(sent, [["moinens-talking-heads.show", "logo"]]);
+    assert.equal(writes.length, w0, "no write of the spectacle setting on this page");
+    // the acting page applies it itself
+    globalThis.__acting = true;
+    const r = await W.showOp({ type: "logo" });
+    assert.ok(r.ok && r.id, JSON.stringify(r));
+    assert.equal(sent.length, 1);
+    assert.equal(writes.length, w0 + 1);
+  } finally { globalThis.__acting = undefined; delete me.query; }
+  clean();
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);
