@@ -14,7 +14,8 @@ import { sync } from "./shared/sync/index.mjs";
 import { MODULE_ID } from "./constants.mjs";
 
 export const STAGE_ROLE = "stage";
-export const ROLES = Object.freeze({ op: STAGE_ROLE, show: "stage.show", expr: "stage.expr" });
+// "set" shares the "op" role, so it shares op's queue on the writer: ops and sets of one page keep their order
+export const ROLES = Object.freeze({ op: STAGE_ROLE, set: STAGE_ROLE, show: "stage.show", expr: "stage.expr" });
 /** How long a caller waits for the writer (ms); the library adds its own guard after it. */
 export const WRITER_TIMEOUT = 8000;
 const WRITER_POLICY = { designated: (u) => !!u.hasPermission?.("SETTINGS_MODIFY") };
@@ -41,9 +42,13 @@ export const isWriterUser = () => { const id = writerId(); return !!id && id ===
 export const stageWriter = () => { const id = writerId(); return id ? game.users?.get?.(id) ?? { id } : null; };
 
 /** Register a writer-side query handler (every client, in init). fn(data, {sender, requestId, local}). queue: false =
- *  not in the role's queue (the expression handler waits in its per-user throttle and writes through the stage queue). */
-export function handleWriter(name, fn, { auth, queue = true } = {}) {
-  th().rpc.handle(name, fn, { role: ROLES[name], auth, queue });
+ *  not in the role's queue (the expression handler waits in its per-user throttle and writes through the stage queue).
+ *  idempotent (moinen-sync 0.2.0, D17): running it twice does no harm (absolute values, nothing added). Only then may a
+ *  request whose acting page died or reloaded mid-run run again on the sibling that takes over (else "interrupted"), and
+ *  only then is a timeout retried at a new writer. Marked: "set" and "expr" (absolute patches). NOT "op" (its show adds
+ *  an entry with a new id, its hide answers noEntry the second time) and NOT "show" (plays a spectacle, stamps playedAt). */
+export function handleWriter(name, fn, { auth, queue = true, idempotent = false } = {}) {
+  th().rpc.handle(name, fn, { role: ROLES[name], auth, queue, idempotent });
 }
 /** Ask the writer (the writer's acting page runs it locally). Rejects with the handler's error or a library code:
  *  noWriter, notWriter, notPermitted, timeout, ... */

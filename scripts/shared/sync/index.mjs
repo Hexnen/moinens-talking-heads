@@ -9,6 +9,8 @@
 //     S.bus.on("fx", (body, {sender}) => ..., {from: "gm"});
 //   });
 //   const S = sync("my-module");  S.page.acting(); S.role.isMine("writer"); await S.rpc.ask("op", {...}); S.bus.emit("fx", {...});
+//   stage 1b: S.docWrite (S5), S.worldStore(key, {ops}) (S6, in init), S.lease(doc, path) (S7), S.formBaseline(read) (S8),
+//   S.settings (S9), S.scope / S.latestOnly / S.refShared / S.sceneGuard (S10), S.replay / S.canSee (S11).
 //
 // Several modules carry copies: every copy registers in globalThis.MoinenSync.copies when its file loads; the first sync() call
 // (in init or later: all esmodules are loaded by then) picks ONE copy by registry.mjs's rule and that copy builds the page
@@ -20,7 +22,11 @@ import { foundryIO } from "./foundry-io.mjs";
 import { chooseCopy, carrierOf, moduleOf } from "./registry.mjs";
 import { makeTrace } from "./trace.mjs";
 
-export { VERSION, STAMP, createSync, createModule, createPage };
+import { formBaseline } from "./form-baseline.mjs";
+import { latestOnly, refShared } from "./scope.mjs";
+import { canSee, mulberry32 } from "./replay.mjs";
+
+export { VERSION, STAMP, createSync, createModule, createPage, formBaseline, latestOnly, refShared, canSee, mulberry32 };
 
 const REG = (globalThis.MoinenSync ??= { copies: [], handles: new Map(), page: null, io: null, build: null });
 REG.trace ??= makeTrace();

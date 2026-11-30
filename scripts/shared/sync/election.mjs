@@ -21,16 +21,24 @@
 //                          is told so and rejoins as a NEW page (load time = now). The role never flips back to it, so a stale
 //                          leader cannot resume a duty that its sibling took over (bughunt R5-01/R5-04: a lease without liveness).
 // The acting page is the OLDEST live page (born, then id); a page opened or reloaded later never takes over.
+// Stale pages (stage 1b D19) rank after every fresh one. A page is stale after a socket REconnect: Foundry does not reload
+// it when the gap was under 5 s (client/game.mjs:530-536 [K]) and nothing resends the document and setting broadcasts it
+// missed meanwhile (socket.io gives the new connection nothing of the old one [W]), so its copy of the world may be old
+// until a reload. Its messages carry `stale: true`; it acts only when no fresh sibling is alive.
 // Hidden pages answer at once: messages, not their (throttled) timers, carry liveness [W: browsers do not throttle socket events].
 
 export const SETTLE_MS = 1500;
 export const PING_MS = 2000;
 export const WATCH_MS = 5000;
+export const CONFIRM_MS = 250;
 
-/** The acting page among [{id, born}]: the oldest, ties by id. */
+/** The acting page among [{id, born, stale}]: a fresh page before a stale one (stage 1b D19), then the oldest, ties by id. */
 export function leaderOf(pages) {
   let best = null;
-  for ( const p of pages ) if ( !best || p.born < best.born || (p.born === best.born && p.id < best.id) ) best = p;
+  const rank = (p) => (p.stale ? 1 : 0);
+  for ( const p of pages ) {
+    if ( !best || rank(p) < rank(best) || (rank(p) === rank(best) && (p.born < best.born || (p.born === best.born && p.id < best.id))) ) best = p;
+  }
   return best;
 }
 
@@ -50,6 +58,7 @@ export class PageElection {
     this.peers = new Map();    // sibling id -> { born, seen }
     this.dropped = new Map();  // sibling id declared dead -> { born, at }
     this.pings = new Map();    // nonce -> done(alive)
+    this.pingTo = new Map();   // nonce -> the pinged sibling's id
     this.helloAt = null;
     this.waiters = [];
     this.nonce = 0;
@@ -58,13 +67,18 @@ export class PageElection {
     this.ver = 0;              // bumped on every change of the page set
     this.dirty = true;         // the page set changed since the last onChange
     this.resolving = null;
+    this.confirming = null;
+    this.confirmed = null;     // {ver, at} of the last successful confirm()
     this.watch = null;
     this.stopped = false;
+    this.stale = false;        // reconnected since load: its world copy may lack missed broadcasts (D19)
+    this.connects = 0;         // socket reconnects since load: what was sent to this page in between is lost (F18)
+    this.byeWait = new Map();  // sibling id -> when its fast (BroadcastChannel) bye came, until its socket bye follows
   }
 
   #say(t, extra = {}) {
     if ( this.stopped && t !== "bye" ) return;
-    this.emit({ ms: "page", t, user: this.user, id: this.id, born: this.born, ...extra });
+    this.emit({ ms: "page", t, user: this.user, id: this.id, born: this.born, ...(this.stale ? { stale: true } : {}), ...extra });
   }
   #log(kind, extra = {}) { this.trace?.push({ page: this.id, kind: `page.${kind}`, ...extra }); }
 
@@ -99,6 +113,16 @@ export class PageElection {
     if ( this.stopped ) return;
     this.dropped.clear();
     if ( this.helloAt === null ) return this.start();
+    this.connects++;
+    if ( !this.stale ) {
+      // D19: what it missed while cut off is not resent: rejoin as a stale page (a fresh sibling acts from now on)
+      this.stale = true;
+      this.born = Math.max(this.now(), this.born + 1);
+      this.#log("stale", { born: this.born });
+      this.#say("hello");
+      this.#changed("stale");
+      return;
+    }
     this.#say("hello");
   }
 
@@ -127,12 +151,20 @@ export class PageElection {
   }
 
   /** A protocol message; `senderId` is the user id the server stamped on it (F3). */
-  receive(msg, senderId) {
+  receive(msg, senderId, { local = false } = {}) {
     if ( this.stopped || !msg || typeof msg !== "object" || msg.ms !== "page" || typeof msg.t !== "string" ) return;
     if ( senderId !== this.user || msg.user !== this.user || typeof msg.id !== "string" || msg.id === this.id ) return;
     if ( msg.to !== undefined && msg.to !== this.id ) return;   // addressed to a sibling
     if ( msg.t === "bye" ) {
-      if ( this.peers.delete(msg.id) ) this.#changed("bye", { from: msg.id });
+      // the fast bye (BroadcastChannel, `local`) overtakes what the page sent on the socket before it: confirm() waits for
+      // the socket bye too, so a sibling's last "run"/"ran" (rpc, D17) has arrived before this page takes its work over
+      if ( local && this.peers.has(msg.id) ) this.byeWait.set(msg.id, this.now());
+      else if ( !local ) this.byeWait.delete(msg.id);
+      if ( this.peers.delete(msg.id) ) {
+        // a ping to it in flight (an acting check, a confirm) ends now: waiting out pingMs would keep this page from acting
+        for ( const [nonce, to] of this.pingTo ) if ( to === msg.id ) this.pings.get(nonce)?.(false);
+        this.#changed("bye", { from: msg.id });
+      }
       return;
     }
     if ( msg.t === "gone" ) { if ( Number(msg.of) === this.born ) this.#reborn(msg.id); return; }   // stale verdicts on an older load time are ignored
@@ -145,8 +177,9 @@ export class PageElection {
     }
     if ( d ) this.dropped.delete(msg.id);
     const p = this.peers.get(msg.id);
-    this.peers.set(msg.id, { born, seen: this.now() });
-    if ( !p || p.born !== born ) this.#changed("peer", { from: msg.id, born });
+    const stale = msg.stale === true;
+    this.peers.set(msg.id, { born, seen: this.now(), stale });
+    if ( !p || p.born !== born || p.stale !== stale ) this.#changed("peer", { from: msg.id, born });
     if ( msg.t === "hello" ) {
       this.#say("here", { to: msg.id });
       if ( typeof msg.prev === "string" && msg.prev !== this.id && this.peers.has(msg.prev) ) this.#probe(msg.prev);
@@ -200,11 +233,12 @@ export class PageElection {
     return new Promise((resolve) => {
       const done = (alive) => {
         if ( !this.pings.has(nonce) ) return;
-        this.pings.delete(nonce); this.clearTimer(timer); this.clearTimer(again); resolve(alive);
+        this.pings.delete(nonce); this.pingTo.delete(nonce); this.clearTimer(timer); this.clearTimer(again); resolve(alive);
       };
       const timer = this.setTimer(() => done(false), this.pingMs);
       const again = this.setTimer(() => { if ( this.pings.has(nonce) ) this.#say("ping", { to, nonce }); }, this.pingMs / 2);
       this.pings.set(nonce, done);
+      this.pingTo.set(nonce, to);
       this.#say("ping", { to, nonce });
     });
   }
@@ -219,7 +253,7 @@ export class PageElection {
     for ( ;; ) {
       if ( this.stopped ) return this.#set(false);
       const ver = this.ver;
-      const lead = leaderOf([{ id: this.id, born: this.born }, ...[...this.peers].map(([id, p]) => ({ id, born: p.born }))]);
+      const lead = leaderOf([{ id: this.id, born: this.born, stale: this.stale }, ...[...this.peers].map(([id, p]) => ({ id, born: p.born, stale: p.stale }))]);
       let acting;
       if ( lead.id === this.id ) acting = true;
       else if ( await this.ping(lead.id) ) acting = false;
@@ -244,6 +278,48 @@ export class PageElection {
     return acting;
   }
 
+  /**
+   * Is this page STILL the acting page, checked with a round trip to every sibling right now (not the last decision)?
+   * For work that must not run twice (rpc requests a sibling may take over: stage 1b D17). A page that was frozen or cut off
+   * learns here that a sibling declared it gone: the sibling answers the ping with "gone" (never a pong), which reaches this
+   * page before anything else from that sibling (one link, FIFO), so the page is reborn as the youngest and answers false.
+   * A sibling that answers nothing within pingMs is dropped (the same verdict as everywhere else). A success stays good for
+   * CONFIRM_MS of this page's clock while the page set is unchanged: a freeze moves the clock on, so it never outlives one.
+   */
+  async confirm() {
+    if ( this.stopped ) return false;
+    await this.settled();
+    // a sibling that said bye on the BroadcastChannel: wait (at most pingMs) for its socket bye, which comes after its last
+    // socket messages (one link, FIFO)
+    for ( const [id, at] of this.byeWait ) if ( this.now() - at > this.pingMs ) this.byeWait.delete(id);
+    while ( this.byeWait.size && !this.stopped ) {
+      await new Promise((r) => this.setTimer(r, 25));
+      for ( const [id, at] of this.byeWait ) if ( this.now() - at > this.pingMs ) this.byeWait.delete(id);
+    }
+    // one task first: events queued before this one (a thawed tab runs its backlog one task at a time: a new sibling's hello,
+    // the broadcast of its write) are handled before the check reads the page set (property seed 717)
+    await new Promise((r) => this.setTimer(r, 0));
+    if ( this.stopped ) return false;
+    const now = this.now();
+    if ( this.confirmed && this.confirmed.ver === this.ver && now - this.confirmed.at < CONFIRM_MS && this.current ) return !this.stopped;
+    if ( !this.confirming ) {
+      this.confirming = (async () => {
+        const ver = this.ver, t0 = this.now();
+        const peers = this.list();
+        const alive = await Promise.all(peers.map((p) => this.ping(p.id)));
+        peers.forEach((p, i) => { if ( !alive[i] && this.peers.get(p.id)?.born === p.born ) this.#drop(p.id, p.born, "confirm"); });
+        const acting = await this.resolve();
+        // a slow round trip means this page may have been frozen after its ping went out: the pong was sent before a
+        // sibling's verdict that this page is gone may have followed (seed 324 of the property test): ask again
+        const quick = this.now() - t0 < this.pingMs / 2;
+        const ok = acting && !this.stopped && alive.every(Boolean) && ver === this.ver && quick;
+        if ( ok ) this.confirmed = { ver: this.ver, at: this.now() };
+        return ok;
+      })().finally(() => { this.confirming = null; });
+    }
+    return this.confirming;
+  }
+
   /** True on exactly one live page of this user (waits for the settle window). */
   async acting() {
     await this.settled();
@@ -254,5 +330,5 @@ export class PageElection {
   actingNow() { return this.decided && this.current && !this.stopped; }
 
   /** Known sibling pages [{id, born}]. */
-  list() { return [...this.peers].map(([id, p]) => ({ id, born: p.born })); }
+  list() { return [...this.peers].map(([id, p]) => ({ id, born: p.born, ...(p.stale ? { stale: true } : {}) })); }
 }

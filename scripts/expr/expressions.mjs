@@ -92,7 +92,8 @@ async function handleExprQuery(data, { sender: user } = {}) {
 
 export function registerExpressions({ find }) {
   findId = find;
-  handleWriter("expr", handleExprQuery, { queue: false }); // the throttle waits per user: never in a queue
+  // the throttle waits per user: never in a queue. Idempotent: an absolute expression set, safe to run twice (D17)
+  handleWriter("expr", handleExprQuery, { queue: false, idempotent: true });
   game.settings.register(MODULE_ID, PLAYER_SETTING, {
     name: "MTH.Settings.PlayerExpressions.Name", hint: "MTH.Settings.PlayerExpressions.Hint",
     scope: "world", config: true, type: new foundry.data.fields.BooleanField({ initial: false })

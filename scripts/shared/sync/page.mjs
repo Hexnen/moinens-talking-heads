@@ -6,9 +6,13 @@
 //   page.born                load time (ms)
 //   page.acting()            Promise<boolean>: the one acting page of this user (waits for the settle window)
 //   page.actingNow()         the last decision, no waiting (false during the settle window: in doubt, do nothing)
-//   page.peers()             [{id, born}] known sibling pages of the same user
+//   page.peers()             [{id, born, stale?}] known sibling pages of the same user
+//   page.stale()             reconnected since load (D19): its copy of the world may lack broadcasts it missed; ranks last
+//   page.epoch()             how many times the socket reconnected since load (rpc: records heard before a cut are incomplete)
 //   page.onChange(fn)        fn({acting, peers}) when the acting state or the page set changed; returns off()
 //   page.silentUnlessActing(timeout)  for CONFIG.queries handlers (S3): a sibling never answers before the asker's timeout
+//   page.confirm()           Promise<boolean>: still the acting page, checked NOW with a round trip to every sibling, and the
+//                            socket is connected (io.online). For work that must not run twice (rpc takeover, stage 1b D17)
 //   page.mark(options)       {...options, msPage: page.id}: tag a document operation (F7) so this page knows its own echo
 //   page.isOwn(options)      the echo of this page's own operation? (by page, never by user id: bughunt R3-62, R5-16)
 //
@@ -44,7 +48,8 @@ export function createPage(io, { channel, settleMs, pingMs, watchMs } = {}) {
   if ( !io.socket || !channel ) {
     // node, tests without a socket, or a page with no carrier module: alone by definition
     Object.assign(page, {
-      acting: () => Promise.resolve(true), actingNow: () => true, peers: () => [], election: null, stop() {}
+      acting: () => Promise.resolve(true), actingNow: () => true, confirm: () => Promise.resolve(true), peers: () => [], stale: () => false, epoch: () => 0,
+      election: null, stop() {}
     });
     return page;
   }
@@ -60,7 +65,7 @@ export function createPage(io, { channel, settleMs, pingMs, watchMs } = {}) {
     onChange: notify
   });
   io.socket.on(channel, (m, senderId) => { if ( m?.ms === "page" ) el.receive(m, senderId); });
-  bc?.on((m) => { if ( m?.ms === "page" && m.t === "bye" ) el.receive(m, m.user); });   // same browser = same origin, local only
+  bc?.on((m) => { if ( m?.ms === "page" && m.t === "bye" ) el.receive(m, m.user, { local: true }); });   // same browser = same origin
   io.onConnect?.(() => el.reconnected());
   io.onPageHide?.(() => el.bye());   // also when the page may go to the page cache: frozen pages answer nothing
 
@@ -72,7 +77,11 @@ export function createPage(io, { channel, settleMs, pingMs, watchMs } = {}) {
     election: el,
     acting: () => el.acting(),
     actingNow: () => el.actingNow(),
+    // cut off (F14 [W]): whatever runs now may land later out of order (socket.io's send buffer) or never; wait instead
+    confirm: () => (io.online && !io.online() ? Promise.resolve(false) : el.confirm()),
     peers: () => el.list(),
+    stale: () => el.stale,
+    epoch: () => el.connects,
     stop: () => { el.stop(); try { bc?.close?.(); } catch {} }
   });
   el.start();

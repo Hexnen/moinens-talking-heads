@@ -67,7 +67,33 @@ await test("cleanup TH-9: showOp (show-writer.mjs) goes through the same library
   assert.doesNotMatch(showOp, /applyHere\(|\.query\(/, "no local write and no hand-written query beside the library");
   assert.match(src, /handleWriter\("show", onShow, \{ auth: \(user\) => !!user\?\.isGM \}\)/);
   const writer = readFileSync(new URL("../scripts/writer.mjs", import.meta.url), "utf8");
-  assert.match(writer, /return askWriter\("op", op\)/);
+  assert.match(writer, /return askWriter\(op\?\.type === "set" \? "set" : "op", op\)/);
+});
+
+await test("moinen-sync 0.2.0 (D17): `set` goes on its own idempotent query (same queue as op); op and show stay non-idempotent", async () => {
+  const writer = readFileSync(new URL("../scripts/writer.mjs", import.meta.url), "utf8");
+  assert.match(writer, /handleWriter\("set", onSet, \{ auth: \(user\) => !!user\?\.isGM, idempotent: true \}\)/);
+  assert.match(writer, /handleWriter\("op", onOp, \{ auth: \(user\) => !!user\?\.isGM \}\)/);
+  const expr = readFileSync(new URL("../scripts/expr/expressions.mjs", import.meta.url), "utf8");
+  assert.match(expr, /handleWriter\("expr", handleExprQuery, \{ queue: false, idempotent: true \}\)/);
+  // a non-acting page sends a set as "set", other ops as "op"
+  globalThis.__acting = false; wrote = 0; sent.length = 0;
+  stored.v = { rev: 1, order: ["e1"], entries: { e1: { id: "e1", name: "A", img: "a.webp" } }, pin: null, combatView: "thumbs" };
+  await W.stageOp({ type: "set", id: "e1", patch: { flip: true } });
+  await W.stageOp({ type: "pin", id: "e1" });
+  assert.deepEqual(sent, [["moinens-talking-heads.set", "set"], ["moinens-talking-heads.op", "pin"]]);
+  assert.equal(wrote, 0);
+  // on the acting page an op and a set keep their call order (one role = one queue)
+  globalThis.__acting = true; wrote = 0;
+  const delays = [30, 0];
+  globalThis.__actingDelay = () => delays.shift() ?? 0;
+  const order = [];
+  const set = game.settings.set;
+  game.settings.set = async (m, k, v) => { order.push([v.pin, !!v.entries?.e1?.flip]); return set(m, k, v); };
+  try {
+    await Promise.all([W.stageOp({ type: "pin", id: "e1" }), W.stageOp({ type: "set", id: "e1", patch: { flip: true } })]);
+  } finally { game.settings.set = set; globalThis.__actingDelay = () => 0; }
+  assert.deepEqual(order, [["e1", false], ["e1", true]]);
 });
 
 await test("the scene-change clear asks the election first (module.mjs)", () => {

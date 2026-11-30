@@ -9,6 +9,7 @@
 //   role.duty(name, {run, catchUp})  -> {trigger(...args), stop()}
 //       trigger(...args): queued; run(...args) only on the holder's acting page; resolves {ran, value}
 //       catchUp(): queued on a page each time the role BECOMES its own (start-up included); MUST be idempotent
+//   role.has(name)                defined?
 //   role.refresh()                re-evaluate now (tests; Foundry re-evaluates on the hooks below and every tickMs)
 //
 // Policies:
@@ -99,6 +100,7 @@ export function createRoles({ io, page, tickMs = TICK_MS }) {
       evaluate(name, defs.get(name));
       return roles;
     },
+    has(name) { return defs.has(name); },
     holder(name) { const h = compute(def(name)); return h ? { userId: h } : null; },
     holderId(name) { return compute(def(name)); },
     isMineNow(name) { return compute(def(name)) === me() && page.actingNow(); },

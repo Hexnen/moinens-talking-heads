@@ -91,13 +91,36 @@ test("other users' pages and spoofed user fields do not count", async () => {
   assert.equal(a.e.peers.size, 0);
 });
 
-test("a page reconnecting (hello again) keeps the roles; an acting() asked before hello waits for it", async () => {
+// D19 (moinen-sync 0.2.0): a page whose socket reconnected may have missed broadcasts (F18), so it turns "stale" and ranks
+// after every fresh sibling; it acts again only when no fresh page of its user is alive. A reload cures it.
+test("a page reconnecting turns stale and hands the role to a fresh sibling; an acting() asked before hello waits for it", async () => {
   const b = bus(), a = b.page("U", "a", 100), c = b.page("U", "c", 200);
   const early = c.e.acting();
   a.e.start(); await wait(5); c.e.start();
   assert.equal(await early, false);
+  assert.equal(await a.e.acting(), true, "the older page acts before the reconnect");
   a.e.reconnected();
+  assert.equal(a.e.stale, true);
+  await wait(SETTLE + 10);
   assert.equal(await actingCount([a, c]), 1);
+  assert.equal(await c.e.acting(), true, "the fresh (younger) sibling acts now");
+  assert.equal(await a.e.acting(), false, "the stale page stays out while a fresh sibling lives");
+  assert.equal(leaderOf([{ id: "a", born: 1, stale: true }, { id: "c", born: 2 }]).id, "c", "fresh before stale, whatever the age");
+});
+
+test("a stale page alone acts (no fresh sibling), and a stale page that reconnects again stays stale", async () => {
+  const b = bus(), a = b.page("U", "a", 100), c = b.page("U", "c", 200);
+  a.e.start(); c.e.start();
+  assert.equal(await actingCount([a, c]), 1);
+  a.e.reconnected();
+  await wait(SETTLE + 10);
+  assert.equal(await c.e.acting(), true);
+  c.e.bye(); c.up = false;   // the fresh page closes
+  await wait(5);
+  assert.equal(await a.e.acting(), true, "the stale page acts when it is the only page of its user");
+  a.e.reconnected();
+  await wait(SETTLE + 10);
+  assert.equal(a.e.stale, true);
   assert.equal(await a.e.acting(), true);
 });
 

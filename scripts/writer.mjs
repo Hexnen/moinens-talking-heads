@@ -43,6 +43,12 @@ export function applyAsWriter(op) {
 
 /** Writer side (rpc, registered on every client in init; GMs only, by the sender the server names). */
 async function onOp(op) { return applyHere(op); }
+/** Writer side of the idempotent "set" query: absolute values for one entry, so a run twice (a takeover after the acting
+ *  page died mid-run, moinen-sync D17) changes nothing more. Only `set` is accepted on this query. */
+async function onSet(op) {
+  if (op?.type !== "set") throw new Error("badOp");
+  return applyHere(op);
+}
 
 /**
  * Change the stage from any GM client. Resolves with the operation's result; rejects with
@@ -51,9 +57,11 @@ async function onOp(op) { return applyHere(op); }
  */
 export async function stageOp(op) {
   if (!game.user.isGM) throw new Error("notPermitted");
-  return askWriter("op", op);
+  // `set` goes on its own idempotent query (same role, same queue on the writer, so the order of one page's ops holds)
+  return askWriter(op?.type === "set" ? "set" : "op", op);
 }
 
 export function registerWriter() {
   handleWriter("op", onOp, { auth: (user) => !!user?.isGM });
+  handleWriter("set", onSet, { auth: (user) => !!user?.isGM, idempotent: true });
 }
