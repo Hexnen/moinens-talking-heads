@@ -33,6 +33,7 @@ import { DepthView } from "./depth-view.mjs";
 import { AigenDepthView } from "./depth-aigen.mjs";
 import { syncControls } from "./controls.mjs";
 import { classifyMessage, matchEntry } from "./speaker.mjs";
+import { activateSpeaker, releaseSpeaker, chatSpeakingAs, canSpeakAs, SETTING as CHAT_SPEAK } from "./chat-speak.mjs";
 
 const HOOK = "moinensTalkingHeads";
 const reduced = reducedMotion;
@@ -756,7 +757,10 @@ function onVoice(ids) {
 
 /* ---------------- hover: alpha hit test + the bar over a bust (GM; a player for their own expressions) ---------------- */
 /** Busts this user may open the bar on: all for the GM, a player's own when expressions are allowed for players. */
-const mayTarget = (n) => game.user.isGM || canChangeExpression(n.entry);
+// a player reaches their own bust for the expressions, or for chat "speak as" (chat-speak.mjs) while that is on
+const chatSpeakOn = () => { try { return !!game.settings.get(MODULE_ID, CHAT_SPEAK); } catch { return false; } };
+const maySpeakAs = (entry) => chatSpeakOn() && canSpeakAs(entry);
+const mayTarget = (n) => game.user.isGM || canChangeExpression(n.entry) || maySpeakAs(n.entry);
 
 /** The entry id whose OPAQUE pixel is under (x, y), topmost first; transparent parts let the map get the click. */
 function hitTest(x, y) {
@@ -813,6 +817,7 @@ function mountHud() {
   hud = document.createElement("div");
   hud.className = "mth-hud";
   if (gm) hud.append(hudButton("pin", "fa-thumbtack", "Pin"), hudButton("speakAs", "fa-microphone", "SpeakAs"), hudButton("flip", "fa-arrow-right-arrow-left", "Flip"));
+  else hud.append(hudButton("speakAs", "fa-microphone", "SpeakAsChat")); // a player: chat only (no Discord voice)
   hud.append(hudButton("expr", "fa-face-smile", "Expression"));
   if (gm) hud.append(hudButton("hide", "fa-xmark", "Hide"));
   const strip = document.createElement("div");
@@ -825,8 +830,15 @@ function mountHud() {
     if (!b || !e) return;
     try {
       switch (b.dataset.action) {
-        case "pin": await api.pin(api.getState().pin === id ? null : id); break;
-        case "speakAs": api.voice?.speakAs?.(api.voice?.speakingAs?.() === id ? null : id); break;
+        case "pin": { const next = api.getState().pin === id ? null : id; await api.pin(next); if (next) activateSpeaker(id); else releaseSpeaker(id); break; }
+        case "speakAs": { // GM: Discord voice + chat; a player: chat only (chat-speak.mjs)
+          const voiceOn = gm && api.voice?.speakingAs?.() === id;
+          const on = !(voiceOn || chatSpeakingAs() === id);
+          if (gm && on) api.voice?.speakAs?.(id);
+          else if (voiceOn) api.voice?.speakAs?.(null);
+          if (on) activateSpeaker(id); else releaseSpeaker(id);
+          break;
+        }
         case "flip": await api.set(id, { flip: !e.flip }); break;
         case "hide": closeMenu(); setHover(null); await api.hide(id); break;
         case "expr": if (menu) menu.expr = !menu.expr; break;
@@ -867,7 +879,8 @@ function mountHud() {
     const el = ev.target.closest(".mth-head"); if (!el) return;
     if (drag || performance.now() < suppressClickUntil) return;
     const api = game.modules.get(MODULE_ID)?.api; const id = el.dataset.entry;
-    try { await api.pin(api.getState().pin === id ? null : id); } catch (err) { console.warn(`${MODULE_ID} | pin`, err); }
+    const next = api.getState().pin === id ? null : id;
+    try { await api.pin(next); if (next) activateSpeaker(id); else releaseSpeaker(id); } catch (err) { console.warn(`${MODULE_ID} | pin`, err); }
   });
   row.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0 || drag) return;
@@ -1026,7 +1039,10 @@ function syncHud() {
   hud.dataset.entry = menu.id;
   hud.querySelector('[data-action="pin"]')?.classList.toggle("active", api?.getState().pin === menu.id);
   const sa = hud.querySelector('[data-action="speakAs"]');
-  if (sa) { sa.hidden = !api?.voice?.speakAs; sa.classList.toggle("active", api?.voice?.speakingAs?.() === menu.id); }
+  if (sa) {
+    sa.hidden = game.user.isGM ? !api?.voice?.speakAs : !maySpeakAs(n.entry);
+    sa.classList.toggle("active", (game.user.isGM && api?.voice?.speakingAs?.() === menu.id) || chatSpeakingAs() === menu.id);
+  }
   hud.querySelector('[data-action="flip"]')?.classList.toggle("active", !!n.entry.flip);
   const eb = hud.querySelector('[data-action="expr"]');
   eb.hidden = !canChangeExpression(n.entry); // the GM always; nothing to switch without a base actor
@@ -1293,6 +1309,7 @@ export function registerStage() {
     for (const h of [`${HOOK}.stageChanged`, `${HOOK}.speaker`, `${HOOK}.hideLocal`, `${HOOK}.height`, "combatStart", "deleteCombat", "updateCombat", `${HOOK}.voiceStatus`]) Hooks.on(h, () => render());
     Hooks.on("renderCombatTracker", () => { if (combatKey() !== seenCombat) render(); });
     Hooks.on(`${HOOK}.speaker`, onSpeaker);
+    Hooks.on(`${HOOK}.chatSpeakAs`, () => syncHud());
     Hooks.on(`${HOOK}.voice`, onVoice);
     Hooks.on("createChatMessage", onChatMessage);
     // the OS "reduce motion" switch flipped mid-session: busts built before keep no breathing / nods (and get them back)

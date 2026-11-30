@@ -3,6 +3,7 @@
 // an actor on the map while it is open; everyone: hide locally, settings).
 // Only the GM stages characters (decision 2026-11-24). Everything goes through the module API (single writer).
 import { MODULE_ID } from "./constants.mjs";
+import { activateSpeaker, releaseSpeaker } from "./chat-speak.mjs";
 
 const api = () => game.modules.get(MODULE_ID)?.api;
 const t = (k) => game.i18n.localize(`MTH.${k}`);
@@ -66,7 +67,7 @@ async function cyclePin(dir) {
   const cur = a.focus()?.id ?? s.pin;
   const i = s.order.indexOf(cur);
   const next = i < 0 ? (dir > 0 ? 0 : s.order.length - 1) : (i + dir + s.order.length) % s.order.length;
-  try { await a.pin(s.order[next]); } catch (e) { warn(e); }
+  try { await a.pin(s.order[next]); activateSpeaker(s.order[next]); } catch (e) { warn(e); }
 }
 
 function registerKeybindings() {
@@ -78,7 +79,7 @@ function registerKeybindings() {
   kb("clear", () => api()?.clear().catch(warn));
   kb("pinNext", () => cyclePin(1));
   kb("pinPrev", () => cyclePin(-1));
-  kb("unpin", () => api()?.pin(null).catch(warn));
+  kb("unpin", () => { const was = api()?.getState().pin; api()?.pin(null).then(() => { if (was) releaseSpeaker(was); }).catch(warn); });
   kb("hideLocal", () => game.settings.set(MODULE_ID, "hideLocal", !game.settings.get(MODULE_ID, "hideLocal")),
     { restricted: false, editable: [], precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL });
 }

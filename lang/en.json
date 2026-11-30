@@ -30,7 +30,7 @@
   "MTH.View.hidden": "hidden",
   "MTH.View.normal": "normal",
   "MTH.Head.Pin": "Pin focus",
-  "MTH.Head.SpeakAs": "Speak as (Discord voice)",
+  "MTH.Head.SpeakAs": "Speak as (chat and Discord voice)",
   "MTH.Head.Flip": "Mirror",
   "MTH.Head.Hide": "Take down",
   "MTH.Err.NoWriter": "Talking Heads: no GM who can change the stage is online.",
@@ -437,5 +437,8 @@
   "MTH.Ready.Depth.browser": "depth: in this browser",
   "MTH.Ready.DepthOpt.batch": "API, batch (half price)",
   "MTH.Ready.DepthOpt.now": "API, now",
-  "MTH.Ready.DepthOpt.browser": "in this browser (free)"
+  "MTH.Ready.DepthOpt.browser": "in this browser (free)",
+  "MTH.Settings.ChatSpeakAs.Name": "Chat speaks as the picked character",
+  "MTH.Settings.ChatSpeakAs.Hint": "When you pick a speaker on the stage yourself (GM: click / pin or \"Speak as\" on a portrait; a player: \"Speak as\" on their own character's portrait), the chat switches to \"Public as Character\" and what you type speaks as that character. Taking the speaker down brings your previous chat mode back, unless you changed the mode yourself meanwhile. Only on this device.",
+  "MTH.Head.SpeakAsChat": "Speak as (chat)"
 }

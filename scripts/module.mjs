@@ -8,6 +8,7 @@ import { registerSync, actingTab, isWriterUser, stageWriter } from "./th-sync.mj
 import { registerStage } from "./stage.mjs";
 import { registerControls } from "./controls.mjs";
 import { registerVoice } from "./voice.mjs";
+import { registerChatSpeak, activateSpeaker, releaseSpeaker, chatSpeakingAs } from "./chat-speak.mjs";
 import { artOf, registerExpressions, setExpression, listExpressions } from "./expr/expressions.mjs";
 import { resolveExpression } from "./expr/art.mjs";
 import { registerGeneration } from "./expr/generate.mjs";
@@ -162,13 +163,16 @@ function buildApi() {
     focus: () => { const s = readStage(); return focus.last ? s.entries[focus.last] ?? null : null; },
     /** Voice input (phase 2b, Discord bot): the entry id speaking now, or null. */
     setVoice: (id) => { focus.voice = id ?? null; refreshFocus(); },
-    writer: () => stageWriter()
+    writer: () => stageWriter(),
+    /** Chat "speak as" of THIS page (dev/chat-speak-as.md): what the stage's own manual controls call. */
+    chatSpeakAs: { activate: activateSpeaker, release: releaseSpeaker, current: chatSpeakingAs }
   };
 }
 
 Hooks.once("init", () => {
   registerSync(); // moinen-sync: one page of the writer user acts on queries and start-up work (bughunt r4)
   registerSettings();
+  registerChatSpeak();
   registerWriter();
   registerExpressions({ find: async (target) => findSame(readStage(), await entryFor(target))?.id ?? null });
   focus.chat.decayMs = (game.settings.get(MODULE_ID, "focusDecay") ?? 20) * 1000;

@@ -30,7 +30,7 @@
   "MTH.View.hidden": "schowane",
   "MTH.View.normal": "normalny",
   "MTH.Head.Pin": "Przypnij fokus",
-  "MTH.Head.SpeakAs": "Mów jako (głos z Discorda)",
+  "MTH.Head.SpeakAs": "Mów jako (czat i głos z Discorda)",
   "MTH.Head.Flip": "Odbij",
   "MTH.Head.Hide": "Zdejmij",
   "MTH.Err.NoWriter": "Talking Heads: nie ma online MG, który może zmieniać scenę.",
@@ -437,5 +437,8 @@
   "MTH.Ready.Depth.browser": "głębia: w przeglądarce",
   "MTH.Ready.DepthOpt.batch": "API, partia (pół ceny)",
   "MTH.Ready.DepthOpt.now": "API, teraz",
-  "MTH.Ready.DepthOpt.browser": "w tej przeglądarce (za darmo)"
+  "MTH.Ready.DepthOpt.browser": "w tej przeglądarce (za darmo)",
+  "MTH.Settings.ChatSpeakAs.Name": "Czat mówi jako wybrana postać",
+  "MTH.Settings.ChatSpeakAs.Hint": "Gdy sam wybierzesz mówiącego na scenie (MG: kliknięcie / przypięcie albo „Mów jako” na popiersiu; gracz: „Mów jako” na popiersiu swojej postaci), czat przechodzi na tryb „Publiczny jako postać” i to, co piszesz, mówi ta postać. Zdjęcie mówiącego przywraca poprzedni tryb czatu, chyba że w międzyczasie zmieniłeś go sam. Tylko na tym urządzeniu.",
+  "MTH.Head.SpeakAsChat": "Mów jako (czat)"
 }
