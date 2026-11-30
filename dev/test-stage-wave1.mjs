@@ -1,6 +1,7 @@
 // Wave-1 stage fixes (dev/reviews/wave1-stage.md "Fixes (wave 1)"): the pure helpers of stage.mjs, the writer hand-over,
 // the depth renderers' context loss / reduced motion / hidden stage / retry / pruning, the post-layout ticker.
 // Run from the module folder: node dev/test-stage-wave1.mjs
+import "./sync-stub.mjs"; // moinen-sync: real role + rpc, fake page election (dev/sync-stub.mjs)
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
@@ -286,13 +287,14 @@ test("AigenDepthView: context loss stops loads; a failed texture retries after t
 test("writer: an op queued on a writer that lost the role is forwarded to the new writer; a stale view retries once", async () => {
   const W = await import("../scripts/writer.mjs");
   const sent = [];
-  const mkUser = (id) => ({ id, query: async (_q, op) => { sent.push([id, op.type]); if (id === "stale") throw new Error("notWriter"); return { ok: true, by: id }; } });
+  const mkUser = (id) => ({ id, query: async (_q, p) => { sent.push([id, p.data.type]); if (id === "stale") throw new Error("notWriter"); return { ok: true, by: id }; } });
   let writer = mkUser("me"); let wrote = 0;
   const stored = { v: null };
   globalThis.foundry = { utils: { randomID: () => "rid" } };
   globalThis.game = { ...globalThis.game, user: { id: "me", isGM: true },
     users: { getDesignatedUser: () => writer },
     settings: { get: () => stored.v, set: async (_m, _k, v) => { wrote++; stored.v = v; } } };
+  W.registerWriter(); // the "op" handler of moinen-sync's rpc (th-sync.mjs)
   // 1) normal: written here
   await W.stageOp({ type: "combatView", view: "hidden" });
   assert.equal(wrote, 1);

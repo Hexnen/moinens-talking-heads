@@ -22,9 +22,8 @@ import { POSE_KEY, POSE_GEN, POSE_DIR, POSE_REF_MAX_EDGE, posePrompt, posePrompt
 import { chromaCutout, alphaCutout } from "./chroma.mjs";
 import { batchKindLabel, failuresByActor, countParts } from "./batch-ui.mjs";
 import { registerJobSource } from "./jobs-source.mjs";
-import { actingTab } from "../tab-leader.mjs";
+import { actingTab, isWriterUser } from "../th-sync.mjs";
 import { patchUpdate } from "../flag-patch.mjs";
-import { stageWriter } from "../writer.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId, exprBatchFailures, pendingKeys } from "./gen-plan.mjs";
 import {
@@ -560,7 +559,7 @@ export function requeuePendingDepth() {
   // one GM only: every GM client loads at start-up, and two of them would each pay for the same owed maps (bughunt r3);
   // the same GM on two pages passes this per-user test on both: the caller asks actingTab() first (bughunt r4). The one
   // executor is the stage writer, as for every other duty of the module (cleanup TH-10; was game.users.activeGM)
-  if (game.users && stageWriter()?.id !== game.user.id) return 0;
+  if (game.users && !isWriterUser()) return 0;
   let n = 0;
   for (const actor of actorList()) {
     let owed = [];
@@ -1542,7 +1541,7 @@ function registerWithAigen(api) {
   if (pendingBatches().length) startPolling();
   // ai-gen's Pracownia (UX phase 3): our in-browser work as rows; feature-detected (older ai-gen: nothing happens)
   registerJobSource(api, { progress, progressFrom, labelOf: (p) => batchItemKind(p, { then: false }), openWorkshopFor });
-  // one page of the GM only (tab-leader.mjs): two pages of the same GM would each order the same paid maps (bughunt r4)
+  // one page of the GM only (th-sync.mjs): two pages of the same GM would each order the same paid maps (bughunt r4)
   actingTab().then((yes) => { if (yes) requeuePendingDepth(); }).catch((e) => console.warn(`${MODULE_ID} | depth orders after start-up`, e));
 }
 

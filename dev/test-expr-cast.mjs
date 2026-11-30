@@ -4,6 +4,7 @@
 // the depth maps of several characters of one finished batch go out as one depth partia; the expressions cell counts
 // only what the recipe asks for. The harness is test-expr-wave1.mjs's (Foundry, canvas and ai-gen stubbed).
 // NO network, NO key. Run from the module folder: node dev/test-expr-cast.mjs
+import "./sync-stub.mjs"; // moinen-sync: real role + rpc, fake page election (dev/sync-stub.mjs)
 import assert from "node:assert/strict";
 import { applyUpdate, ForcedDeletion, ForcedReplacement } from "./flag-merge.mjs";
 import { register } from "node:module";

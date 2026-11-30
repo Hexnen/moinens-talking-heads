@@ -10,8 +10,8 @@
 // - There are no chat-driven expressions (user 2026-11-24, Q4): only these explicit calls change them.
 import { MODULE_ID } from "../constants.mjs";
 import { normalizeArt, listExpressions as listOf, expressionPatch, expressionDenied, makeThrottle } from "./art.mjs";
-import { stageOp, stageWriter, readStage, applyAsWriter } from "../writer.mjs";
-import { siblingStaysSilent } from "../tab-leader.mjs";
+import { stageOp, readStage, applyAsWriter } from "../writer.mjs";
+import { handleWriter, askWriter } from "../th-sync.mjs";
 
 export const QUERY_EXPR = `${MODULE_ID}.expr`;
 export const PLAYER_SETTING = "playerExpressions";
@@ -61,19 +61,8 @@ export async function setExpression(target, key = null) {
   if (game.user.isGM) return stageOp({ type: "set", id, patch: await patchFor(readStage().entries[id], key) });
   const denied = expressionDenied({ isGM: false, allowed: playersAllowed(), entry: readStage().entries[id], ...ownership(game.user, readStage().entries[id]) });
   if (denied) throw new Error(denied);
-  const writer = stageWriter();
-  if (!writer) throw new Error("noWriter");
-  const data = { id, key: key ?? null };
-  try {
-    return await writer.query(QUERY_EXPR, data, { timeout: 8000 });
-  } catch (err) {
-    // our view of the writer was a moment behind (a hand-over): ask the current one once more, as stageOp does
-    if (err?.message !== "notWriter") throw err;
-    const now = stageWriter();
-    if (!now) throw new Error("noWriter");
-    if (now.id === writer.id || now.id === game.user.id) throw err;
-    return now.query(QUERY_EXPR, data, { timeout: 8000 });
-  }
+  // to the writer's acting page (rpc "expr": 8000 ms, one retry at the new writer after a hand-over, as stageOp)
+  return askWriter("expr", { id, key: key ?? null });
 }
 
 /** The expressions available to a staged bust: [{key, label, img, depth, isDefault, active}] ([] without a set). */
@@ -84,10 +73,9 @@ export async function listExpressions(target) {
   return listOf(artOf(actor)).map((x) => ({ ...x, active: x.key === entry.emotion }));
 }
 
-/** Writer side of a player's request. Only {id, key} is read from the caller. */
-async function handleExprQuery(data, { user, timeout } = {}) {
-  if (stageWriter()?.id !== game.user.id) throw new Error("notWriter");
-  await siblingStaysSilent(timeout); // every page of the writer user gets the query: one of them applies it (bughunt r4)
+/** Writer side of a player's request (rpc "expr": only the writer user's acting page runs it). Only {id, key} is read
+ *  from the caller; `sender` is the user the server names. */
+async function handleExprQuery(data, { sender: user } = {}) {
   const id = typeof data?.id === "string" ? data.id : "";
   const key = typeof data?.key === "string" ? data.key : null;
   const check = () => {
@@ -104,7 +92,7 @@ async function handleExprQuery(data, { user, timeout } = {}) {
 
 export function registerExpressions({ find }) {
   findId = find;
-  CONFIG.queries[QUERY_EXPR] = handleExprQuery;
+  handleWriter("expr", handleExprQuery, { queue: false }); // the throttle waits per user: never in a queue
   game.settings.register(MODULE_ID, PLAYER_SETTING, {
     name: "MTH.Settings.PlayerExpressions.Name", hint: "MTH.Settings.PlayerExpressions.Hint",
     scope: "world", config: true, type: new foundry.data.fields.BooleanField({ initial: false })

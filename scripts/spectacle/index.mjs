@@ -6,7 +6,7 @@
 // ("end" also when this seat will not play a show: another scene, a break, spectacles off, a skipped VS).
 // api.vs.expect(combat) -> null | { deadlineMs } (synchronous, this seat's own data), api.vs.busyMs().
 import { MODULE_ID } from "../constants.mjs";
-import { stageWriter } from "../writer.mjs";
+import { stageWriter } from "../th-sync.mjs";
 import { LENGTH, LEAD, expectVs, expectWhy, startShow, showIsMine, tailOf, isLive } from "./show-state.mjs";
 import { vsPayload, payloadImages } from "./cast-pure.mjs";
 import { registerShowWriter, showOp, vsFlag } from "./show-writer.mjs";

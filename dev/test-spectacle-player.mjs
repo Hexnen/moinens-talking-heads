@@ -2,6 +2,7 @@
 // The real player.mjs / show-writer.mjs / index.mjs run against a fake game, DOM and a virtual clock; stage.mjs (the bust
 // stage: PIXI, canvas) is replaced by a stub through a module loader hook. Run from the module folder:
 //   node dev/test-spectacle-player.mjs
+import "./sync-stub.mjs"; // moinen-sync: real role + rpc, fake page election (dev/sync-stub.mjs)
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { applyUpdate } from "./flag-merge.mjs";
@@ -10,12 +11,6 @@ register("data:text/javascript," + encodeURIComponent(`
 export async function resolve(spec, ctx, next) {
   if (/(^|\\/)stage\\.mjs$/.test(spec) && ctx.parentURL && /\\/scripts\\/spectacle\\//.test(ctx.parentURL))
     return { url: "data:text/javascript,export const stageDebug = () => null;", shortCircuit: true };
-  // the page election: globalThis.__acting (default true = this is the writer user's acting page, as with no election)
-  if (/(^|\\/)tab-leader\\.mjs$/.test(spec)) return { url: "data:text/javascript," + encodeURIComponent(\`
-    export const actingTab = () => Promise.resolve(globalThis.__acting ?? true);
-    export async function siblingStaysSilent() { if (!(globalThis.__acting ?? true)) throw new Error("otherTab"); return false; }
-    export function onTabsChanged() {}
-    export function registerTabLeader() {}\`), shortCircuit: true };
   return next(spec, ctx);
 }`));
 
@@ -249,7 +244,7 @@ await test("bughunt r3: the writer user on two pages: only the page that issued 
   clean();
 });
 
-await test("bughunt r4: a round change issued by another user is acted on by the writer's acting page (tab-leader; one page here)", async () => {
+await test("bughunt r4: a round change issued by another user is acted on by the writer's acting page (page election; one page here)", async () => {
   const flags = {};
   const combat = { id: "C11", round: 1, scene: { id: "S1" }, active: true, combatants: { contents: [] }, getFlag: (m, k) => flags[k], setFlag: flagSetter(flags) };
   combats.set(combat.id, combat);
@@ -259,9 +254,9 @@ await test("bughunt r4: a round change issued by another user is acted on by the
   for (const f of of("updateCombat")) f(combat, { round: 1 }, {}, "someOtherGM");
   for (let i = 0; i < 20; i++) await Promise.resolve();
   assert.equal(writes.length, w0 + 1, "written once");
-  // the guard sits in the query handler and the auto path (the same one election, scripts/tab-leader.mjs)
+  // the guard sits in the query handler (moinen-sync rpc: only the writer user's acting page answers) and the auto path
   const src = (await import("node:fs")).readFileSync(new URL("../scripts/spectacle/show-writer.mjs", import.meta.url), "utf8");
-  assert.match(src, /await siblingStaysSilent\(timeout\)/);
+  assert.match(src, /handleWriter\("show", onShow/);
   assert.match(src, /userId === game\.user\.id \? Promise\.resolve\(mine\) : actingTab\(\)/);
   clean();
 });
@@ -272,12 +267,12 @@ await test("bughunt r4: writer hand-over: showOp retries a 'notWriter' on the ne
   game.users.getDesignatedUser = () => designated;
   try {
     // our view was behind: B says notWriter, the role is ours now -> applied here (nothing live: the stop's own answer)
-    const B = { id: "gmB", name: "B", query: async (q, op) => { calls.push(["B", op.type]); designated = me; throw new Error("notWriter"); } };
+    const B = { id: "gmB", name: "B", query: async (q, p) => { calls.push(["B", p.data.type]); designated = me; throw new Error("notWriter"); } };
     designated = B;
     assert.deepEqual(await W.showOp({ type: "stop" }), { ok: false, reason: "nothingLive" });
     assert.deepEqual(calls, [["B", "stop"]]);
     // the role moves while the op waits in this writer's queue: it is forwarded, an automatic VS is dropped
-    const C = { id: "gmC", name: "C", query: async (q, op) => { calls.push(["C", op.type]); return { ok: true, forwarded: true }; } };
+    const C = { id: "gmC", name: "C", query: async (q, p) => { calls.push(["C", p.data.type]); return { ok: true, forwarded: true }; } };
     designated = me;
     const p = W.showOp({ type: "stop" });
     designated = C;
@@ -285,7 +280,10 @@ await test("bughunt r4: writer hand-over: showOp retries a 'notWriter' on the ne
     assert.deepEqual(calls.at(-1), ["C", "stop"]);
     // a third GM's notWriter that is not a hand-over (same writer) still rejects
     designated = { id: "gmD", name: "D", query: async () => { throw new Error("notWriter"); } };
-    await assert.rejects(W.showOp({ type: "stop" }), /notWriter/);
+    const d = assert.rejects(W.showOp({ type: "stop" }), /notWriter/);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    advance(1100);   // moinen-sync rpc waits 1 s for a hand-over to show before it gives up (HANDOVER_MS)
+    await d;
   } finally { game.users.getDesignatedUser = keep; }
   clean();
 });
@@ -579,7 +577,7 @@ await test("cleanup TH-7: the writer's playedAt write names only that key: an `o
 
 await test("cleanup TH-9: the writer user on two pages: showOp on the page that does not act sends the op to the acting page, writes nothing", async () => {
   const sent = [];
-  me.query = async (q, op) => { sent.push([q, op.type]); return { ok: true, via: "query" }; };
+  me.query = async (q, p) => { sent.push([q, p.data.type]); return { ok: true, via: "query" }; };
   const w0 = writes.length;
   globalThis.__acting = false;
   try {

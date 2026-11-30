@@ -2,6 +2,7 @@
 // measured cost corrections of 2026-11-24/25. The Foundry glue of scripts/expr/generate.mjs and workshop.mjs runs in
 // Node with Foundry, the canvas and ai-gen's save / batch / depth-run parts stubbed (pixels are synthetic pictures on a
 // key colour, so the real chroma cutout runs). NO network, NO key. Run from the module folder: node dev/test-expr-wave1.mjs
+import "./sync-stub.mjs"; // moinen-sync: real role + rpc, fake page election (dev/sync-stub.mjs)
 import assert from "node:assert/strict";
 import { applyUpdate, ForcedDeletion, ForcedReplacement } from "./flag-merge.mjs";
 import { register } from "node:module";

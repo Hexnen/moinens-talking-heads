@@ -5,8 +5,8 @@
 // `moinensTalkingHeads.voice` with the full list so the stage can highlight several heads.
 // Pure logic: voice-core.mjs (tested in Node). Bot protocol: tools/discord-voice/protocol.mjs.
 import { MODULE_ID, SOCKET } from "./constants.mjs";
-import { readStage, stageWriter } from "./writer.mjs";
-import { actingTab, onTabsChanged } from "./tab-leader.mjs";
+import { readStage } from "./writer.mjs";
+import { actingTab, onTabsChanged, stageWriter, writerId, isWriterUser } from "./th-sync.mjs";
 import { VoiceActivity, voiceEntries, cleanVoiceIds, cleanMembers, cleanUserMap, sameIds, backoffMs } from "./voice-core.mjs";
 
 const HOOK = "moinensTalkingHeads";
@@ -29,11 +29,11 @@ let isReady = false;
 
 const setting = (k) => game.settings.get(MODULE_ID, k);
 const api = () => game.modules.get(MODULE_ID).api;
-// The writer user may have several pages open (two tabs, two browsers): only its ACTING page (tab-leader.mjs) runs the
+// The writer user may have several pages open (two tabs, two browsers): only its ACTING page (th-sync.mjs) runs the
 // bot bridge, broadcasts and collects the GMs' "speak as" choices; two pages broadcasting different lists made the heads
 // flicker for everyone (bughunt r5). False until the election has answered (checkActing).
 let actingHere = false;
-const amWriter = () => actingHere && stageWriter()?.id === game.user.id;
+const amWriter = () => actingHere && isWriterUser();
 const log = (...a) => console.log(`${MODULE_ID} | voice:`, ...a);
 
 // ------------------------------------------------------------------------------------------------ settings
@@ -291,7 +291,7 @@ function onSocket(payload, senderId) {
     if (!sender?.isGM) return; // sender comes from the server, never from the payload
     const ids = cleanVoiceIds(payload);
     // only the stage writer's list counts; a GM that lost the role may still close the list it was showing (M2)
-    if (senderId !== stageWriter()?.id && !(ids.length === 0 && senderId === recv.from)) return;
+    if (senderId !== writerId() && !(ids.length === 0 && senderId === recv.from)) return;
     applyVoice(ids, senderId);
   } else if (payload.t === "speakAs") {
     if (senderId === game.user.id) { adoptSpeakAs(payload.id); return; } // another page of this user (bughunt r5)
@@ -300,7 +300,7 @@ function onSocket(payload, senderId) {
     recompute();
   } else if (payload.t === "speakAsAsk") {
     // a (new) writer collects the choices it may have missed while it was still loading (bughunt r4)
-    if (!sender?.isGM || !game.user.isGM || amWriter() || senderId !== stageWriter()?.id || !mySpeakAs) return;
+    if (!sender?.isGM || !game.user.isGM || amWriter() || senderId !== writerId() || !mySpeakAs) return;
     game.socket.emit(SOCKET, { t: "speakAs", id: mySpeakAs });
   }
 }
@@ -358,7 +358,7 @@ function checkActing() {
       recompute();
     }
     // a sibling page that closed without a word is only found by asking again (the election pings it then)
-    if (!yes && game.user.isGM && stageWriter()?.id === game.user.id) recheck = setTimeout(checkActing, RECHECK_MS);
+    if (!yes && game.user.isGM && isWriterUser()) recheck = setTimeout(checkActing, RECHECK_MS);
     if (checkAgain) { checkAgain = false; checkActing(); }
   });
   return checking;

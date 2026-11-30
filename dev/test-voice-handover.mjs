@@ -1,6 +1,7 @@
 // Wave-2 M2 (dev/reviews/wave2-stage.md): a GM who loses the stage-writer role while someone talks on Discord stops
 // broadcasting (no keepalive forever), closes its list once, and receivers take voice lists only from the writer.
 // Mocked Foundry globals and a fake clock (no real waiting). Run from the module folder: node dev/test-voice-handover.mjs
+import "./sync-stub.mjs"; // moinen-sync: real role + rpc, fake page election (dev/sync-stub.mjs)
 import assert from "node:assert/strict";
 
 let passed = 0;

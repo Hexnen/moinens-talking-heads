@@ -1,17 +1,9 @@
-// Bughunt r5: the writer GM on two pages. Only the acting page (tab-leader.mjs) connects to the Discord bot and
+// Bughunt r5: the writer GM on two pages. Only the acting page (moinen-sync page election) connects to the Discord bot and
 // broadcasts; a "speak as" picked on the other page reaches the acting page (one choice per user); when the acting page
-// goes, the other page takes over. tab-leader.mjs is replaced by a stub whose election result the test sets (module
-// loader hook). Run from the module folder: node dev/test-voice-tabs.mjs
+// goes, the other page takes over. The page election is a stub whose result the test sets (dev/sync-stub.mjs; the writer
+// role is the real moinen-sync role over the mocked users). Run from the module folder: node dev/test-voice-tabs.mjs
+import "./sync-stub.mjs"; // moinen-sync: real role + rpc, fake page election (dev/sync-stub.mjs)
 import assert from "node:assert/strict";
-import { register } from "node:module";
-
-register("data:text/javascript," + encodeURIComponent(`
-export async function resolve(spec, ctx, next) {
-  if (/(^|\\/)tab-leader\\.mjs$/.test(spec) && ctx.parentURL && /\\/voice\\.mjs$/.test(ctx.parentURL)) return { url: "data:text/javascript," + encodeURIComponent(\`
-    export const actingTab = async () => globalThis.__acting;
-    export function onTabsChanged(fn) { globalThis.__tabsChanged = fn; }\`), shortCircuit: true };
-  return next(spec, ctx);
-}`));
 
 let passed = 0;
 const test = async (name, fn) => { try { await fn(); passed++; console.log(`ok   ${name}`); } catch (e) { console.error(`FAIL ${name}\n`, e); process.exitCode = 1; } };

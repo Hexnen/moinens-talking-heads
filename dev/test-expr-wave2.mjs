@@ -2,6 +2,7 @@
 // plus native alpha (OpenAI edits with two references come back already transparent). Same stub harness as
 // dev/test-expr-wave1.mjs: Foundry, the canvas and ai-gen's save / batch / depth-run parts are stubbed, the real
 // chroma / alpha cutout runs on synthetic pictures. NO network, NO key. Run from the module folder: node dev/test-expr-wave2.mjs
+import "./sync-stub.mjs"; // moinen-sync: real role + rpc, fake page election (dev/sync-stub.mjs)
 import assert from "node:assert/strict";
 import { applyUpdate, ForcedDeletion, ForcedReplacement } from "./flag-merge.mjs";
 import { register } from "node:module";
@@ -543,7 +544,7 @@ await test("TH-10: the Własny migration runs on the stage writer's acting page 
   try { await migrateCustom(api); } finally { delete game.users; }
   assert.equal(saved.length, 1, "the stage writer migrates (its acting page: actingTab is true without an election)");
   const src = (await import("node:fs")).readFileSync(new URL("../scripts/expr/workshop.mjs", import.meta.url), "utf8");
-  assert.match(src, /export async function migrateCustom[\s\S]{0,300}stageWriter\(\)\?\.id !== game\.user\.id\) return;\s*if \(!\(await actingTab\(\)\)\) return;/);
+  assert.match(src, /export async function migrateCustom[\s\S]{0,300}!isWriterUser\(\)\) return;\s*if \(!\(await actingTab\(\)\)\) return;/);
 });
 
 console.log(`${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);

@@ -1,7 +1,7 @@
 // Spectacle (VS screen / character intro), phase 0: the shared show state. Pure, no Foundry.
 // Plan: dev/vs-screen-plan.md §2.1, §2.4, §3.1, §5.
 //
-// One world setting `spectacle` holds the LAST show; only the writer (scripts/writer.mjs stageWriter) writes it:
+// One world setting `spectacle` holds the LAST show; only the writer (the stage writer: th-sync.mjs stageWriter) writes it:
 //   { v, rev, id, kind: "vs" | "intro", combatId, sceneId, wrote, at, until, tableMs, payload, stop, skip, queue, stopped }
 //   wrote / at / until: table time (server ms); every seat converts them to its own page clock and plays the same
 //   instant. `wrote` = when the writer wrote it (measurements: lead needed per seat).

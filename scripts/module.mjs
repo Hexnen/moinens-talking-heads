@@ -3,8 +3,8 @@
 import { MODULE_ID, STAGE_SETTING, COMBAT_VIEWS } from "./constants.mjs";
 import { normalizeState, findSame, rememberedEmotion } from "./state.mjs";
 import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.mjs";
-import { registerWriter, stageOp, readStage, stageWriter } from "./writer.mjs";
-import { registerTabLeader, actingTab } from "./tab-leader.mjs";
+import { registerWriter, stageOp, readStage } from "./writer.mjs";
+import { registerSync, actingTab, isWriterUser, stageWriter } from "./th-sync.mjs";
 import { registerStage } from "./stage.mjs";
 import { registerControls } from "./controls.mjs";
 import { registerVoice } from "./voice.mjs";
@@ -102,10 +102,10 @@ function seedFromLog() {
 }
 
 /** Clear the cast when a different scene is activated (decision 2026-11-24). Only the writer acts, on its one acting
- *  page (tab-leader.mjs): the hook fires on every page of the writer user (bughunt r5). */
+ *  page (th-sync.mjs): the hook fires on every page of the writer user (bughunt r5). */
 function onUpdateScene(scene, changes) {
   if (changes.active !== true) return;
-  if (stageWriter()?.id !== game.user.id) return;
+  if (!isWriterUser()) return;
   actingTab().then((yes) => (yes ? stageOp({ type: "clear" }) : null))
     .catch((e) => console.warn(`${MODULE_ID} | clear on scene change`, e));
 }
@@ -167,7 +167,7 @@ function buildApi() {
 }
 
 Hooks.once("init", () => {
-  registerTabLeader(); // one page of the writer user acts on queries and start-up work (bughunt r4)
+  registerSync(); // moinen-sync: one page of the writer user acts on queries and start-up work (bughunt r4)
   registerSettings();
   registerWriter();
   registerExpressions({ find: async (target) => findSame(readStage(), await entryFor(target))?.id ?? null });

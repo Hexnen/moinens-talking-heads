@@ -1,5 +1,5 @@
 // The ONE writer of the `spectacle` setting (plan §2.1, §3.1, §5). The same designated user as the stage
-// (writer.mjs stageWriter: the active user with the highest role who may modify world settings) computes the plan:
+// (th-sync.mjs stageWriter: the active user with the highest role who may modify world settings) computes the plan:
 // it is a GM and sees every combatant, so the payload is made, filtered and sanitised in one place, and every seat
 // gets the same picture. Other GMs send only ids (a combat id, a token / actor UUID) as a v14 user query; players
 // cannot ask for anything. Operations run in a strict queue like the stage's.
@@ -9,8 +9,7 @@
 //                                          own, else a rotation without repeats (intro-variants.mjs; history: `introRecent`)
 //   { type: "stop" }                       stop the live show for everyone
 import { MODULE_ID } from "../constants.mjs";
-import { stageWriter } from "../writer.mjs";
-import { actingTab, siblingStaysSilent } from "../tab-leader.mjs";
+import { stageWriter, isWriterUser, actingTab, handleWriter, askWriter } from "../th-sync.mjs";
 import { startShow, stopShow, clampLead, clampLength, normalizeShow } from "./show-state.mjs";
 import { vsPayload } from "./cast-pure.mjs";
 import { introPayload, introVariantOf, withColors } from "./intro-data.mjs";
@@ -90,12 +89,12 @@ function applyHere(op) {
   const run = chain.then(() => {
     // the designated writer may have changed while this op waited in the queue (a higher-ranked GM connected): a write
     // here now would race the new writer's own read-modify-write of the setting, so the op goes to it instead, as in
-    // writer.mjs (bughunt r4); an automatic VS is dropped, the new writer sees the round change itself
-    const writer = stageWriter();
-    if (writer?.id !== game.user.id) {
-      if (!writer) throw new Error("noWriter");
+    // writer.mjs (bughunt r4): notWriter makes the asker (rpc) send it to the new writer once; an automatic VS is
+    // dropped, the new writer sees the round change itself
+    if (!isWriterUser()) {
+      if (!stageWriter()) throw new Error("noWriter");
       if (op?.auto) return { ok: false, reason: "notWriter" };
-      return writer.query(QUERY_SHOW, op, { timeout: 8000 });
+      throw new Error("notWriter");
     }
     switch (op?.type) {
       case "vs": return opVs(op);
@@ -109,51 +108,31 @@ function applyHere(op) {
   return run;
 }
 
-/** Query handler (registered on every client in init): GMs only, and only on the writer. */
-async function handleShowQuery(op, { user, timeout } = {}) {
-  if (!user?.isGM) throw new Error("notPermitted");
-  if (stageWriter()?.id !== game.user.id) throw new Error("notWriter");
-  // the server delivers the query to every page of the writer user: only one of them writes (tab-leader.mjs, bughunt r4)
-  await siblingStaysSilent(timeout);
-  // a remote GM never triggers the automatic path: that one is the writer's own reaction to the round change
+/** Writer side (rpc "show", registered on every client in init): GMs only (auth, by the sender the server names); rpc runs
+ *  it on the writer user's one acting page, in its own queue (sync pilot: the old hand-written query, cleanup TH-1/TH-9). */
+function onShow(op, { local, sender } = {}) {
+  // this page's own call (showOp on the writer's acting page) runs as given, as before
+  if (local) return applyHere(op);
+  // a remote GM never triggers the automatic path: that one is the writer's own reaction to the round change. A page of
+  // the writer user itself (the auto VS issued on its non-acting page) may: it is the same user.
   const clean = { type: op?.type, combatId: typeof op?.combatId === "string" ? op.combatId : null, uuid: typeof op?.uuid === "string" ? op.uuid : null, force: op?.force === true, variant: cleanVariant(op?.variant),
     color: typeof op?.color === "string" ? op.color : "", color2: typeof op?.color2 === "string" ? op.color2 : "" };
+  if (op?.auto === true && sender?.id === game.user.id) clean.auto = true;
   return applyHere(clean);
 }
 
-let asked = Promise.resolve();
 /**
- * This page is a page of the writer user: run the op here only when this is the user's one acting page (tab-leader.mjs),
- * else send it to that page (a query to our own user reaches every page of it; only the acting one answers, see
- * handleShowQuery). Two pages of the writer must never each run their own write queue of the `spectacle` setting
- * (cleanup TH-9, as stageOp in writer.mjs). The election answers asynchronously: ops of this page keep their call order.
+ * Any GM: run a show operation on the writer. Rejects notPermitted / noWriter / writerSilent:<name> / the op's error.
+ * A page of the writer user runs it here only when this is the user's one acting page, else the acting page runs it (rpc;
+ * two pages of the writer must never each run their own write queue of the `spectacle` setting: cleanup TH-9). Ops of
+ * one page keep their call order (rpc).
  */
-async function hereOrActingPage(op, writer) {
-  const turn = asked.then(() => actingTab());
-  asked = turn.catch(() => {});
-  if (await turn) return applyHere(op);
-  return writer.query(QUERY_SHOW, op, { timeout: 8000 });
-}
-
-/** Any GM: run a show operation on the writer. Rejects notPermitted / noWriter / writerSilent:<name> / the op's error. */
 export async function showOp(op) {
   if (!game.user.isGM) throw new Error("notPermitted");
-  const writer = stageWriter();
-  if (!writer) throw new Error("noWriter");
-  if (writer.id === game.user.id) return hereOrActingPage(op, writer);
-  const silent = (e, who) => {
-    if (!/time/i.test(String(e?.message))) return e;
-    const err = new Error("writerSilent"); err.writer = who.name; return err;
-  };
-  try { return await writer.query(QUERY_SHOW, op, { timeout: 8000 }); }
+  try { return await askWriter("show", op); }
   catch (e) {
-    // our view of the writer was a moment behind (a hand-over): ask the current one once more, as stageOp does (bughunt r4)
-    if (e?.message !== "notWriter") throw silent(e, writer);
-    const now = stageWriter();
-    if (!now) throw new Error("noWriter");
-    if (now.id === writer.id) throw e;
-    if (now.id === game.user.id) return hereOrActingPage(op, now);
-    try { return await now.query(QUERY_SHOW, op, { timeout: 8000 }); } catch (e2) { throw silent(e2, now); }
+    if (e?.message !== "timeout") throw e;
+    const err = new Error("writerSilent"); err.writer = stageWriter()?.name ?? "?"; throw err;
   }
 }
 
@@ -172,11 +151,13 @@ function onUpdateCombat(combat, changes, options, userId) {
   const from = known.has(combat.id) ? known.get(combat.id) : (to === 1 ? 0 : to);
   known.set(combat.id, to);
   if (!(from === 0 && to >= 1)) return;
-  if (stageWriter()?.id !== game.user.id) return;
-  // the writer user may be logged in on several pages: the page that issued the round change acts (issuedHere); a change
-  // from anyone else is acted on by the writer user's one acting page (tab-leader.mjs; bughunt r4)
+  if (!isWriterUser()) return;
+  // the writer user may be logged in on several pages: the page that issued the round change triggers (issuedHere); a
+  // change from anyone else is triggered by the writer user's one acting page (bughunt r4). Either way it is written by
+  // the acting page's one queue (rpc: locally there, else a query to the own user; cleanup TH-9). No retry: after a
+  // hand-over the new writer sees the round change itself.
   const acts = userId === game.user.id ? Promise.resolve(mine) : actingTab();
-  acts.then((yes) => yes ? applyHere({ type: "vs", combatId: combat.id, auto: true }) : null).catch((e) => {
+  acts.then((yes) => yes ? askWriter("show", { type: "vs", combatId: combat.id, auto: true }, { retries: 0 }) : null).catch((e) => {
     console.warn(`${MODULE_ID} | auto VS`, e);
     // wave 2 T2: too many shows already wait; the VS is not used up (playedAt unset), the GM can play it by hand
     if (e?.message === "queueFull") ui.notifications?.warn(game.i18n.localize("MTH.Show.Err.queueFullVs"));
@@ -184,7 +165,7 @@ function onUpdateCombat(combat, changes, options, userId) {
 }
 
 export function registerShowWriter() {
-  CONFIG.queries[QUERY_SHOW] = handleShowQuery;
+  handleWriter("show", onShow, { auth: (user) => !!user?.isGM });
   Hooks.on("createCombat", (c) => known.set(c.id, Number(c.round) || 0));
   Hooks.on("deleteCombat", (c) => known.delete(c.id));
   Hooks.on("preUpdateCombat", onPreUpdateCombat);

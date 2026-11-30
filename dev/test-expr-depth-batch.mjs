@@ -2,6 +2,7 @@
 // the batch handler for "depth" results) run in Node with Foundry stubbed. ai-gen's gen-batch.mjs (the submit) and
 // run.mjs (runDepth) are replaced by recorders; their own logic is tested in ai-gen (dev/test-depth-gen-batch.mjs,
 // dev/test-depth-store.mjs). NO network, NO key. Run from the module folder: node dev/test-expr-depth-batch.mjs
+import "./sync-stub.mjs"; // moinen-sync: real role + rpc, fake page election (dev/sync-stub.mjs)
 import assert from "node:assert/strict";
 import { applyUpdate, ForcedDeletion, ForcedReplacement } from "./flag-merge.mjs";
 import { register } from "node:module";
