@@ -15,9 +15,10 @@ import { playLocal, tableNow } from "./player.mjs";
 import { startShow, clampLength } from "./show-state.mjs";
 import { introPalette } from "./intro-layout.mjs";
 import { suggestColors, sampleAt } from "./color-sample.mjs";
+import { makeT } from "../util.mjs";
 
 const { ApplicationV2 } = foundry.applications.api;
-const t = (k) => game.i18n.localize(`MTH.Show.Intro.${k}`);
+const t = makeT("MTH.Show.Intro."); // every call passes the key only (localize)
 const open = new Map(); // target uuid -> window
 const HEX = /^#[0-9a-f]{6}$/i;
 // layout pass 2026-11-26: the picture keeps its own shape in a box beside the "pick into" and the swatches (a 388 x 200

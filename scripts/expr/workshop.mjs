@@ -26,10 +26,10 @@ import { kit, statusPillFor, kitSource, orderOf, runBlock, runModeOf } from "./k
 import { CUSTOM_ID, prefsFromRecipe, recipeFromPrefs, filterSelection, levelsOf, recipeKeys, SETTING_FIELDS, customBase } from "./recipe.mjs";
 import { registerReadiness } from "./readiness.mjs";
 import { actingTab, isWriterUser } from "../th-sync.mjs";
+import { esc, makeT } from "../util.mjs";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
-const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
-const t = (k, data) => (data ? game.i18n.format(`MTH.Gen.${k}`, data) : game.i18n.localize(`MTH.Gen.${k}`));
+const t = makeT("MTH.Gen.");
 const PREFS = "genPrefs";
 /** The eye frame tool's picture box at 1x (px; given to .mth-ws-eyes-view as --mth-eyes-view). Fit pass 2026-11-27: 320 where
  *  the screen has room, smaller on a short one (1080p: 238, 720p: 200), so the open tool fits the window without scrolling. */
@@ -77,8 +77,6 @@ function prefs() {
   return out;
 }
 const savePrefs = (p) => { const r = game.settings.set(MODULE_ID, PREFS, p).catch(() => {}); syncCustomSoon(); return r; };
-/** The workshop's own saved settings (= the "Własny" recipe), for the readiness board. */
-export const workshopPrefs = () => prefs();
 
 // ai-gen UX phase 4 (I-4): RECIPES. The workshop takes a recipe (client setting genRecipe; default "custom" = Własny = the
 // workshop's own settings above, so nothing changes until the GM picks another). ai-gen keeps the recipes (world

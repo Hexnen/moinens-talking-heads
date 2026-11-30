@@ -1137,20 +1137,6 @@ export function wordBox(L, seed, ex, H, look = null) {
 /** A layer for words (and anything else that must ride a composition and leave with it). */
 export const layerEl = (cls = "") => el("div", `mth-in-wlayer ${cls}`.trim());
 
-/* ---------------- the ghost name: the NAME huge and hollow, scrolling behind (a designed field, motion in the hold) ---------------- */
-/** n rows of the name repeated, hollow (an outline in `color`), each row a long strip the look moves. -> [row el] */
-export function ghostRows(main, n, size, color, reps = 6) {
-  const rows = [];
-  const text = Array(Math.max(2, reps)).fill(main).join("  •  ");
-  for (let i = 0; i < n; i++) {
-    const row = el("div", "mth-in-ghost", text);
-    row.style.fontSize = px(size);
-    row.style.setProperty("--in-ghost", color);
-    rows.push(row);
-  }
-  return rows;
-}
-
 /* ---------------- the caption box (the page's narration: the catchphrase in a box, no tail) ---------------- */
 export function captionEls(words) {
   const caption = el("div", "mth-in-caption"), card = el("div", "mth-in-card"), quoteEl = el("div", "mth-in-cquote"), cover = el("div", "mth-in-ccover");

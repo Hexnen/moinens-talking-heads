@@ -6,9 +6,10 @@ import { MODULE_ID } from "../constants.mjs";
 import { vsFlag } from "./show-writer.mjs";
 import { skipLocal, onScreen } from "./player.mjs";
 import { openIntroConfig } from "./intro-config.mjs";
+import { makeT } from "../util.mjs";
 
 const api = () => game.modules.get(MODULE_ID)?.api;
-const t = (k) => game.i18n.localize(`MTH.Show.${k}`);
+const t = makeT("MTH.Show."); // every call passes the key only (localize)
 export function warnShow(e) {
   console.warn(`${MODULE_ID} | spectacle`, e);
   const m = e?.message;

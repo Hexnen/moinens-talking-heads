@@ -17,6 +17,7 @@
 import { normalizeTimeline } from "./timeline.mjs";
 import { lookOf, letters, showing, busyMs, seatMode } from "./player.mjs";
 import { edgeFade, reducedMotion } from "../constants.mjs";
+import { sleep } from "../util.mjs";
 
 export const WARM_KEY = "mth.gpuWarm";
 export const WARM_VERSION = 5;                      // + the press variant's draws (plates, the graded sheet); v12: + the super variant's draws (planes, light canvases); v11: + the collage variant's draws; v10: the smear gradient, the cast shadow, the sheen clip, the shared impact; bump when the looks gain new kinds of draws: every seat rehearses again
@@ -49,7 +50,6 @@ export const warmPayload = (variant) => ({ name: "Warm Up", title: "The Rehearsa
   color: "", color2: "", variant });
 
 /* ---------------- the page ---------------- */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
 function readStored() { try { return globalThis.localStorage?.getItem(WARM_KEY) ?? null; } catch { return null; } }
 function writeStored(v) { try { globalThis.localStorage?.setItem(WARM_KEY, v); } catch { /* no storage: rehearse again next load */ } }

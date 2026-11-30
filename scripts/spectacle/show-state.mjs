@@ -18,6 +18,7 @@
 // (isLive, liveEntries, tailOf, joinPlan, busyMs, stopShow, startShow), so the next show is scheduled from now and
 // expect() carries no stale tail. A queue entry further ahead than FUTURE_MAX is dropped on its own.
 import { sanitizePayload } from "./cast-pure.mjs";
+import { clamp } from "../util.mjs";
 
 export const SHOW_VERSION = 1;
 export const KINDS = Object.freeze(["vs", "intro", "logo"]);   // logo: the logo intro (logo-intro.mjs), a fixed 23 s film (its music + the logo's hold)
@@ -45,7 +46,6 @@ export const QUEUE_MAX = 5;
 const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
 const fin = (v, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 const idish = (v) => (typeof v === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : null);
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 export function emptyShow() {
   return { v: SHOW_VERSION, rev: 0, id: "", kind: null, combatId: null, sceneId: null, wrote: 0, at: 0, until: 0, tableMs: 0, payload: null, stop: false, skip: false, queue: [], stopped: [] };

@@ -165,7 +165,16 @@ function buildApi() {
     setVoice: (id) => { focus.voice = id ?? null; refreshFocus(); },
     writer: () => stageWriter(),
     /** Chat "speak as" of THIS page (dev/chat-speak-as.md): what the stage's own manual controls call. */
-    chatSpeakAs: { activate: activateSpeaker, release: releaseSpeaker, current: chatSpeakingAs }
+    chatSpeakAs: { activate: activateSpeaker, release: releaseSpeaker, current: chatSpeakingAs },
+    /** Dev / measurement handles for the console (cleanup TH-15/19): async, each loads its file on first use. Not a stable API. */
+    dev: {
+      preloadStats: async () => (await import("./expr/preload.mjs")).preloadStats(),
+      clearPreload: async () => (await import("./expr/preload.mjs")).clearPreload(),
+      nameAheadCheck: async (args) => (await import("./spectacle/intro-v-collage.mjs")).nameAheadCheck(args),
+      logoDebug: async () => (await import("./spectacle/logo-intro.mjs")).logoDebug(),
+      standWarmStats: async () => (await import("./spectacle/stand-warm.mjs")).standWarmStats(),
+      cacheStats: async () => (await import("./spectacle/player.mjs")).cacheStats()
+    }
   };
 }
 

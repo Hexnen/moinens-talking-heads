@@ -25,8 +25,6 @@ import { COLLAGE, SNAP, shardGeom, collageColors, tilePlan, recut, stackWords, f
 
 const SNAPPY = "cubic-bezier(.12,.9,.18,1)";   // arrive almost at once, settle hard (no float)
 const LEAP = "cubic-bezier(.5,0,.85,.45)";     // his leap accelerates into the contact
-/** The serif face of the cut letters: Foundry's own Amiri (loaded by the core), else the system's serifs. */
-export const SERIF = `Amiri, Georgia, "Times New Roman", serif`;
 const faceSpec = (H) => `bold ${Math.round(INTRO.title.size * H)}px Amiri`;
 function loadFaces(H) { try { return document.fonts?.load?.(faceSpec(H)).catch(() => {}); } catch { return null; } }
 

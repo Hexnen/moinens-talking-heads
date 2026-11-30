@@ -13,8 +13,8 @@
 // letterbox), the figure LEFT and the name stacked RIGHT, a tilted name block, the snap-step camera, the fastest build.
 import { lengthShare } from "./vs-layout.mjs";
 import { quoteDue } from "./intro-score.mjs";
+import { clamp } from "../util.mjs";
 
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const R = Math.round;
 
 /* ---------------- beats ---------------- */

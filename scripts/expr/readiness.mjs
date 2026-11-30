@@ -24,8 +24,9 @@ import {
 } from "./generate.mjs";
 import { anchorCell, exprCell, stripCell, poseCell, eyesCell, introCell, exprToMake } from "./readiness-status.mjs";
 import { TH_ID, CUSTOM_ID, prefsFromRecipe, fitPrefsWith, levelsOf, recipeKeys, wantsPart } from "./recipe.mjs";
+import { makeT } from "../util.mjs";
 
-const L = (k, data) => (data ? game.i18n.format(`MTH.Ready.${k}`, data) : game.i18n.localize(`MTH.Ready.${k}`));
+const L = makeT("MTH.Ready.");
 /**
  * ai-gen bugfix L-4: a quality word as label data. The plan stores the key + data (ai-gen plan.mjs jobLabel) so a stored
  * plan is shown in the language of the browser that renders it; `qText` is the same word for the label made now.
@@ -342,7 +343,6 @@ function vsPicture(actor) {
   } catch { return ""; }
 }
 
-let registered = false;
 /**
  * Register the columns with ai-gen's readiness registry (when it has one). `d` = {prefs, openWorkshop}. Safe to call on
  * every aiImageGen.ready (a second register replaces the same keys).
@@ -360,7 +360,5 @@ export async function registerReadiness(api, d) {
   for (const c of columns()) {
     try { reg.register(c); } catch (e) { console.warn(`${MODULE_ID} | readiness column ${c.key}`, e); }
   }
-  registered = true;
   return true;
 }
-export const readinessRegistered = () => registered;

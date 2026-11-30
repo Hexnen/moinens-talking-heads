@@ -8,6 +8,7 @@ import { MODULE_ID, SOCKET } from "./constants.mjs";
 import { readStage } from "./writer.mjs";
 import { actingTab, onTabsChanged, stageWriter, writerId, isWriterUser } from "./th-sync.mjs";
 import { VoiceActivity, voiceEntries, cleanVoiceIds, cleanMembers, cleanUserMap, sameIds, backoffMs } from "./voice-core.mjs";
+import { esc, makeT } from "./util.mjs";
 
 const HOOK = "moinensTalkingHeads";
 const DEFAULT_PORT = 47321;
@@ -34,7 +35,7 @@ const api = () => game.modules.get(MODULE_ID).api;
 // flicker for everyone (bughunt r5). False until the election has answered (checkActing).
 let actingHere = false;
 const amWriter = () => actingHere && isWriterUser();
-const log = (...a) => console.log(`${MODULE_ID} | voice:`, ...a);
+const log = (...a) => console.info(`${MODULE_ID} | voice:`, ...a); // (re)connect notes: info level, not a plain log
 
 // ------------------------------------------------------------------------------------------------ settings
 
@@ -390,8 +391,7 @@ function onUserConnected(user, connected) {
 // ------------------------------------------------------------------------------------------------ config dialog
 
 const { ApplicationV2 } = foundry.applications.api;
-const esc = (v) => foundry.utils.escapeHTML(String(v ?? ""));
-const t = (k, data) => (data ? game.i18n.format(k, data) : game.i18n.localize(k));
+const t = makeT("");
 
 export class VoiceConfig extends ApplicationV2 {
   static DEFAULT_OPTIONS = {

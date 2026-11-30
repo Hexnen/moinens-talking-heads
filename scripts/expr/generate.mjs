@@ -30,6 +30,7 @@ import {
   exprDepthSettings, depthReadiness, depthErrorCode, makeSerial, makeOnce, genExprDepthSettings, pickStyleRef, portraitDepthCandidates,
   withinApproved, STYLE_DEFAULT, cleanDepthMode, batchDepthSettings, genDepthRawName, depthBatchFailures, measuredDepthCost
 } from "./depth-plan.mjs";
+import { sleep as wait, esc } from "../util.mjs";
 
 export const AIGEN = "moinens-ai-gen";
 export const TYPE_KEY = `${MODULE_ID}.expression`;
@@ -647,7 +648,6 @@ const aigenAnnounces = () => typeof aigen()?.registerBatchUi === "function";
 
 /** A permanent warning that opens the character's workshop on click (built up front like ai-gen's clickable toasts). */
 function workshopToast(actorUuid, text) {
-  const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
   const action = game.i18n.localize("MTH.Gen.Notify.OpenWorkshop");
   const n = ui.notifications?.warn?.(`${esc(text)} <u>${esc(action)}</u>`, { permanent: true });
   if (!n || typeof n !== "object") return n;
@@ -887,7 +887,6 @@ async function generateNow({ actor, kind, key, prompt, editImage, canvas, setId,
 
 /** Now pictures: a processing error that is not permanent is tried again (processResult is idempotent: wave-2 L6). */
 export const NOW_RETRY = { tries: 2, ms: 1500 };
-const wait = (ms) => new Promise((res) => setTimeout(res, ms));
 async function processNow(j) {
   for (let i = 0; ; i++) {
     try { return await processResult(j); }

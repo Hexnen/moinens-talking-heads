@@ -34,8 +34,8 @@ import { lengthShare } from "./vs-layout.mjs";
 import { superScore } from "./intro-super.mjs";   // the "super" variant's score (its own pure file)
 import { COLLAGE_BEATS, collageScore } from "./intro-collage.mjs";   // the "collage" variant's beats and score (its own pure file)
 import { pressScore } from "./intro-press.mjs";   // the "press" variant's score (its own pure file)
+import { clamp } from "../util.mjs";
 
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const R = Math.round;
 
 /** Beats per variant on the shared clock (enter = the panel has landed, clash = the title hit, exit = the exit starts):

@@ -10,7 +10,7 @@ import { applyUpdate } from "./flag-merge.mjs";
 register("data:text/javascript," + encodeURIComponent(`
 export async function resolve(spec, ctx, next) {
   if (/(^|\\/)stage\\.mjs$/.test(spec) && ctx.parentURL && /\\/scripts\\/spectacle\\//.test(ctx.parentURL))
-    return { url: "data:text/javascript,export const stageDebug = () => null;", shortCircuit: true };
+    return { url: "data:text/javascript,export const stageDebug = () => null; export const depthView = () => null;", shortCircuit: true };
   return next(spec, ctx);
 }`));
 

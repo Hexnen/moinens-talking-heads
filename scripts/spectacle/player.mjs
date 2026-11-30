@@ -36,7 +36,7 @@
 //     letters   the LETR engine (L.play, L.impact) or null.
 //   clash() is called at the clash beat (not for a late joiner past it).
 import { MODULE_ID, reducedMotion, edgeFade } from "../constants.mjs";
-import { stageDebug } from "../stage.mjs";
+import { depthView } from "../stage.mjs";
 import { normalizeShow, joinPlan, showIsMine, isLive, uiVolume } from "./show-state.mjs";
 import { normalizeTimeline, defaultTimeline, beatsAhead } from "./timeline.mjs";
 import { payloadImages } from "./cast-pure.mjs";
@@ -210,7 +210,7 @@ function stat(run, k, v) { run.stat[k] = v; }
 function pauseDepth(on) {
   try {
     if (on) {
-      const v = stageDebug?.()?.depth;
+      const v = depthView?.();
       if (!v || paused) return;
       paused = v;
       cancelAnimationFrame(v.raf); v.raf = 0;

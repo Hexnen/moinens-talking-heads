@@ -173,7 +173,6 @@
   "MTH.Gen.Notify.Error": "Talking Heads: {error}",
   "MTH.Gen.Notify.DepthDone": "Talking Heads: mapa głębi gotowa.",
   "MTH.Gen.Notify.ExprSubmitted": "Talking Heads: wzorzec postaci {name} gotowy; wysłano partię z minami: {n}.",
-  "MTH.Gen.Notify.ExprFailed": "Talking Heads: wzorzec postaci {name} gotowy, ale partia z minami nie poszła: {error}",
   "MTH.Gen.DepthProblem.modelMissing": "Talking Heads: model głębi {model} ({size}) nie jest pobrany w tej przeglądarce, więc nowe miny zapisują się płasko (bez paralaksy). Kliknij przycisk Głębia (ikona warstw) przy minie, żeby raz go pobrać i zrobić jej mapę.",
   "MTH.Gen.DepthProblem.noDepthApi": "Talking Heads: mapy głębi wymagają Moinens AI Gen z funkcją głębi; miny zapisują się płasko.",
   "MTH.Gen.DepthProblem.noWebGPU": "Talking Heads: ta przeglądarka nie ma WebGPU, którego potrzebuje model głębi; miny zapisują się płasko.",

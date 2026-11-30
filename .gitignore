@@ -5,3 +5,10 @@ node_modules/
 .env
 dev/fixtures/
 dev/videos/
+
+# dev media and raw measurements stay local (cleanup TH-20); files remain on disk
+dev/screenshots/*
+!dev/screenshots/cutout/
+dev/perf/**/*.json
+dev/demo/
+dev/cutout-test/

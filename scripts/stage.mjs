@@ -1292,6 +1292,9 @@ function pathsInUse() {
   return out;
 }
 
+/** The bust stage's depth view now (or null): the spectacle player pauses its rAF loop while a show is up. */
+export const depthView = () => depth;
+
 /** Dev / measurement (dev scripts import this module by URL: the same instance as the running stage). useDepth swaps
  *  the depth view (e.g. the built-in DepthView on a client that has ai-gen, to test the fallback live). */
 export function stageDebug() { return { depth, nodes, render, useDepth: (v) => { depth = v; render(); } }; }

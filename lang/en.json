@@ -173,7 +173,6 @@
   "MTH.Gen.Notify.Error": "Talking Heads: {error}",
   "MTH.Gen.Notify.DepthDone": "Talking Heads: depth map ready.",
   "MTH.Gen.Notify.ExprSubmitted": "Talking Heads: the anchor of {name} is ready; {n} expressions were sent as a batch.",
-  "MTH.Gen.Notify.ExprFailed": "Talking Heads: the anchor of {name} is ready, but the expressions batch could not be sent: {error}",
   "MTH.Gen.DepthProblem.modelMissing": "Talking Heads: the depth model {model} ({size}) is not downloaded in this browser, so new expressions are saved flat (no parallax). Click the Depth button (layers icon) on an expression to download it once and make its map.",
   "MTH.Gen.DepthProblem.noDepthApi": "Talking Heads: depth maps need Moinens AI Gen with its depth feature; expressions are saved flat.",
   "MTH.Gen.DepthProblem.noWebGPU": "Talking Heads: this browser has no WebGPU, which the depth model needs; expressions are saved flat.",

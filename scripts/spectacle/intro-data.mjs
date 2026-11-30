@@ -9,7 +9,6 @@ import { PAYLOAD_LIMITS, nameOf, pictureOf, poseOf, sanitizePayload, masked } fr
 import { cleanVariant } from "./intro-variants.mjs";
 
 const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
-export const INTRO_FIELDS = Object.freeze(["title", "quote", "color", "color2", "variant"]);
 const hex = (v) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toLowerCase() : "");
 
 /** Line breaks and control characters become spaces; markup stays as typed (it is shown as text). variant: a known

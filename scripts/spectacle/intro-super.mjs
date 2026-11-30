@@ -18,8 +18,8 @@
 import { lengthShare } from "./vs-layout.mjs";
 import { quoteDue, typeOn } from "./intro-score.mjs";
 import { unpink, unblush } from "./intro-layout.mjs";
+import { clamp } from "../util.mjs";
 
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const R = Math.round;
 
 export const SUPER_ID = "super";

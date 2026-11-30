@@ -4,9 +4,10 @@
 // Only the GM stages characters (decision 2026-11-24). Everything goes through the module API (single writer).
 import { MODULE_ID } from "./constants.mjs";
 import { activateSpeaker, releaseSpeaker } from "./chat-speak.mjs";
+import { makeT } from "./util.mjs";
 
 const api = () => game.modules.get(MODULE_ID)?.api;
-const t = (k) => game.i18n.localize(`MTH.${k}`);
+const t = makeT("MTH."); // every call passes the key only (localize)
 const warn = (e) => { console.warn(`${MODULE_ID} |`, e); ui.notifications?.warn(t(e?.message === "noWriter" ? "Err.NoWriter" : "Err.Generic")); };
 
 /** Show the target when it is not on stage, otherwise take it down. */

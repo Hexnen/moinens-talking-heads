@@ -13,6 +13,7 @@
 // show's start. A light is one instance for the renderer: a capsule from a to b (a disc when a == b) of radius r,
 // colour = HDR rgb (already times its intensity), soft (0 = a hard-edged bokeh disc, 1 = a gaussian glow), rim (the
 // bright rim of a real bokeh disc), cat (the cat's-eye clip of a lens near the frame's edge).
+import { clamp as clampTo } from "../util.mjs";
 
 export const LOGO_MS = 23000;   // v3: the music's 20 s, then the logo holds through the track's own decay and a tail
 export const LOGO_S = LOGO_MS / 1000;
@@ -53,7 +54,7 @@ export const BEATS = Object.freeze({
 });
 
 /* ---------------- small maths ---------------- */
-export const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+export const clamp = (v, lo = 0, hi = 1) => clampTo(v, lo, hi);
 export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const easeOut = (t) => 1 - (1 - clamp(t)) ** 3;
 const easeIn = (t) => clamp(t) ** 2.2;

@@ -12,6 +12,7 @@ import { scoreBeats } from "./intro-score.mjs";
 import { superComposition, superWordColors } from "./intro-super.mjs";   // the "super" variant (its own pure file)
 import { collageComposition, collageWordColors, collageImpactColors } from "./intro-collage.mjs";   // the "collage" variant's pure part
 import { pressComposition, pressWordColors, pressImpactColors } from "./intro-press.mjs";   // the "press" variant's pure part
+import { clamp } from "../util.mjs";
 
 export const INTRO = Object.freeze({
   band: { mid: 0.47, h: 0.54, deg: 5, rise: 0.2 },        // middle line (share of H at x = W / 2), height, tilt, max total rise (share of H)
@@ -24,7 +25,6 @@ export const INTRO = Object.freeze({
 });
 
 const rad = (d) => (d * Math.PI) / 180;
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /** Slope (px of y per px of x, positive = rising to the right) of a tilt, capped so the total rise stays under `rise` x H. */
 export const slopeOf = (deg, rise, W, H) => Math.min(Math.tan(rad(deg)), (rise * H) / Math.max(1, W));

@@ -15,6 +15,7 @@
 import { MODULE_ID, reducedMotion } from "../constants.mjs";
 import { LOGO_MS, LOGO_S, BEATS, pickGlints, audioStart } from "./logo-score.mjs";
 import { createLogoRenderer, glintsOf } from "./logo-gl.mjs";
+import { sleep } from "../util.mjs";
 
 export const LOGO_DEFAULT = "systems/invincible/assets/invincible-logo.webp";
 export const LOGO_SOUND = `modules/${MODULE_ID}/assets/sounds/logo-intro/logo-intro.ogg`;
@@ -192,7 +193,6 @@ export const logoDebug = () => ({ lastSound: S.lastSound ?? null, warmed: S.warm
 export const logoRenderer = () => S.R ?? null;
 
 /* ---------------- world-load warm-up (an unwatched moment) ---------------- */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const idle = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 2000 }) : setTimeout(r, 50)));
 const rafP = () => new Promise((r) => requestAnimationFrame(() => r()));
 let warmedThisLoad = false;

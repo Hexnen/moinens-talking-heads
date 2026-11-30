@@ -15,8 +15,8 @@
 import { lengthShare } from "./vs-layout.mjs";
 import { quoteDue } from "./intro-score.mjs";
 import { PAPER_HEX, labDist, unpink, isPink, oklchOf } from "./intro-layout.mjs";
+import { clamp } from "../util.mjs";
 
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const R = Math.round;
 
 export const PRESS_ID = "press";
