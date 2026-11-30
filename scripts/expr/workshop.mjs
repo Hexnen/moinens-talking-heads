@@ -27,10 +27,11 @@ import { CUSTOM_ID, prefsFromRecipe, recipeFromPrefs, filterSelection, levelsOf,
 import { registerReadiness } from "./readiness.mjs";
 import { actingTab, isWriterUser } from "../th-sync.mjs";
 import { esc, makeT } from "../util.mjs";
+import { currentRecipe, prefs, recipesApi, RECIPE_PREF, recipeId, savePrefs, migrateCustom, PREFS, DEFAULT_PREFS } from "./workshop-prefs.mjs";
+export { migrateCustom } from "./workshop-prefs.mjs";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const t = makeT("MTH.Gen.");
-const PREFS = "genPrefs";
 /** The eye frame tool's picture box at 1x (px; given to .mth-ws-eyes-view as --mth-eyes-view). Fit pass 2026-11-27: 320 where
  *  the screen has room, smaller on a short one (1080p: 238, 720p: 200), so the open tool fits the window without scrolling. */
 const eyesView = () => Math.round(Math.min(320, Math.max(200, (window.innerHeight || 1080) * 0.22)));
@@ -57,68 +58,6 @@ const partText = (p) => {
 };
 /** The whole sum: "wzorzec $0.024 + 8 × mina $0.011 + 9 × mapa głębi $0.010 + … = $0.258". */
 const sumText = (est) => `${est.parts.map(partText).join(" + ")} = ${usdTotal(est)}`;
-// depthEngine: "generative" (image model through the API, paid; default) or "browser" (Depth Anything in this browser,
-// free); depthMode for the API: "batch" (Batch API, half price, arrives later; default) or "now" (sync). User decision
-// 2026-11-24 after the measured test (depth-plan.mjs): GPT Image 2.5 Sunburst low through the Batch API is the default.
-// depthV: saved prefs from before that decision get the new default once (migrateDepthPrefs), later choices are kept.
-const DEFAULT_PREFS = Object.freeze({ provider: "openai", model: "gpt-image-2.5-flare", mode: "batch", quality: "medium", anchorQuality: "high", cap: 1, keyColor: DEFAULT_KEY,
-  depthEngine: "generative", depthMode: "batch", depthV: DEPTH_PREFS_V,
-  // the VS eye strip has its own model / quality (default 2.5 Sunburst medium); the mode (batch / now) is shared
-  stripProvider: STRIP_DEFAULTS.provider, stripModel: STRIP_DEFAULTS.model, stripQuality: STRIP_DEFAULTS.quality,
-  // so has the character intro pose (default 2.5 Sunburst medium, user 2026-11-25); same shared mode
-  poseProvider: POSE_DEFAULTS.provider, poseModel: POSE_DEFAULTS.model, poseQuality: POSE_DEFAULTS.quality });
-
-const UNREAD = Symbol("unread");
-function prefs() {
-  const raw = setting(PREFS, UNREAD);
-  if (raw === UNREAD) return { ...DEFAULT_PREFS };   // not registered yet
-  const p = raw ?? {};
-  const m = migrateDepthPrefs(p);
-  const out = { ...DEFAULT_PREFS, ...m.prefs };
-  if (m.changed && Object.keys(p).length) savePrefs(out);   // once: the old saved "browser" was the old default
-  return out;
-}
-const savePrefs = (p) => { const r = game.settings.set(MODULE_ID, PREFS, p).catch(() => {}); syncCustomSoon(); return r; };
-
-// ai-gen UX phase 4 (I-4): RECIPES. The workshop takes a recipe (client setting genRecipe; default "custom" = Własny = the
-// workshop's own settings above, so nothing changes until the GM picks another). ai-gen keeps the recipes (world
-// setting); the workshop keeps its "Własny" in step there. Feature-detected: without api.recipes the old settings show.
-const RECIPE_PREF = "genRecipe";
-/** ai-gen's recipes api (GM, ai-gen with apiVersion >= 3), or null. */
-function recipesApi() {
-  const r = aigen()?.recipes;
-  return game.user?.isGM && r && typeof r.list === "function" && typeof r.saveCustom === "function" ? r : null;
-}
-const recipeId = () => setting(RECIPE_PREF, CUSTOM_ID) || CUSTOM_ID;
-/** The recipe the workshop uses now (null without ai-gen recipes; Własny when the chosen one is gone). */
-function currentRecipe() {
-  const api = recipesApi();
-  if (!api) return null;
-  return api.get(recipeId()) ?? api.get(CUSTOM_ID) ?? null;
-}
-/** Keep ai-gen's "Własny" equal to the saved workshop settings (debounced: one write after a burst of changes). */
-let customTimer = null;
-function syncCustomSoon() {
-  if (!recipesApi()) return;
-  clearTimeout(customTimer);
-  customTimer = setTimeout(() => {
-    const api = recipesApi();
-    if (api) api.saveCustom(recipeFromPrefs(prefs())).catch((e) => console.warn(`${MODULE_ID} | recipe Własny`, e));
-  }, 800);
-}
-/** First start with an ai-gen that has recipes: "Własny" is created from the saved workshop settings (once). Exported for tests.
- *  One executor (cleanup TH-10): the stage writer user (as every other duty of the module), on its one acting page
- *  (th-sync.mjs) - two pages of that GM would each write ai-gen's recipes, from two different browsers' prefs. */
-export async function migrateCustom(api) {
-  const r = api?.recipes;
-  if (!game.user?.isGM || !r?.saveCustom) return;
-  if (game.users && !isWriterUser()) return;
-  if (!(await actingTab())) return;
-  const cur = r.get(CUSTOM_ID);
-  if (cur && Object.keys(cur.options?.[MODULE_ID] ?? {}).length) return;
-  try { await r.saveCustom(recipeFromPrefs(prefs())); } catch (e) { console.warn(`${MODULE_ID} | recipe Własny`, e); }
-}
-
 /** ai-gen's Pracownia opener (GM only, feature-detected: older ai-gen has none), or null. */
 function pracowniaOpener() {
   const api = game.modules.get("moinens-ai-gen");

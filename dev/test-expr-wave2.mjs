@@ -543,7 +543,7 @@ await test("TH-10: the Własny migration runs on the stage writer's acting page 
   game.users = { activeGM: { isSelf: false }, getDesignatedUser: () => game.user };
   try { await migrateCustom(api); } finally { delete game.users; }
   assert.equal(saved.length, 1, "the stage writer migrates (its acting page: actingTab is true without an election)");
-  const src = (await import("node:fs")).readFileSync(new URL("../scripts/expr/workshop.mjs", import.meta.url), "utf8");
+  const src = (await import("node:fs")).readFileSync(new URL("../scripts/expr/workshop-prefs.mjs", import.meta.url), "utf8");   // migrateCustom lives there since cleanup TH-18
   assert.match(src, /export async function migrateCustom[\s\S]{0,300}!isWriterUser\(\)\) return;\s*if \(!\(await actingTab\(\)\)\) return;/);
 });
 
