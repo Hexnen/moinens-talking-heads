@@ -12,7 +12,7 @@
 //    drawn once at the window's size, then shown for a few frames as a 4 px, almost transparent corner (so the compositor
 //    has drawn a WebGL layer of this kind). A show's prepare() only checks that and fills what is missing.
 //  - Static seats (reduced motion / "static") get one held frame of the logo (and the sound), cut in and out.
-import { MODULE_ID, reducedMotion } from "../constants.mjs";
+import { MODULE_ID, reducedMotion, setting } from "../constants.mjs";
 import { LOGO_MS, LOGO_S, BEATS, pickGlints, audioStart } from "./logo-score.mjs";
 import { createLogoRenderer, glintsOf } from "./logo-gl.mjs";
 import { sleep } from "../util.mjs";
@@ -21,7 +21,7 @@ export const LOGO_DEFAULT = "systems/invincible/assets/invincible-logo.webp";
 export const LOGO_SOUND = `modules/${MODULE_ID}/assets/sounds/logo-intro/logo-intro.ogg`;
 const LOGO_MAX = 1600;          // the logo picture's longer side on the GPU
 const PIXELS_MAX = 2560 * 1440; // the film's backing store at most (high-DPI screens render at a lower scale)
-const get = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
+const get = setting; // (key, fallback): the module's one settings read (constants.mjs, cleanup TH-8)
 const route = (p) => (/^(https?:|data:|blob:)/i.test(p) ? p : foundry.utils.getRoute(p));
 
 /* ---------------- the one renderer, its logo and its sound (made once per page, reused by every show) ---------------- */

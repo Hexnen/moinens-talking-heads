@@ -7,7 +7,7 @@
 // The speaker: core picks the controlled token, else the user's character. TH does not select tokens (no change of
 // selection, vision or token HUD); the "chatMessage" hook sets the typed line's speaker to the entry instead, unless
 // the line came with its own speaker or the user selected another token after picking the speaker.
-import { MODULE_ID } from "./constants.mjs";
+import { MODULE_ID, setting } from "./constants.mjs";
 import { readStage } from "./writer.mjs";
 import { parseUuid } from "./speaker.mjs";
 import { ChatSpeakAs, sameSpeaker } from "./chat-speak-core.mjs";
@@ -18,7 +18,7 @@ const HOOK = "moinensTalkingHeads";
 const MODE = "messageMode";
 const core = new ChatSpeakAs();
 
-const enabled = () => { try { return !!game.settings.get(MODULE_ID, SETTING); } catch { return false; } };
+const enabled = () => !!setting(SETTING, false);
 const currentMode = () => game.settings.get("core", MODE);
 const controlledIds = () => (canvas?.ready ? canvas.tokens.controlled.map((t) => t.document.id) : []);
 

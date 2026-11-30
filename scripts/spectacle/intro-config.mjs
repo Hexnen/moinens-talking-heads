@@ -7,7 +7,7 @@
 // v6 (dev/intro-variants-v6.md): two colours (empty = the variant's default look; a legacy single `color` is the
 // primary) and a sampler: the pose (else the portrait) drawn in the window, a click on it sets the chosen field, and a
 // row of suggested colours taken from the picture sets it in one click (color-sample.mjs).
-import { MODULE_ID } from "../constants.mjs";
+import { MODULE_ID, setting } from "../constants.mjs";
 import { cleanIntro, isEmptyIntro, introPayload, introVariantOf, mergeIntro } from "./intro-data.mjs";
 import { INTRO_VARIANTS, resolveVariant, cleanVariant } from "./intro-variants.mjs";
 import { docsOf, introOf, ownIntroOf, recordOf } from "./adapter.mjs";
@@ -40,8 +40,7 @@ export function previewIntro(target, intro = null, own = null, variant = "") {
   const record = recordOf(doc), i = intro ?? introOf(doc), o = own ?? ownIntroOf(doc);
   // the variant: the one asked for, else the character's own, else a random pick that avoids the world's last ones
   // (nothing written: the rotation memory is the writer's)
-  let recent = [];
-  try { recent = game.settings.get(MODULE_ID, "introRecent") ?? []; } catch { /* not registered */ }
+  const recent = setting("introRecent", []) ?? [];
   const v = resolveVariant({ requested: variant, own: introVariantOf(record, i, o), recent }).variant;
   const payload = introPayload(record, i, o, v);
   const { show } = startShow(null, { kind: "intro", payload, tableMs: clampLength("intro", game.settings.get(MODULE_ID, "introLength")) },

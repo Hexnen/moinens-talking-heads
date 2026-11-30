@@ -9,7 +9,7 @@
 // After the picture arrives (this browser, no paid step): fit to the canvas -> `<key>.<r>_key.png` (lossless RGB) ->
 // chroma -> `<key>.<r>.png` (lossless RGBA, straight alpha) -> depth map from the keyed picture (ai-gen api.depth) ->
 // the whole art flag is written with _replace through one queue. A bust on stage showing that key is refreshed.
-import { MODULE_ID } from "../constants.mjs";
+import { MODULE_ID, setting } from "../constants.mjs";
 import {
   normalizeArt, putAnchor, putExpression, setExpressionDepth, putStrip, recropStrip, setStripError, putPose, setPoseError, markAnchorThen, SET,
   setDepthPending, depthPendingOf, setAnchorThenFailed, setUnprocessed
@@ -245,8 +245,7 @@ export async function portraitDepthOf(actor) {
 /** The style example of one map of this actor (depth-plan pickStyleRef: portrait map, anchor map, default). */
 export async function styleRefFor(actor, key) {
   const set = normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET];
-  let fallback = STYLE_DEFAULT;
-  try { fallback = game.settings.get(MODULE_ID, STYLE_SETTING) ?? STYLE_DEFAULT; } catch { /* not registered */ }
+  const fallback = setting(STYLE_SETTING, STYLE_DEFAULT) ?? STYLE_DEFAULT;
   return pickStyleRef({ key, portraitDepth: await portraitDepthOf(actor), anchorDepth: set.anchor?.depth ?? "", fallback });
 }
 

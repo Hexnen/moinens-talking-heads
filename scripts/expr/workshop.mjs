@@ -2,7 +2,7 @@
 // catalogue, the model / quality / Now-or-Batch choice with the cost before paying, single regeneration, back to the
 // previous version, depth again, and "show on stage". Entry points: the actor directory's context menu and
 // api.openWorkshop(actor). Without moinens-ai-gen the window still lists the set (nothing to generate with).
-import { MODULE_ID } from "../constants.mjs";
+import { MODULE_ID, setting } from "../constants.mjs";
 import { normalizeArt, revertExpression, expressionStatus, revertStrip, pickPose, clearPose, setPoseRef, setEyes, SET } from "./art.mjs";
 import { EYES_RATIO, fromShares, toShares, fitInside, dragFrame, moveFrame, scaleFrame, suggestFrame } from "./eyes.mjs";
 import { recordOf } from "../spectacle/adapter.mjs";
@@ -68,9 +68,11 @@ const DEFAULT_PREFS = Object.freeze({ provider: "openai", model: "gpt-image-2.5-
   // so has the character intro pose (default 2.5 Sunburst medium, user 2026-11-25); same shared mode
   poseProvider: POSE_DEFAULTS.provider, poseModel: POSE_DEFAULTS.model, poseQuality: POSE_DEFAULTS.quality });
 
+const UNREAD = Symbol("unread");
 function prefs() {
-  let p = {};
-  try { p = game.settings.get(MODULE_ID, PREFS) ?? {}; } catch { return { ...DEFAULT_PREFS }; }
+  const raw = setting(PREFS, UNREAD);
+  if (raw === UNREAD) return { ...DEFAULT_PREFS };   // not registered yet
+  const p = raw ?? {};
   const m = migrateDepthPrefs(p);
   const out = { ...DEFAULT_PREFS, ...m.prefs };
   if (m.changed && Object.keys(p).length) savePrefs(out);   // once: the old saved "browser" was the old default
@@ -87,7 +89,7 @@ function recipesApi() {
   const r = aigen()?.recipes;
   return game.user?.isGM && r && typeof r.list === "function" && typeof r.saveCustom === "function" ? r : null;
 }
-const recipeId = () => { try { return game.settings.get(MODULE_ID, RECIPE_PREF) || CUSTOM_ID; } catch { return CUSTOM_ID; } };
+const recipeId = () => setting(RECIPE_PREF, CUSTOM_ID) || CUSTOM_ID;
 /** The recipe the workshop uses now (null without ai-gen recipes; Własny when the chosen one is gone). */
 function currentRecipe() {
   const api = recipesApi();

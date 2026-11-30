@@ -25,7 +25,7 @@
 // - Preloading (phase 1b, expr/preload.mjs): the bytes of every expression of the busts on stage are fetched in the
 //   background on every client; every loader of a look reads them through urlFor (Foundry sends no-store).
 // - reduced motion (prefers-reduced-motion or the client setting): cuts only (no FLIP, rise, breath, speech; the drag still follows the pointer).
-import { MODULE_ID, edgeFade, reducedMotion } from "./constants.mjs";
+import { MODULE_ID, edgeFade, reducedMotion, setting } from "./constants.mjs";
 import { XF_MS, xfWeights, xfMode, xfHold, lookOf, sameLook, planSwap, looksInUse } from "./expr/swap.mjs";
 import { urlFor, preload, setInUse, fetchInto } from "./expr/preload.mjs";
 import { canChangeExpression } from "./expr/expressions.mjs";
@@ -758,7 +758,7 @@ function onVoice(ids) {
 /* ---------------- hover: alpha hit test + the bar over a bust (GM; a player for their own expressions) ---------------- */
 /** Busts this user may open the bar on: all for the GM, a player's own when expressions are allowed for players. */
 // a player reaches their own bust for the expressions, or for chat "speak as" (chat-speak.mjs) while that is on
-const chatSpeakOn = () => { try { return !!game.settings.get(MODULE_ID, CHAT_SPEAK); } catch { return false; } };
+const chatSpeakOn = () => !!setting(CHAT_SPEAK, false);
 const maySpeakAs = (entry) => chatSpeakOn() && canSpeakAs(entry);
 const mayTarget = (n) => game.user.isGM || canChangeExpression(n.entry) || maySpeakAs(n.entry);
 

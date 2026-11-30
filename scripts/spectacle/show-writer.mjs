@@ -8,7 +8,7 @@
 //   { type: "intro", uuid, variant? }      a TokenDocument or Actor UUID; variant: an intro variant id, else the character's
 //                                          own, else a rotation without repeats (intro-variants.mjs; history: `introRecent`)
 //   { type: "stop" }                       stop the live show for everyone
-import { MODULE_ID } from "../constants.mjs";
+import { MODULE_ID, setting } from "../constants.mjs";
 import { stageWriter, isWriterUser, actingTab, handleWriter, askWriter } from "../th-sync.mjs";
 import { startShow, stopShow, clampLead, clampLength, normalizeShow } from "./show-state.mjs";
 import { vsPayload } from "./cast-pure.mjs";
@@ -18,7 +18,7 @@ import { recordsOf, recordOf, introOf, ownIntroOf, docsOf } from "./adapter.mjs"
 import { tableNow, readShow, breakActive, SHOW_SETTING } from "./player.mjs";
 
 export const QUERY_SHOW = `${MODULE_ID}.show`;
-const get = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
+const get = setting; // (key, fallback): the module's one settings read (constants.mjs, cleanup TH-8)
 export const vsFlag = (combat) => { try { return combat?.getFlag?.(MODULE_ID, "vs") ?? {}; } catch { return {}; } };
 
 let chain = Promise.resolve();

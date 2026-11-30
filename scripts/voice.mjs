@@ -4,9 +4,9 @@
 // writer too) feeds the most recent speaker into the local focus (pin > voice > chat) and fires
 // `moinensTalkingHeads.voice` with the full list so the stage can highlight several heads.
 // Pure logic: voice-core.mjs (tested in Node). Bot protocol: tools/discord-voice/protocol.mjs.
-import { MODULE_ID, SOCKET } from "./constants.mjs";
+import { MODULE_ID, setting as readSetting } from "./constants.mjs";
 import { readStage } from "./writer.mjs";
-import { actingTab, onTabsChanged, stageWriter, writerId, isWriterUser } from "./th-sync.mjs";
+import { actingTab, onTabsChanged, stageWriter, writerId, isWriterUser, onMessage, sendMessage } from "./th-sync.mjs";
 import { VoiceActivity, voiceEntries, cleanVoiceIds, cleanMembers, cleanUserMap, sameIds, backoffMs } from "./voice-core.mjs";
 import { esc, makeT } from "./util.mjs";
 
@@ -28,7 +28,7 @@ const out = { ids: [], lastSent: 0, timer: null, hold: null, keepalive: null };
 const recv = { ids: [], from: null, stale: null };
 let isReady = false;
 
-const setting = (k) => game.settings.get(MODULE_ID, k);
+const setting = (k) => readSetting(k); // registered in init (registerSettings), before any read
 const api = () => game.modules.get(MODULE_ID).api;
 // The writer user may have several pages open (two tabs, two browsers): only its ACTING page (th-sync.mjs) runs the
 // bot bridge, broadcasts and collects the GMs' "speak as" choices; two pages broadcasting different lists made the heads
@@ -245,7 +245,7 @@ function send() {
   if (!amWriter()) { stopBroadcast(); return; } // the role moved while a send / keepalive was pending (wave-2 M2)
   out.lastSent = Date.now();
   const ids = [...out.ids];
-  game.socket.emit(SOCKET, { t: "voice", ids });
+  sendMessage("voice", { ids });
   applyVoice(ids, game.user.id);
   clearTimeout(out.keepalive); out.keepalive = null;
   if (ids.length) out.keepalive = setTimeout(send, KEEPALIVE_MS);
@@ -262,7 +262,7 @@ function stopBroadcast() {
   clearTimeout(out.keepalive); out.keepalive = null;
   if (!out.ids.length) return;
   out.ids = [];
-  game.socket.emit(SOCKET, { t: "voice", ids: [] });
+  sendMessage("voice", { ids: [] });
   if (recv.from === game.user.id) applyVoice([], null);
 }
 
@@ -302,7 +302,7 @@ function onSocket(payload, senderId) {
   } else if (payload.t === "speakAsAsk") {
     // a (new) writer collects the choices it may have missed while it was still loading (bughunt r4)
     if (!sender?.isGM || !game.user.isGM || amWriter() || senderId !== writerId() || !mySpeakAs) return;
-    game.socket.emit(SOCKET, { t: "speakAs", id: mySpeakAs });
+    sendMessage("speakAs", { id: mySpeakAs });
   }
 }
 
@@ -314,7 +314,7 @@ function onSocket(payload, senderId) {
 let wasWriter = false;
 function askSpeakAsIfNewWriter() {
   const now = amWriter();
-  if (now && !wasWriter) game.socket.emit(SOCKET, { t: "speakAsAsk" });
+  if (now && !wasWriter) sendMessage("speakAsAsk", {});
   wasWriter = now;
 }
 
@@ -328,7 +328,7 @@ function speakAs(id = null) {
   if (next === mySpeakAs) return next;
   mySpeakAs = next;
   if (amWriter()) recompute();
-  game.socket.emit(SOCKET, { t: "speakAs", id: next }); // the writer, and this user's other pages
+  sendMessage("speakAs", { id: next }); // the writer, and this user's other pages
   Hooks.callAll(`${HOOK}.speakAs`, next);
   return next;
 }
@@ -384,7 +384,7 @@ function onUserConnected(user, connected) {
     else if (out.ids.length) { clearTimeout(out.keepalive); send(); } // late joiner gets the current list now
     recompute();
   } else if (game.user.isGM && mySpeakAs) {
-    game.socket.emit(SOCKET, { t: "speakAs", id: mySpeakAs }); // the writer may have changed
+    sendMessage("speakAs", { id: mySpeakAs }); // the writer may have changed
   }
 }
 
@@ -539,7 +539,7 @@ export function registerVoice() {
   }
   Hooks.once("ready", () => {
     isReady = true;
-    game.socket.on(SOCKET, onSocket);
+    for (const t of ["voice", "speakAs", "speakAsAsk"]) onMessage(t, (body, { sender }) => onSocket({ ...body, t }, sender));
     askSpeakAsIfNewWriter();
     Hooks.on(`${HOOK}.stageChanged`, onStageChanged);
     Hooks.on("userConnected", onUserConnected);

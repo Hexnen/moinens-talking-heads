@@ -1,15 +1,21 @@
 export const MODULE_ID = "moinens-talking-heads";
 export const STAGE_SETTING = "stage";
 export const QUERY_OP = `${MODULE_ID}.op`;
-export const SOCKET = `module.${MODULE_ID}`;
 export const STATE_VERSION = 1;
 /** Limits that keep one setting write small and a bad caller harmless. */
 export const LIMITS = Object.freeze({ entries: 24, name: 80, path: 400, emotion: 40 });
 export const COMBAT_VIEWS = Object.freeze(["thumbs", "full", "hidden"]);
+/**
+ * The one way the module reads a setting it may read before it is registered (cleanup TH-8; the place moinen-sync S9
+ * `settings.get` will take over): game.settings.get(ns, key) as it is, or `fallback` when the read throws (not registered
+ * yet, no game). No `??` here: a caller that also wants a fallback for a stored null / undefined keeps its own.
+ */
+export function setting(key, fallback, ns = MODULE_ID) {
+  try { return game.settings.get(ns, key); } catch { return fallback; }
+}
 /** Reduced motion (proposal §5): the OS / browser preference or this device's module setting. */
 export function reducedMotion() {
-  let own = false;
-  try { own = !!game.settings.get(MODULE_ID, "reducedMotion"); } catch { /* not registered yet */ }
+  const own = !!setting("reducedMotion", false);
   return own || !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 }
 

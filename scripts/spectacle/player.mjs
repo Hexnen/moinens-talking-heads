@@ -35,7 +35,7 @@
 //     picture(url) -> { bitmap, w, h } (warmed ImageBitmap, longer side <= 1536, up to 1728 unscaled) or null (draw a silhouette);
 //     letters   the LETR engine (L.play, L.impact) or null.
 //   clash() is called at the clash beat (not for a late joiner past it).
-import { MODULE_ID, reducedMotion, edgeFade } from "../constants.mjs";
+import { MODULE_ID, reducedMotion, edgeFade, setting } from "../constants.mjs";
 import { depthView } from "../stage.mjs";
 import { normalizeShow, joinPlan, showIsMine, isLive, uiVolume } from "./show-state.mjs";
 import { normalizeTimeline, defaultTimeline, beatsAhead } from "./timeline.mjs";
@@ -92,7 +92,7 @@ export function tableNow() {
 export const toPage = (ms) => performance.now() + (ms - tableNow());
 
 /* ---------------- seat settings ---------------- */
-const get = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
+const get = setting; // (key, fallback): the module's one settings read (constants.mjs, cleanup TH-8)
 export const seatMode = () => (["full", "static", "off"].includes(get("spectacleMode", "full")) ? get("spectacleMode", "full") : "full");
 export function breakActive() {
   try { return !!game.modules.get(BREAK)?.active && game.settings.get(BREAK, "active") === true; } catch { return false; }

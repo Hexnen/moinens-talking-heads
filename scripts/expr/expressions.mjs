@@ -8,7 +8,7 @@
 //   tokens), refuses entries without an actor, resolves the files itself (a player never names a path) and rate
 //   limits to one change per second per user (a burst ends on its last request).
 // - There are no chat-driven expressions (user 2026-11-24, Q4): only these explicit calls change them.
-import { MODULE_ID } from "../constants.mjs";
+import { MODULE_ID, setting } from "../constants.mjs";
 import { normalizeArt, listExpressions as listOf, expressionPatch, expressionDenied, makeThrottle } from "./art.mjs";
 import { stageOp, readStage, applyAsWriter } from "../writer.mjs";
 import { handleWriter, askWriter } from "../th-sync.mjs";
@@ -20,7 +20,7 @@ const throttle = makeThrottle(1000);
 let findId = async () => null; // set by registerExpressions (module.mjs owns entryFor)
 
 export const artOf = (actor) => normalizeArt(actor?.getFlag?.(MODULE_ID, "art"));
-const playersAllowed = () => { try { return !!game.settings.get(MODULE_ID, PLAYER_SETTING); } catch { return false; } };
+const playersAllowed = () => !!setting(PLAYER_SETTING, false);
 
 /** Ownership of a stage entry for `user`: the base actor, and the token's own actor when the entry has a token. */
 function ownership(user, entry) {

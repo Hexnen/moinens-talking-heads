@@ -55,3 +55,12 @@ export function handleWriter(name, fn, { auth, queue = true, idempotent = false 
 export function askWriter(name, data, opts = {}) {
   return th().rpc.ask(name, data, { timeout: WRITER_TIMEOUT, ...opts });
 }
+
+// The module socket has ONE listener: the library's S4 bus (cleanup TH-5). Envelope {ms:"bus", t, page, boot, n, body}; this
+// page's own messages are dropped by page id (a sibling page of the same user still receives them, as a raw broadcast did) and
+// a message Foundry replays before "ready" is handled once. Nothing else of the module listens on game.socket.
+/** Listen for `type` on the module socket: fn(body, {sender, page}). from: "any" | "gm" (sender user is a GM, checked against
+ *  the server's sender id) | "sameUser". Returns off(). */
+export const onMessage = (type, fn, opts) => th().bus.on(type, fn, opts);
+/** Send `type` with `body` to every other page (all users; this user's other pages too). */
+export const sendMessage = (type, body) => th().bus.emit(type, body);

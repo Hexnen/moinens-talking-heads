@@ -47,14 +47,16 @@ const store = {
 };
 const emitted = [];   // voice lists only
 const others = [];    // every other socket message (speakAs, speakAsAsk)
-let onSocket = null;
+let onSocket = null, busN = 0;
 const voiceHook = [];
 globalThis.game = {
   user: users.A,
   users: { get: (id) => users[id], contents: Object.values(users),
     getDesignatedUser: (fn) => Object.values(users).filter(fn).sort((a, b) => b.role - a.role || a.id.localeCompare(b.id))[0] ?? null },
   settings: { register() {}, registerMenu() {}, get: (_m, k) => store[k], set: async (_m, k, v) => { store[k] = v; } },
-  socket: { on: (_c, f) => { onSocket = f; }, emit: (_ch, p) => (p.t === "voice" ? emitted : others).push({ at: now, ...p }) },
+  // the module socket carries moinen-sync bus envelopes {ms:"bus", t, page, n, body} (TH-5); the tests speak {t, ...fields}
+  socket: { on: (_c, f) => { onSocket = (p, sender) => f({ ms: "bus", t: p.t, page: "other-page", boot: 0, n: ++busN, body: p }, sender); },
+    emit: (_ch, e) => { const p = e?.ms === "bus" ? { t: e.t, ...e.body } : e; (p.t === "voice" ? emitted : others).push({ at: now, ...p }); } },
   modules: { get: () => (globalThis.__mod ??= { api: { setVoice() {} } }) },
   i18n: { localize: (k) => k, format: (k) => k }
 };

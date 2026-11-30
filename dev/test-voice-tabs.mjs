@@ -22,11 +22,13 @@ const A = { id: "A", isGM: true, role: 4, active: true, hasPermission: () => tru
 const store = { voiceEnabled: true, voiceSecret: "0123456789abcdef0123", voicePort: 47321, discordUsers: {},
   stage: { v: 1, rev: 1, order: ["e1"], entries: { e1: { id: "e1", actorUuid: "Actor.x", tokenUuid: "", name: "X", img: "a.webp" } }, pin: null, combatView: "thumbs", slots: {} } };
 const out = [];
-let onSocket = null;
+let onSocket = null, busN = 0;
 globalThis.game = {
   user: A, users: { get: (id) => (id === "A" ? A : null), contents: [A], getDesignatedUser: (fn) => (fn(A) ? A : null) },
   settings: { register() {}, registerMenu() {}, get: (_m, k) => store[k], set: async (_m, k, v) => { store[k] = v; } },
-  socket: { on: (_c, f) => { onSocket = f; }, emit: (_ch, p) => out.push(p) },
+  // the module socket carries moinen-sync bus envelopes {ms:"bus", t, page, n, body} (TH-5); the tests speak {t, ...fields}
+  socket: { on: (_c, f) => { onSocket = (p, sender) => f({ ms: "bus", t: p.t, page: "other-page", boot: 0, n: ++busN, body: p }, sender); },
+    emit: (_ch, p) => out.push(p?.ms === "bus" ? { t: p.t, ...p.body } : p) },
   modules: { get: () => (globalThis.__mod ??= { api: { setVoice() {} } }) },
   i18n: { localize: (k) => k, format: (k) => k }
 };

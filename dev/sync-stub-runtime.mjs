@@ -1,5 +1,6 @@
 // Stand-in for scripts/shared/sync/index.mjs in node tests (loaded through dev/sync-stub.mjs). Real role + rpc + bus from the
-// vendored copy (core.mjs createModule); a node io over the test's mocked globals; a fake page election.
+// vendored copy (core.mjs createModule); a node io over the test's mocked globals (the bus over the mocked game.socket); a fake
+// page election.
 import { createModule } from "../scripts/shared/sync/core.mjs";
 import { VERSION } from "../scripts/shared/sync/version.mjs";
 
@@ -36,7 +37,10 @@ export function nodeIO() {
     clearTimer: (t) => clearTimeout(t),
     randomID: () => `r${++rid}`,
     users, user,
-    socket: null,
+    // the S4 bus (TH's one socket listener, cleanup TH-5) goes through the test's mocked game.socket when it has one; it is
+    // read when sync() first runs (the bus attaches its listener then). The page election stays fake (fakePage, no socket).
+    socket: g.game?.socket ? { emit: (ch, msg, opts) => g.game.socket.emit(ch, msg, opts), on: (ch, fn) => g.game.socket.on(ch, fn) } : null,
+    ready: () => {},   // no Foundry "ready" in node: the bus never sends its late-joiner hello in tests
     query: async (userId, name, data, opts) => {
       const u = user(userId);
       if (!u?.query) throw new Error(`User [${userId}] is not active`);
