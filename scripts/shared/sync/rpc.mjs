@@ -26,6 +26,9 @@
 //
 // Error codes (Error#message): notPermitted, notWriter, noWriter, timeout, otherTab, badRequest, notRegistered, interrupted,
 // or the handler's own.
+// D31 (0.2.1): while a query is out at ANOTHER user, ask() watches that user: when it is no longer active (its only page crashed
+// or closed) and the role moved on, ask() stops waiting at once instead of at the timeout (F17: Foundry would leave the query
+// open): an idempotent request is asked again at the new holder (same requestId), any other rejects "interrupted".
 //
 // Takeover (stage 1b, D17). Every page of the holder user gets the query (F2); the acting page runs it. A sibling does not
 // stay silent for the whole window any more: it waits until it becomes the acting page (the acting page crashed, reloaded,
@@ -209,6 +212,17 @@ export function createRpc({ io, page, roles, ns }) {
     const guard = new Promise((_, reject) => { timer = io.setTimer(() => reject(fail("timeout")), ms); });
     return Promise.race([promise, guard]).finally(() => io.clearTimer(timer));
   }
+  /** D31: reject "holderLeft" as soon as the asked user is no longer active (its only page crashed or closed): Foundry would
+      leave the query open until its timeout (F17), a long handler timeout then means minutes of waiting for nothing. */
+  function whileHolderStays(promise, role, holder) {
+    if ( typeof roles.onChange !== "function" ) return promise;   // a stub role registry (tests)
+    let off = null;
+    const left = new Promise((_, reject) => {
+      const check = () => { if ( !io.user(holder)?.active && roles.holderId(role) !== holder ) reject(fail("holderLeft")); };
+      off = roles.onChange(role, check);
+    });
+    return Promise.race([promise, left]).finally(() => off?.());
+  }
   // asks of this page reach the holder's queue in CALL order: page.acting() answers asynchronously and unevenly (a ping, the
   // settle window), so two asks of the holder's own page could otherwise overtake each other on the way to the local queue
   // (TH writer.mjs kept this order by hand: bughunt r5). Each acting check starts only after the previous one answered.
@@ -257,9 +271,17 @@ export function createRpc({ io, page, roles, ns }) {
           }
           // another user, or another page of mine: a query to myself reaches all my pages, only the acting one answers
           log("ask", { name, requestId, holder });
-          return await withGuard(io.query(holder, entry.qname, { data, requestId, page: page.id }, { timeout }), timeout + GUARD_MS);
+          const asked = withGuard(io.query(holder, entry.qname, { data, requestId, page: page.id }, { timeout }), timeout + GUARD_MS);
+          return await (holder === io.userId ? asked : whileHolderStays(asked, role, holder));
         } catch ( e ) {
           const code = codeOf(e);
+          // D31: the holder left while the request was out: it may or may not have run there; only an idempotent request is
+          // asked again (at the new holder, same requestId), any other answers "interrupted" (never twice)
+          if ( code === "holderLeft" ) {
+            if ( entry.idempotent && tries < retries ) { tries++; log("holderLeft", { name, requestId, from: holder, retry: true }); continue; }
+            log("holderLeft", { name, requestId, from: holder, retry: false });
+            throw fail("interrupted");
+          }
           // D20: this page stopped acting before the local run started: nothing ran; ask the acting page (same requestId)
           if ( code === "otherTab" && holder === io.userId && !remote ) { remote = true; log("reroute", { name, requestId }); continue; }
           if ( (code === "notWriter" || code === "writerGone") && tries < retries ) {

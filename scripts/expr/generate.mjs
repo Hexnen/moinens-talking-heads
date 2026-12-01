@@ -22,7 +22,7 @@ import { POSE_KEY, POSE_GEN, POSE_DIR, POSE_REF_MAX_EDGE, posePrompt, posePrompt
 import { chromaCutout, alphaCutout } from "./chroma.mjs";
 import { batchKindLabel, failuresByActor, countParts } from "./batch-ui.mjs";
 import { registerJobSource } from "./jobs-source.mjs";
-import { actingTab, isWriterUser } from "../th-sync.mjs";
+import { writerDuty } from "../th-sync.mjs";
 import { patchUpdate } from "../flag-patch.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId, exprBatchFailures, pendingKeys } from "./gen-plan.mjs";
@@ -239,6 +239,7 @@ function onBatchUpdate(rec) {
 
 // ------------------------------------------------------------------------------------------------ registration
 
+let depthDuty = null;
 function registerWithAigen(api) {
   if (!game.user.isGM || !api?.registerImageType) return;
   try {
@@ -254,8 +255,11 @@ function registerWithAigen(api) {
   if (pendingBatches().length) startPolling();
   // ai-gen's Pracownia (UX phase 3): our in-browser work as rows; feature-detected (older ai-gen: nothing happens)
   registerJobSource(api, { progress, progressFrom, labelOf: (p) => batchItemKind(p, { then: false }), openWorkshopFor });
-  // one page of the GM only (th-sync.mjs): two pages of the same GM would each order the same paid maps (bughunt r4)
-  actingTab().then((yes) => { if (yes) requeuePendingDepth(); }).catch((e) => console.warn(`${MODULE_ID} | depth orders after start-up`, e));
+  // one page only: the stage writer's acting page (two pages of the same GM would each order the same paid maps, bughunt r4).
+  // Stage 6b: a writer DUTY (moinen-sync role "stage"), so the page that BECOMES the writer page later (the old one crashed,
+  // froze or closed before its 30 s flush; another GM took the role) re-queues the owed maps too, not only a page at start-up.
+  // requeuePendingDepth is idempotent (a key already queued or in a pending depth batch is not ordered twice: flushDepth).
+  depthDuty ??= writerDuty(() => { requeuePendingDepth(); });
 }
 
 export function registerGeneration() {

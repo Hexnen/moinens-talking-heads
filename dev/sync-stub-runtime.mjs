@@ -60,7 +60,10 @@ export function fakePage() {
   };
   const page = {
     id: "page-stub", prevId: null, born: 0, channel: null, election: null,
-    acting, actingNow: () => g.__acting ?? true, peers: () => [],
+    acting, actingNow: () => g.__acting ?? true, peers: () => g.__peers ?? [], stale: () => false, epoch: () => 0,
+    // the fence before work that must not run twice (S1 D20): the same answer as acting(), unless the test sets __confirm
+    // (a thawed page that still believes it acts, while its siblings already declared it gone)
+    confirm: () => (g.__confirm !== undefined ? Promise.resolve(g.__confirm) : acting()),
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     mark: (o = {}) => ({ ...o, msPage: page.id }), isOwn: (o) => o?.msPage === page.id,
     async silentUnlessActing() { if (!(await acting())) throw new Error("otherTab"); },

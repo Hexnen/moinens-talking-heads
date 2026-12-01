@@ -25,7 +25,7 @@ import {
 import { kit, statusPillFor, kitSource, orderOf, runBlock, runModeOf } from "./kit.mjs";
 import { CUSTOM_ID, prefsFromRecipe, recipeFromPrefs, filterSelection, levelsOf, recipeKeys, SETTING_FIELDS, customBase } from "./recipe.mjs";
 import { registerReadiness } from "./readiness.mjs";
-import { actingTab, isWriterUser } from "../th-sync.mjs";
+import { writerDuty } from "../th-sync.mjs";
 import { esc, makeT } from "../util.mjs";
 import { currentRecipe, prefs, recipesApi, RECIPE_PREF, recipeId, savePrefs, migrateCustom, PREFS, DEFAULT_PREFS } from "./workshop-prefs.mjs";
 export { migrateCustom } from "./workshop-prefs.mjs";
@@ -1346,6 +1346,9 @@ export function registerWorkshop() {
     await migrateCustom(api);
   };
   Hooks.on("aiImageGen.ready", (api) => { withAigen(api).catch((e) => console.warn(`${MODULE_ID} | readiness`, e)); });
+  // stage 6b (cleanup TH-10): also on the page that BECOMES the writer page later (the writer GM connected after this page's
+  // ready, the old writer page crashed): migrateCustom checks the writer page itself and is idempotent ("Własny" saved once)
+  if (game.user?.isGM) writerDuty(() => migrateCustom(aigen()));
   Hooks.once("ready", () => { withAigen(aigen()).catch((e) => console.warn(`${MODULE_ID} | readiness`, e)); });
   Hooks.on("moinensAiGen.recipesUpdate", () => ExpressionWorkshop.recipesChanged());
   game.settings.register(MODULE_ID, PREFS, {

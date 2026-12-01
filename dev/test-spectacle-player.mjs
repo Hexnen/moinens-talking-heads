@@ -257,7 +257,8 @@ await test("bughunt r4: a round change issued by another user is acted on by the
   // the guard sits in the query handler (moinen-sync rpc: only the writer user's acting page answers) and the auto path
   const src = (await import("node:fs")).readFileSync(new URL("../scripts/spectacle/show-writer.mjs", import.meta.url), "utf8");
   assert.match(src, /handleWriter\("show", onShow/);
-  assert.match(src, /userId === game\.user\.id \? Promise\.resolve\(mine\) : actingTab\(\)/);
+  // stage 6b: the writer page itself (role "stage": writer user AND acting page) instead of actingTab() after isWriterUser()
+  assert.match(src, /userId === game\.user\.id \? Promise\.resolve\(mine\) : writerPage\(\)/);
   clean();
 });
 

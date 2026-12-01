@@ -51,7 +51,9 @@ await test("a page of the writer user that does not act never connects to the bo
   assert.equal(api.voice.status(), "off");
   assert.ok(!out.some((p) => p.t === "voice"));
   assert.ok(!out.some((p) => p.t === "speakAsAsk"), "only the acting page collects choices");
-  assert.ok(timers.some((t) => t.ms === 10000), "it asks the election again later");
+  // stage 6b (cleanup TH-4): no 10 s re-check timer any more; the library's role change event (page election, users, every 2 s
+  // in Foundry) tells this page when it becomes the writer page (the last test)
+  assert.ok(!timers.some((t) => t.ms === 10000), "no polling timer");
 });
 
 await test("'speak as' picked here goes out to the acting page; one picked on the acting page is adopted here", () => {
@@ -74,6 +76,125 @@ await test("the acting page goes: this page takes over, connects and asks the GM
   await flush();
   assert.ok(sock, "connected");
   assert.ok(out.some((p) => p.t === "speakAsAsk"));
+});
+
+await test("the page stops acting again (a fresher sibling took over): it disconnects and closes its list, no second bridge", async () => {
+  let closed = 0;
+  sock.close = () => { closed++; };
+  sock.onopen?.(); sock.onmessage?.({ data: JSON.stringify({ t: "hello", members: [], discord: "ready" }) });
+  globalThis.__acting = false;
+  globalThis.__tabsChanged();
+  await flush();
+  assert.equal(closed, 1, "the bot connection is closed");
+  assert.equal(api.voice.status(), "off");
+});
+
+// stage 6b (sync-primitives.md §16): a page of the SAME user takes over / a page wakes up from a freeze
+await test("taking over from a sibling page whose list the clients still show: that stale list is closed at once", async () => {
+  onSocket({ t: "voice", ids: ["e1"] }, "A");              // the acting sibling (same user) was broadcasting, then went away
+  assert.deepEqual(api.voice.speaking(), ["e1"]);
+  out.length = 0;
+  globalThis.__acting = true;
+  globalThis.__tabsChanged();
+  await flush();
+  assert.deepEqual(out.filter((p) => p.t === "voice").map((p) => p.ids), [[]], "one closing empty list");
+  assert.deepEqual(api.voice.speaking(), []);
+});
+
+await test("a page that wakes up from a freeze confirms before it re-sends; not confirmed = nothing sent, and its stop is silent", async () => {
+  sock.onopen?.(); sock.onmessage?.({ data: JSON.stringify({ t: "hello", members: [{ id: "123456789012345678", name: "p" }], discord: "ready" }) });
+  store.discordUsers = { "123456789012345678": "A" };
+  api.speakAs("e1");
+  sock.onmessage({ data: JSON.stringify({ t: "speaking", id: "123456789012345678", on: true }) });
+  timers.filter((t) => t.ms === 0 || t.ms < 200).forEach((t) => t.fn()); // the throttled send
+  await flush();
+  const sent = out.filter((p) => p.t === "voice").map((p) => p.ids);
+  assert.deepEqual(sent.at(-1), ["e1"], "the writer page broadcasts (no sibling: no confirmation needed)");
+  // frozen: a sibling page exists and took over; this page does not know yet (still acting here), its confirmation fails
+  globalThis.__peers = [{ id: "sibling", born: 1 }];
+  globalThis.__confirm = false;
+  out.length = 0;
+  const keepalive = timers.filter((t) => t.ms === 5000).at(-1);
+  const realNow = Date.now;
+  Date.now = () => realNow() + 20000;   // the page slept 20 s: its keepalive fires late
+  try { keepalive.fn(); await flush(); } finally { Date.now = realNow; }
+  assert.deepEqual(out.filter((p) => p.t === "voice"), [], "the stale keepalive is not sent");
+  // the election's "gone" arrives: the role is no longer here, but stays with this USER: no closing list from this page
+  globalThis.__acting = false;
+  globalThis.__tabsChanged();
+  await flush();
+  assert.deepEqual(out.filter((p) => p.t === "voice"), [], "silent: the new writer page owns the list now");
+  assert.equal(api.voice.status(), "off");
+  delete globalThis.__peers; delete globalThis.__confirm;
+});
+
+await test("a confirmation that fails while this page stays the writer page does not lose the list: it is asked again shortly", async () => {
+  globalThis.__peers = [{ id: "sibling", born: 1 }];   // a sibling (crashed, not yet dropped) makes send() confirm first
+  globalThis.__acting = true;
+  globalThis.__tabsChanged();
+  await flush();
+  sock.onopen?.(); sock.onmessage?.({ data: JSON.stringify({ t: "hello", members: [{ id: "123456789012345678", name: "p" }], discord: "ready" }) });
+  globalThis.__confirm = false;                         // ...and this round fails (the round in which the silent sibling is dropped)
+  out.length = 0;
+  const before = timers.length;
+  sock.onmessage({ data: JSON.stringify({ t: "speaking", id: "123456789012345678", on: true }) });
+  const realNow = Date.now;
+  Date.now = () => realNow() + 20000;   // the last confirmation is old
+  try { for (const t of timers.slice(before).filter((t) => t.ms < 200)) t.fn(); await flush(); } finally { Date.now = realNow; } // the throttled send
+  assert.deepEqual(out.filter((p) => p.t === "voice"), [], "not confirmed: nothing sent yet");
+  const again = timers.slice(before).find((t) => t.ms === 500);
+  assert.ok(again, "a retry is scheduled while the role stays here");
+  globalThis.__confirm = true;
+  again.fn(); await flush();
+  assert.deepEqual(out.filter((p) => p.t === "voice").map((p) => p.ids).at(-1), ["e1"], "the list goes out after the retry");
+  delete globalThis.__peers; delete globalThis.__confirm;
+});
+
+await test("the writer page that just lost its last sibling (a thaw: its own ping timers dropped them) waits one hello period before it broadcasts", async () => {
+  globalThis.__peers = [{ id: "sibling", born: 1 }];
+  globalThis.__tabsChanged(); await flush();            // this page sees a sibling
+  globalThis.__peers = [];
+  globalThis.__tabsChanged(); await flush();            // ...and drops it (no "gone" handled yet)
+  out.length = 0;
+  const before = timers.length;
+  sock.onmessage({ data: JSON.stringify({ t: "speaking", id: "123456789012345678", on: false }) }); // the list changes: ["e1"] -> []
+  const fired = new Set(), realNow = Date.now;
+  Date.now = () => realNow() + 500;           // the speaking hold (300 ms) is over
+  try {
+    for (let round = 0; round < 5; round++) {   // the hold, then the throttled send
+      for (const t of timers.slice(before).filter((t) => t.ms < 1000 && !fired.has(t))) { fired.add(t); t.fn(); }
+      await flush();
+    }
+  } finally { Date.now = realNow; }
+  assert.deepEqual(out.filter((p) => p.t === "voice"), [], "nothing sent right after losing the last sibling");
+  const wait = timers.slice(before).find((t) => t.ms > 5000 && t.ms <= 7100);
+  assert.ok(wait, "the send waits about one hello period");
+  // the sibling's "gone" arrives meanwhile: the role leaves this page; the deferred list is dropped silently
+  globalThis.__acting = false;
+  globalThis.__tabsChanged(); await flush();
+  wait.fn(); await flush();
+  assert.deepEqual(out.filter((p) => p.t === "voice"), [], "nothing sent: the role stayed with this user, the new writer page owns the list");
+  delete globalThis.__peers;
+});
+
+await test("a page that takes over from a crashed sibling (it was not the writer while it had it) broadcasts at once", async () => {
+  // state from the previous test: this page does not act, its sibling does
+  globalThis.__peers = [{ id: "sibling", born: 1 }];
+  globalThis.__tabsChanged(); await flush();
+  globalThis.__peers = [];                               // the sibling crashed and was dropped...
+  globalThis.__acting = true;                            // ...and this page acts now; the role event may come first
+  globalThis.__tabsChanged(); await flush();
+  sock.onopen?.(); sock.onmessage?.({ data: JSON.stringify({ t: "hello", members: [{ id: "123456789012345678", name: "p" }], discord: "ready" }) });
+  out.length = 0;
+  const before = timers.length;
+  sock.onmessage({ data: JSON.stringify({ t: "speaking", id: "123456789012345678", on: true }) });
+  const fired = new Set();
+  for (let round = 0; round < 5; round++) {
+    for (const t of timers.slice(before).filter((t) => t.ms < 1000 && !fired.has(t))) { fired.add(t); t.fn(); }
+    await flush();
+  }
+  assert.deepEqual(out.filter((p) => p.t === "voice").map((p) => p.ids).at(-1), ["e1"], "sent without the lonely wait");
+  delete globalThis.__peers;
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

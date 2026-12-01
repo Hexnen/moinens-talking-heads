@@ -4,6 +4,7 @@ import { backoffMs, cleanMembers } from "./voice-core.mjs";
 import { setting, MIN_SECRET, amWriter, bridge, HOOK, activity, DEFAULT_PORT, log } from "./voice.mjs";
 import { t } from "./voice-config.mjs";
 import { recompute } from "./voice-sync.mjs";
+import { confirmPage } from "./th-sync.mjs";
 
 // ------------------------------------------------------------------------------------------------ bot connection
 
@@ -89,6 +90,15 @@ async function connect() {
   const perm = await loopbackPermission();
   if (seq !== bridge.seq || !shouldConnect() || bridge.ws) return;
   if (perm === "denied") { setStatus("error", "blocked"); tellOnce("blocked"); return; } // waits for the permission change event
+  // FENCE (stage 6b, sync-primitives.md §16): the bridge runs on ONE page of the table. A page that was frozen (a tablet in a
+  // pocket, a throttled tab) still thinks it is the writer page until its siblings' "gone" reaches it; the round trip asks them
+  // now. Not confirmed while this page still should connect (cut off, a sibling silent for three rounds): try again later.
+  if (!(await confirmPage())) {
+    if (seq !== bridge.seq || bridge.ws) return;
+    if (shouldConnect()) retry(); else setStatus("off");
+    return;
+  }
+  if (seq !== bridge.seq || !shouldConnect() || bridge.ws) return;
   const port = Number(setting("voicePort")) || DEFAULT_PORT;
   let ws;
   try { ws = new WebSocket(`ws://127.0.0.1:${port}`); }

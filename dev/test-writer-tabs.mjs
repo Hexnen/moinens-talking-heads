@@ -67,7 +67,7 @@ await test("cleanup TH-9: showOp (show-writer.mjs) goes through the same library
   assert.doesNotMatch(showOp, /applyHere\(|\.query\(/, "no local write and no hand-written query beside the library");
   assert.match(src, /handleWriter\("show", onShow, \{ auth: \(user\) => !!user\?\.isGM \}\)/);
   const writer = readFileSync(new URL("../scripts/writer.mjs", import.meta.url), "utf8");
-  assert.match(writer, /return askWriter\(op\?\.type === "set" \? "set" : "op", op\)/);
+  assert.match(writer, /return askWriter\(IDEMPOTENT_OPS\.includes\(op\?\.type\) \? "set" : "op", op\)/);
 });
 
 await test("moinen-sync 0.2.0 (D17): `set` goes on its own idempotent query (same queue as op); op and show stay non-idempotent", async () => {
@@ -81,7 +81,8 @@ await test("moinen-sync 0.2.0 (D17): `set` goes on its own idempotent query (sam
   stored.v = { rev: 1, order: ["e1"], entries: { e1: { id: "e1", name: "A", img: "a.webp" } }, pin: null, combatView: "thumbs" };
   await W.stageOp({ type: "set", id: "e1", patch: { flip: true } });
   await W.stageOp({ type: "pin", id: "e1" });
-  assert.deepEqual(sent, [["moinens-talking-heads.set", "set"], ["moinens-talking-heads.op", "pin"]]);
+  await W.stageOp({ type: "clear" });   // stage 6b: the clear is idempotent too (a second run finds the stage empty)
+  assert.deepEqual(sent, [["moinens-talking-heads.set", "set"], ["moinens-talking-heads.op", "pin"], ["moinens-talking-heads.set", "clear"]]);
   assert.equal(wrote, 0);
   // on the acting page an op and a set keep their call order (one role = one queue)
   globalThis.__acting = true; wrote = 0;
@@ -96,9 +97,13 @@ await test("moinen-sync 0.2.0 (D17): `set` goes on its own idempotent query (sam
   assert.deepEqual(order, [["e1", false], ["e1", true]]);
 });
 
-await test("the scene-change clear asks the election first (module.mjs)", () => {
+// the same intent as before (the clear runs ONCE however many pages see the scene change), on the stage 6b mechanism: only the
+// page that issued the activation (preUpdateScene, F6) asks, and the ask goes to the writer page through rpc (stageOp)
+await test("the scene-change clear is asked once: by the page that activated the scene (module.mjs)", () => {
   const src = readFileSync(new URL("../scripts/module.mjs", import.meta.url), "utf8");
-  assert.match(src, /function onUpdateScene[\s\S]{0,400}actingTab\(\)\.then\(\(yes\) => \(yes \? stageOp\(\{ type: "clear" \}\) : null\)\)/);
+  assert.match(src, /function onPreUpdateScene[\s\S]{0,200}changes\?\.active === true[\s\S]{0,80}activatedHere\.add\(scene\.id\)/);
+  assert.match(src, /function onUpdateScene[\s\S]{0,200}if \(!activatedHere\.delete\(scene\.id\) \|\| !game\.user\.isGM\) return;\s*stageOp\(\{ type: "clear" \}\)/);
+  assert.match(src, /Hooks\.on\("preUpdateScene", onPreUpdateScene\)/);
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

@@ -544,7 +544,8 @@ await test("TH-10: the Własny migration runs on the stage writer's acting page 
   try { await migrateCustom(api); } finally { delete game.users; }
   assert.equal(saved.length, 1, "the stage writer migrates (its acting page: actingTab is true without an election)");
   const src = (await import("node:fs")).readFileSync(new URL("../scripts/expr/workshop-prefs.mjs", import.meta.url), "utf8");   // migrateCustom lives there since cleanup TH-18
-  assert.match(src, /export async function migrateCustom[\s\S]{0,300}!isWriterUser\(\)\) return;\s*if \(!\(await actingTab\(\)\)\) return;/);
+  // stage 6b: one check of the writer PAGE (role "stage" = writer user AND its acting page) instead of the isWriterUser + actingTab pair
+  assert.match(src, /async function migrateOnce[\s\S]{0,400}if \(game\.users && !\(await writerPage\(\)\)\) return;/);
 });
 
 console.log(`${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);

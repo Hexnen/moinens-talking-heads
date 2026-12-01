@@ -1,18 +1,19 @@
 // Discord voice focus, part of voice.mjs (cleanup TH-18): the writer's map + broadcast over the module bus (S4), applying it on every
 // client, "speak as", the acting-page check and the hooks.
 import { readStage } from "./writer.mjs";
-import { sendMessage, writerId, actingTab, isWriterUser } from "./th-sync.mjs";
+import { sendMessage, writerId, confirmPage, th } from "./th-sync.mjs";
 import { cleanUserMap, voiceEntries, sameIds, cleanVoiceIds } from "./voice-core.mjs";
 import {
-  setting, speakAsByUser, isReady, out, amWriter, bridge, activity, THROTTLE_MS, KEEPALIVE_MS, recv, STALE_MS, api, HOOK, ENTRY_ID, RECHECK_MS
+  setting, speakAsByUser, isReady, out, amWriter, bridge, activity, THROTTLE_MS, KEEPALIVE_MS, recv, STALE_MS, api, HOOK, ENTRY_ID
 } from "./voice.mjs";
 import { syncConnection } from "./voice-bridge.mjs";
 
 let mySpeakAs = null;
-// The writer user may have several pages open (two tabs, two browsers): only its ACTING page (th-sync.mjs) runs the
-// bot bridge, broadcasts and collects the GMs' "speak as" choices; two pages broadcasting different lists made the heads
-// flicker for everyone (bughunt r5). False until the election has answered (checkActing).
-let actingHere = false;
+// The writer user may have several pages open (two tabs, two browsers): only its ACTING page runs the bot bridge, broadcasts
+// and collects the GMs' "speak as" choices; two pages broadcasting different lists made the heads flicker for everyone
+// (bughunt r5). Since stage 6b that page is the moinen-sync role "stage" itself (th-sync.mjs writerNow / onWriterChange,
+// cleanup TH-4): no own acting flag and no 10 s re-check timer; the library tells this page when it becomes or stops being
+// the writer page (a sibling crashed, froze, closed; a GM came or went; a role change).
 
 // ------------------------------------------------------------------------------------------------ writer: map + broadcast
 
@@ -43,8 +44,50 @@ function recompute() {
   out.timer = setTimeout(() => { out.timer = null; send(); }, Math.max(0, out.lastSent + THROTTLE_MS - now));
 }
 
+// Stage 6b (sync-primitives.md §16): a page that was frozen (a tablet in a pocket, a throttled tab) wakes up still believing it is
+// the writer page until its siblings' "gone" reaches it, and its keepalive timer (or the bot messages queued while it slept) fired
+// a stale list at once: every client showed the old speaker again, from the writer USER, so receivers took it. While this user has
+// other pages, a broadcast first confirms the writer page with a round trip to them (S1 page.confirm, D20) when the last
+// confirmation is older than FRESH_MS (so at most one round trip per 2 s while someone talks); not confirmed = not sent.
+const FRESH_MS = 2000, CONFIRM_RETRY_MS = 500;
+let confirmedAt = -Infinity, confirming = false;
+const peerCount = () => { try { return th().page.peers().length; } catch { return 0; } };
+const hasSiblings = () => peerCount() > 0;
+// A thawed page runs its backlog one task at a time: its own overdue ping timers can drop every sibling BEFORE their messages
+// (the "gone" verdict among them) are handled; with no sibling left, the fence above has nobody to ask and says yes (seen live in
+// the harness, suites/th.mjs V3: one stale list in 3 of 4 runs). So when the writer page LOSES ITS LAST SIBLING it does not
+// broadcast for LONELY_WAIT_MS (one hello period of the election, WATCH_MS 5 s, plus a ping, PING_MS 2 s): a sibling that is
+// alive says hello in that time, and a sibling that declared this page gone answers with "gone" (the role leaves, the deferred
+// list is dropped silently). A sibling closed for real (bye) only delays this page's next list once. A page that takes over
+// from a crashed sibling was not the writer while it had it, so it is not delayed.
+const LONELY_WAIT_MS = 7000;
+// "Was the writer page WHILE it still had siblings" (not "is the writer now": the library may announce the role before the page
+// set, so a page taking over from a crashed sibling must not count as a writer that lost its siblings: harness V2).
+let lostSiblingsAt = -Infinity, peersSeen = 0, writerWithPeers = false;
+function pagesChanged() {
+  const n = peerCount();
+  if (peersSeen > 0 && n === 0 && writerWithPeers) lostSiblingsAt = Date.now();
+  peersSeen = n;
+  writerWithPeers = n > 0 && amWriter();
+}
+
 function send() {
   if (!amWriter()) { stopBroadcast(); return; } // the role moved while a send / keepalive was pending (wave-2 M2)
+  pagesChanged(); // the page set may have changed in this same backlog, before its onChange event ran
+  const lonely = lostSiblingsAt + LONELY_WAIT_MS - Date.now();
+  if (lonely > 0) { if (!out.timer) out.timer = setTimeout(() => { out.timer = null; send(); }, lonely + 10); return; }
+  if (hasSiblings() && Date.now() - confirmedAt > FRESH_MS) {
+    if (confirming) return; // the confirmation under way sends the newest list
+    confirming = true;
+    confirmPage().catch(() => false).then((ok) => {
+      confirming = false;
+      if (ok) { confirmedAt = Date.now(); send(); }
+      // still the writer page (a sibling dropped in this round, a slow answer): the list is not lost, ask again shortly
+      else if (amWriter()) { if (!out.timer) out.timer = setTimeout(() => { out.timer = null; send(); }, CONFIRM_RETRY_MS); }
+      else writerChanged(); // a sibling took over while this page slept: stop quietly (stopBroadcast), disconnect
+    });
+    return;
+  }
   out.lastSent = Date.now();
   const ids = [...out.ids];
   sendMessage("voice", { ids });
@@ -58,14 +101,28 @@ function send() {
  * the role kept re-sending its last list every 5 s, forever). Pending send and keepalive are dropped; a list it was
  * still broadcasting is closed with ONE empty list (receivers accept that from the sender whose list they show), and
  * its own copy is cleared, so the new writer's list (or none) takes over.
+ * Stage 6b: when the role stayed with THIS user (another page of it took over: a crash, a freeze, a reload), nothing is sent:
+ * receivers take lists by user, so this page's closing list would wipe what the new writer page shows; the new page closes a
+ * list it inherits itself (announceTakeover).
  */
 function stopBroadcast() {
   clearTimeout(out.timer); out.timer = null;
   clearTimeout(out.keepalive); out.keepalive = null;
   if (!out.ids.length) return;
   out.ids = [];
+  if (writerId() === game.user.id) return;
   sendMessage("voice", { ids: [] });
   if (recv.from === game.user.id) applyVoice([], null);
+}
+
+/** This page just became the writer page while the clients show a list sent by ANOTHER page of this user (it crashed, froze or
+ *  reloaded): that list is stale now; close it at once (the bot's next speaking events bring the real one) instead of letting
+ *  receivers hold it until STALE_MS (stage 6b). */
+function announceTakeover() {
+  if (!amWriter() || recv.from !== game.user.id || !recv.ids.length || out.ids.length) return;
+  confirmedAt = Date.now(); // just elected; the library's settle / takeover already asked the siblings
+  sendMessage("voice", { ids: [] });
+  applyVoice([], game.user.id);
 }
 
 // ------------------------------------------------------------------------------------------------ every client: apply
@@ -145,26 +202,21 @@ function adoptSpeakAs(id) {
   Hooks.callAll(`${HOOK}.speakAs`, next);
 }
 
-// ------------------------------------------------------------------------------------------------ acting page
+// ------------------------------------------------------------------------------------------------ writer page
 
-let checking = null, checkAgain = false, recheck = null;
-/** Ask the tab election whether this page acts for its user; on a change, connect / disconnect and broadcast or stop. */
-function checkActing() {
-  if (checking) { checkAgain = true; return checking; }
-  clearTimeout(recheck); recheck = null;
-  checking = actingTab().catch(() => false).then((yes) => {
-    checking = null;
-    if (yes !== actingHere) {
-      actingHere = yes;
-      askSpeakAsIfNewWriter();
-      syncConnection();
-      recompute();
-    }
-    // a sibling page that closed without a word is only found by asking again (the election pings it then)
-    if (!yes && game.user.isGM && isWriterUser()) recheck = setTimeout(checkActing, RECHECK_MS);
-    if (checkAgain) { checkAgain = false; checkActing(); }
-  });
-  return checking;
+/** The writer page may have moved (here or away): connect / disconnect, collect the choices, broadcast or stop. Idempotent:
+ *  called on every role change event of the library, at ready and on userConnected. */
+let wasWriterPage = false;
+function writerChanged() {
+  if (!isReady) return;
+  pagesChanged(); // before the role state is read: see writerWithPeers
+  const now = amWriter(), became = now && !wasWriterPage;
+  wasWriterPage = now;
+  if (!now) lostSiblingsAt = -Infinity; // the wait belongs to this writer term; a later takeover starts clean
+  askSpeakAsIfNewWriter();
+  syncConnection();
+  recompute();
+  if (became) announceTakeover();
 }
 
 // ------------------------------------------------------------------------------------------------ hooks
@@ -178,9 +230,7 @@ function onStageChanged(state) {
 
 function onUserConnected(user, connected) {
   if (!connected && user.id === recv.from) applyVoice([], null);
-  if (!actingHere) checkActing(); // the writer role may have come to this user
-  askSpeakAsIfNewWriter();
-  syncConnection();
+  writerChanged(); // the writer role may have come to this page or gone from it
   if (amWriter()) {
     if (!connected) speakAsByUser.delete(user.id);
     else if (out.ids.length) { clearTimeout(out.keepalive); send(); } // late joiner gets the current list now
@@ -191,4 +241,4 @@ function onUserConnected(user, connected) {
 }
 
 // shared with the other parts of the voice.mjs split (cleanup TH-18)
-export { actingHere, speakAs, mySpeakAs, onSocket, askSpeakAsIfNewWriter, onStageChanged, onUserConnected, checkActing, recompute };
+export { speakAs, mySpeakAs, onSocket, askSpeakAsIfNewWriter, onStageChanged, onUserConnected, writerChanged, recompute, pagesChanged };

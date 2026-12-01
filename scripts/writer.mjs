@@ -43,10 +43,13 @@ export function applyAsWriter(op) {
 
 /** Writer side (rpc, registered on every client in init; GMs only, by the sender the server names). */
 async function onOp(op) { return applyHere(op); }
-/** Writer side of the idempotent "set" query: absolute values for one entry, so a run twice (a takeover after the acting
- *  page died mid-run, moinen-sync D17) changes nothing more. Only `set` is accepted on this query. */
+/** Ops that are safe to run twice: `set` (absolute values for one entry) and, since stage 6b, `clear` (the scene-change clear:
+ *  a second run finds the stage empty and writes nothing). They go on the idempotent "set" query. */
+export const IDEMPOTENT_OPS = Object.freeze(["set", "clear"]);
+/** Writer side of the idempotent "set" query: a run twice (a takeover after the acting page died mid-run, moinen-sync D17)
+ *  changes nothing more; a timeout is retried at the new writer page. Only IDEMPOTENT_OPS are accepted on this query. */
 async function onSet(op) {
-  if (op?.type !== "set") throw new Error("badOp");
+  if (!IDEMPOTENT_OPS.includes(op?.type)) throw new Error("badOp");
   return applyHere(op);
 }
 
@@ -57,8 +60,10 @@ async function onSet(op) {
  */
 export async function stageOp(op) {
   if (!game.user.isGM) throw new Error("notPermitted");
-  // `set` goes on its own idempotent query (same role, same queue on the writer, so the order of one page's ops holds)
-  return askWriter(op?.type === "set" ? "set" : "op", op);
+  // `set` / `clear` go on their own idempotent query (same role, same queue on the writer, so the order of one page's ops holds).
+  // Stage 6b: the clear is asked by the page that activated a scene; when the writer page is frozen at that moment its sibling
+  // takes the request over (D17) and the idempotent query is also retried after a timeout (the takeover may take ~7 s).
+  return askWriter(IDEMPOTENT_OPS.includes(op?.type) ? "set" : "op", op);
 }
 
 export function registerWriter() {

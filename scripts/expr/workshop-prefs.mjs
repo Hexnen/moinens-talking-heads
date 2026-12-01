@@ -6,7 +6,7 @@ import { DEFAULT_KEY } from "./catalog.mjs";
 import { aigen } from "./generate.mjs";
 import { DEPTH_PREFS_V, migrateDepthPrefs } from "./depth-plan.mjs";
 import { CUSTOM_ID, recipeFromPrefs } from "./recipe.mjs";
-import { isWriterUser, actingTab } from "../th-sync.mjs";
+import { writerPage } from "../th-sync.mjs";
 
 const PREFS = "genPrefs";
 
@@ -62,11 +62,18 @@ function syncCustomSoon() {
 /** First start with an ai-gen that has recipes: "Własny" is created from the saved workshop settings (once). Exported for tests.
  *  One executor (cleanup TH-10): the stage writer user (as every other duty of the module), on its one acting page
  *  (th-sync.mjs) - two pages of that GM would each write ai-gen's recipes, from two different browsers' prefs. */
-export async function migrateCustom(api) {
+let migrating = null;
+export function migrateCustom(api) {
+  // the ready call and the writer duty may come at once: one run at a time (the second sees what the first saved)
+  const run = (migrating ?? Promise.resolve()).then(() => migrateOnce(api));
+  migrating = run.catch(() => {});
+  return run;
+}
+async function migrateOnce(api) {
   const r = api?.recipes;
   if (!game.user?.isGM || !r?.saveCustom) return;
-  if (game.users && !isWriterUser()) return;
-  if (!(await actingTab())) return;
+  // the writer PAGE (moinen-sync role "stage": writer user AND its acting page, re-checked after the settle window; stage 6b)
+  if (game.users && !(await writerPage())) return;
   const cur = r.get(CUSTOM_ID);
   if (cur && Object.keys(cur.options?.[MODULE_ID] ?? {}).length) return;
   try { await r.saveCustom(recipeFromPrefs(prefs())); } catch (e) { console.warn(`${MODULE_ID} | recipe Własny`, e); }

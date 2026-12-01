@@ -4,7 +4,7 @@ import { MODULE_ID, STAGE_SETTING, COMBAT_VIEWS } from "./constants.mjs";
 import { normalizeState, findSame, rememberedEmotion } from "./state.mjs";
 import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.mjs";
 import { registerWriter, stageOp, readStage } from "./writer.mjs";
-import { registerSync, actingTab, isWriterUser, stageWriter } from "./th-sync.mjs";
+import { registerSync, stageWriter, followOtherTabs } from "./th-sync.mjs";
 import { registerStage } from "./stage.mjs";
 import { registerControls } from "./controls.mjs";
 import { registerVoice } from "./voice.mjs";
@@ -102,13 +102,19 @@ function seedFromLog() {
   refreshFocus();
 }
 
-/** Clear the cast when a different scene is activated (decision 2026-11-24). Only the writer acts, on its one acting
- *  page (th-sync.mjs): the hook fires on every page of the writer user (bughunt r5). */
+/** Clear the cast when a different scene is activated (decision 2026-11-24). Stage 6b (sync-primitives.md §16): the PAGE that
+ *  activated the scene asks the writer (preUpdateScene runs only on the issuing page, F6 [K]), as the automatic VS does. Before,
+ *  the writer's acting page reacted to the updateScene it saw: when that page was frozen or crashed at that moment the clear
+ *  was lost (the sibling that took over never saw the event), and a thawed page that had lost the role skipped it too. Now the
+ *  request is an rpc to the writer page (the library takes it over when that page dies mid-way) and runs exactly once. */
+const activatedHere = new Set();
+function onPreUpdateScene(scene, changes) {
+  if (changes?.active === true && scene?.id) activatedHere.add(scene.id);
+}
 function onUpdateScene(scene, changes) {
   if (changes.active !== true) return;
-  if (!isWriterUser()) return;
-  actingTab().then((yes) => (yes ? stageOp({ type: "clear" }) : null))
-    .catch((e) => console.warn(`${MODULE_ID} | clear on scene change`, e));
+  if (!activatedHere.delete(scene.id) || !game.user.isGM) return;
+  stageOp({ type: "clear" }).catch((e) => console.warn(`${MODULE_ID} | clear on scene change`, e));
 }
 
 /**
@@ -196,7 +202,9 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", () => {
   Hooks.on("createChatMessage", onChatMessage);
+  Hooks.on("preUpdateScene", onPreUpdateScene);
   Hooks.on("updateScene", onUpdateScene);
+  followOtherTabs(); // a client setting changed in another tab of this browser runs its onChange here too (S9, stage 6b)
   seedFromLog();
   Hooks.callAll(`${HOOK}.ready`, game.modules.get(MODULE_ID).api);
 });

@@ -9,7 +9,7 @@
 //                                          own, else a rotation without repeats (intro-variants.mjs; history: `introRecent`)
 //   { type: "stop" }                       stop the live show for everyone
 import { MODULE_ID, setting } from "../constants.mjs";
-import { stageWriter, isWriterUser, actingTab, handleWriter, askWriter } from "../th-sync.mjs";
+import { stageWriter, isWriterUser, writerPage, handleWriter, askWriter } from "../th-sync.mjs";
 import { startShow, stopShow, clampLead, clampLength, normalizeShow } from "./show-state.mjs";
 import { vsPayload } from "./cast-pure.mjs";
 import { introPayload, introVariantOf, withColors } from "./intro-data.mjs";
@@ -156,7 +156,7 @@ function onUpdateCombat(combat, changes, options, userId) {
   // change from anyone else is triggered by the writer user's one acting page (bughunt r4). Either way it is written by
   // the acting page's one queue (rpc: locally there, else a query to the own user; cleanup TH-9). No retry: after a
   // hand-over the new writer sees the round change itself.
-  const acts = userId === game.user.id ? Promise.resolve(mine) : actingTab();
+  const acts = userId === game.user.id ? Promise.resolve(mine) : writerPage();   // the writer page (role "stage", stage 6b)
   acts.then((yes) => yes ? askWriter("show", { type: "vs", combatId: combat.id, auto: true }, { retries: 0 }) : null).catch((e) => {
     console.warn(`${MODULE_ID} | auto VS`, e);
     // wave 2 T2: too many shows already wait; the VS is not used up (playedAt unset), the GM can play it by hand

@@ -1,7 +1,7 @@
 // Expressions generation, part of generate.mjs (cleanup TH-17): depth maps (local, through the API, through the Batch API).
 import { MODULE_ID, setting } from "../constants.mjs";
 import { normalizeArt, SET, setDepthPending, depthPendingOf, setExpressionDepth } from "./art.mjs";
-import { isWriterUser } from "../th-sync.mjs";
+import { isWriterUser, confirmPage } from "../th-sync.mjs";
 import { rnd, itemId, pendingKeys } from "./gen-plan.mjs";
 import {
   makeSerial, makeOnce, exprDepthSettings, depthReadiness, depthErrorCode, genExprDepthSettings, portraitDepthCandidates, STYLE_DEFAULT,
@@ -419,6 +419,18 @@ function queueDepth(batchId, actor, key, depthGen) {
 }
 // one flush at a time: two queues of one actor (a batch's and the start-up one) must not both order the same owed map
 const serialFlush = makeSerial();
+/**
+ * FENCE before a PAID depth order (stage 6b, sync-primitives.md §16): this page is still its user's acting page, checked now with a
+ * round trip to the user's other pages (th-sync.mjs confirmPage). The queue is memory of ONE page and its timer runs DEPTH_FLUSH_MS
+ * after the last picture: a page frozen in between (a tablet in a pocket) wakes up, its timer fires, and without this check it
+ * ordered maps the page that took over had already re-queued from the items' depthPending marker (writer duty, generate.mjs).
+ * Not confirmed: nothing is ordered here; the marker stays on the item, so the acting page's re-queue (or the next start) orders it.
+ */
+async function stillActing() {
+  const ok = await confirmPage(null);
+  if (!ok) console.info(`${MODULE_ID} | depth order skipped: this page is no longer the acting page (the acting page orders what is owed)`);
+  return ok;
+}
 function flushDepth(id) {
   const q = depthQueue.get(id);
   if (!q) return Promise.resolve(null);
@@ -432,6 +444,7 @@ function flushDepth(id) {
     const inBatch = pendingKeys(pendingBatches(actor.uuid)).depth;
     const keys = [...q.keys].filter((k) => owed.has(k) && !inBatch.has(k));
     if (!keys.length) return null;
+    if (!(await stillActing())) return null;
     return orderDepthBatch(actor, keys, q.depthGen);
   });
 }
@@ -449,7 +462,7 @@ const actorList = () => {
 export function requeuePendingDepth() {
   if (!game.user?.isGM) return 0;
   // one GM only: every GM client loads at start-up, and two of them would each pay for the same owed maps (bughunt r3);
-  // the same GM on two pages passes this per-user test on both: the caller asks actingTab() first (bughunt r4). The one
+  // the same GM on two pages passes this per-user test on both: the caller is the writer duty, which runs on the writer's acting page only (bughunt r4; stage 6b). The one
   // executor is the stage writer, as for every other duty of the module (cleanup TH-10; was game.users.activeGM)
   if (game.users && !isWriterUser()) return 0;
   let n = 0;
@@ -481,6 +494,7 @@ export async function flushDepthQueue(batchId = null) {
       if (keys.length) entries.push({ actor, keys, approved: q.depthGen?.approved });
     }
     if (!entries.length) return null;
+    if (!(await stillActing())) return null;
     if (entries.length === 1) return orderDepthBatch(entries[0].actor, entries[0].keys, { approved: entries[0].approved });
     try {
       const r = await submitDepthBatchCast(entries);
