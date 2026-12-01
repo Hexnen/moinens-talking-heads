@@ -12,6 +12,15 @@
       "name": "Hexnen"
     }
   ],
+  "relationships": {
+    "recommends": [
+      {
+        "id": "moinens-ai-gen",
+        "type": "module",
+        "reason": "Depth parallax, cutouts and generated expressions use Moinen's AI Gen (its API and scripts)."
+      }
+    ]
+  },
   "socket": true,
   "esmodules": [
     "scripts/module.mjs"

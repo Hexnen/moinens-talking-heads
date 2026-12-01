@@ -53,7 +53,8 @@ export const TYPE_KEY = `${MODULE_ID}.expression`;
 export const APPLY_ID = `${MODULE_ID}.expr`;
 /** World setting: the default style example of the generative depth engine (a character without any depth map). */
 export const STYLE_SETTING = "exprDepthStyle";
-const AIGEN_SCRIPTS = `/modules/${AIGEN}/scripts`;
+// B15 (downloads audit 2026-12-01): through getRoute (a routePrefix host); node tests have no `foundry` and get the plain path
+const AIGEN_SCRIPTS = globalThis.foundry?.utils?.getRoute?.(`modules/${AIGEN}/scripts`) ?? `/modules/${AIGEN}/scripts`;
 
 export const aigen = () => { const m = game.modules.get(AIGEN); return m?.active ? m.api ?? null : null; };
 /** Can THIS client generate (GM, ai-gen active with the phase-2 API)? */

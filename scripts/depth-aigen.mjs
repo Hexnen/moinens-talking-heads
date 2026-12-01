@@ -31,7 +31,9 @@ import { SizedLru, MB, GPU_BUDGET, rgba8MipBytes, rgba16fBytes } from "./expr/lr
 import { urlFor } from "./expr/preload.mjs";
 
 const AIGEN = "moinens-ai-gen";
-const BASE = `/modules/${AIGEN}/scripts/parallax/`;
+// B15 (downloads audit 2026-12-01): through getRoute, so a host with a routePrefix still finds ai-gen's scripts (getRoute
+// strips the trailing slash; node tests have no `foundry` and get the plain path)
+const BASE = `${globalThis.foundry?.utils?.getRoute?.(`modules/${AIGEN}/scripts/parallax`) ?? `/modules/${AIGEN}/scripts/parallax`}/`;
 
 const VS = `#version 300 es
 out vec2 vP;
