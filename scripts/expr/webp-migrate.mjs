@@ -21,7 +21,7 @@ import { normalizeArt, SET } from "./art.mjs";
 import { writeArt, refreshStage } from "./art-write.mjs";
 import { aigen, aigenLib, uploadFile, progress, route } from "./generate.mjs";
 import { pendingBatches } from "./gen-run.mjs";
-import { writerDuty } from "../th-sync.mjs";
+import { writerDuty, confirmPage } from "../th-sync.mjs";
 import {
   encodeWebp, pngTargets, swapPaths, webpPathOf, verifyPixels, mentions, isPng, MIGRATION_VERSION, MIGRATION_MAX_TRIES, KIND_ENCODING
 } from "./webp.mjs";
@@ -53,7 +53,11 @@ function scheduleWebpMigration() {
   const st = getSetting(MIGRATION_SETTING, {});
   if ((st.v ?? 0) >= MIGRATION_VERSION || (st.tries ?? 0) >= MIGRATION_MAX_TRIES) return;
   clearTimeout(timer);
-  timer = setTimeout(() => { runWebpMigration().catch((e) => console.error(`${MODULE_ID} | WebP migration`, e)); }, START_DELAY_MS);
+  // D268: the role may have moved to another page (a second GM tab) during the delay; that page scheduled its own run, so
+  // this one runs only if it still is the writer's acting page NOW (the fence, as the owed depth maps: gen-depth.mjs)
+  timer = setTimeout(async () => {
+    try { if (await confirmPage()) await runWebpMigration(); } catch (e) { console.error(`${MODULE_ID} | WebP migration`, e); }
+  }, START_DELAY_MS);
 }
 
 /** Why this actor's files must wait, or "". */
