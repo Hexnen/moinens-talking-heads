@@ -25,7 +25,7 @@
 // - Preloading (phase 1b, expr/preload.mjs): the bytes of every expression of the busts on stage are fetched in the
 //   background on every client; every loader of a look reads them through urlFor (Foundry sends no-store).
 // - reduced motion (prefers-reduced-motion or the client setting): cuts only (no FLIP, rise, breath, speech; the drag still follows the pointer).
-import { MODULE_ID, edgeFade, reducedMotion, setting } from "./constants.mjs";
+import { MODULE_ID, edgeFade, reducedMotion, setting, namePlace } from "./constants.mjs";
 import { XF_MS, xfWeights, xfMode, xfHold, lookOf, sameLook, planSwap, looksInUse } from "./expr/swap.mjs";
 import { urlFor, preload, setInUse, fetchInto } from "./expr/preload.mjs";
 import { canChangeExpression } from "./expr/expressions.mjs";
@@ -35,7 +35,7 @@ import { syncControls } from "./controls.mjs";
 import { classifyMessage, matchEntry } from "./speaker.mjs";
 import { activateSpeaker, releaseSpeaker, chatSpeakingAs, canSpeakAs, SETTING as CHAT_SPEAK } from "./chat-speak.mjs";
 import { drag, cancelDrag, shownOrder, pendingOrder, setPendingOrder } from "./stage-drag.mjs";
-import { menu, kickHud, mountHud, opaqueBoxes, hover, setHover, syncHud, restack, stripFor, setHoverId, setStripForKey } from "./stage-hover.mjs";
+import { menu, kickHud, mountHud, opaqueBoxes, hover, setHover, setNameHover, syncHud, restack, stripFor, setHoverId, setStripForKey } from "./stage-hover.mjs";
 export { pickExpression, ERR_CODES, errKey, escapeElsewhere, hudPlace, measureHud } from "./stage-hover.mjs";
 export { reconcileOrder, pendingShown } from "./stage-drag.mjs";
 
@@ -169,9 +169,21 @@ function layout({ first = null } = {}) {
     n.el.style.width = `${ws[i] * k}px`;
     n.el.style.marginLeft = i ? `${spacing}px` : "0";
   });
+  keepNamesInside(ids, stageW);
   if (first) playFlip(first);
   depth?.wake();
   if (menu) kickHud(); // the bust under an open bar may glide now
+}
+
+/** A name tag wider than its bust (a long name on a narrow bust) is centred on it, but never past the stage's sides:
+ *  --mth-name-dx shifts it back inside (module.css .mth-name). Read all, then write all (one layout). */
+function keepNamesInside(ids, stageW, pad = 4) {
+  const shift = ids.map((id) => {
+    const n = nodes.get(id), w = n.name.offsetWidth;
+    const c = n.el.offsetLeft + n.el.offsetWidth / 2, half = w / 2 + pad;
+    return w && stageW > 2 * half ? Math.round(Math.min(Math.max(c, half), stageW - half) - c) : 0;
+  });
+  ids.forEach((id, i) => nodes.get(id).name.style.setProperty("--mth-name-dx", `${shift[i]}px`));
 }
 
 function mount() {
@@ -784,6 +796,8 @@ export function render() {
   root.classList.toggle("is-hidden", hiddenLocal || view === "hidden");
   root.classList.toggle("is-thumbs", view === "thumbs");
   root.classList.toggle("reduced-motion", reduced());
+  root.dataset.names = namePlace(setting("namePlace"));
+  if (root.dataset.names !== "hover") setNameHover(null);
 
   let leaving = 0;
   exitMany([...nodes].filter(([id, n]) => !state.entries[id] && !n.exiting).map(([id, n]) => [id, n, Math.min(240, STAGGER_MS * 0.6 * leaving++)]));
@@ -866,7 +880,7 @@ export const depthView = () => depth;
 export function stageDebug() { return { depth, nodes, render, useDepth: (v) => { depth = v; render(); } }; }
 
 /** Node tests only (dev/test-stage-wave2.mjs, mocked DOM): internals that have no other way in. */
-export const _test = { commitLook, retire, arrive, flushArrivals, onVoice, nodes, shownOrder,
+export const _test = { commitLook, retire, arrive, flushArrivals, onVoice, nodes, shownOrder, keepNamesInside,
   setDepth: (v) => { depth = v; }, setPending: (p) => { setPendingOrder(p); }, pending: () => pendingOrder,
   setAspect: (src, a) => aspect.set(src, a), stripFor: () => stripFor, setStripFor: (k) => { setStripForKey(k); } };
 
@@ -875,7 +889,7 @@ export function registerStage() {
   Hooks.once("ready", () => {
     render();
     document.addEventListener("visibilitychange", onVisibility);
-    for (const h of [`${HOOK}.stageChanged`, `${HOOK}.speaker`, `${HOOK}.hideLocal`, `${HOOK}.height`, "combatStart", "deleteCombat", "updateCombat", `${HOOK}.voiceStatus`]) Hooks.on(h, () => render());
+    for (const h of [`${HOOK}.stageChanged`, `${HOOK}.speaker`, `${HOOK}.hideLocal`, `${HOOK}.height`, `${HOOK}.namePlace`, "combatStart", "deleteCombat", "updateCombat", `${HOOK}.voiceStatus`]) Hooks.on(h, () => render());
     Hooks.on("renderCombatTracker", () => { if (combatKey() !== seenCombat) render(); });
     Hooks.on(`${HOOK}.speaker`, onSpeaker);
     Hooks.on(`${HOOK}.chatSpeakAs`, () => syncHud());

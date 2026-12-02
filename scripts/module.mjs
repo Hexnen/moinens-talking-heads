@@ -1,6 +1,6 @@
 // Moinen's Talking Heads, phase 0: stage state + single writer + chat speaker detection + API. No rendering yet
 // (phase 1). Plan: dev/proposal.md.
-import { MODULE_ID, STAGE_SETTING, COMBAT_VIEWS } from "./constants.mjs";
+import { MODULE_ID, STAGE_SETTING, COMBAT_VIEWS, NAME_PLACES, NAME_PLACE_DEFAULT } from "./constants.mjs";
 import { normalizeState, findSame, rememberedEmotion } from "./state.mjs";
 import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.mjs";
 import { registerWriter, stageOp, readStage } from "./writer.mjs";
@@ -47,6 +47,12 @@ function registerSettings() {
     scope: "client", config: true,
     type: new f.NumberField({ initial: 50, min: 30, max: 75, step: 5, integer: true }),
     onChange: (v) => Hooks.callAll(`${HOOK}.height`, v) // the stage lays out again at once (bughunt r3)
+  });
+  game.settings.register(MODULE_ID, "namePlace", {
+    name: "MTH.Settings.NamePlace.Name", hint: "MTH.Settings.NamePlace.Hint",
+    scope: "client", config: true,
+    type: new f.StringField({ initial: NAME_PLACE_DEFAULT, choices: Object.fromEntries(NAME_PLACES.map((k) => [k, `MTH.Settings.NamePlace.${k}`])) }),
+    onChange: (v) => Hooks.callAll(`${HOOK}.namePlace`, v)
   });
   game.settings.register(MODULE_ID, "reducedMotion", {
     name: "MTH.Settings.ReducedMotion.Name", hint: "MTH.Settings.ReducedMotion.Hint",

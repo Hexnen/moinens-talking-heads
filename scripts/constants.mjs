@@ -7,6 +7,12 @@ export const STATE_VERSION = 1;
 /** Limits that keep one setting write small and a bad caller harmless. */
 export const LIMITS = Object.freeze({ entries: 24, name: 80, path: PATH_MAX, emotion: 40 });
 export const COMBAT_VIEWS = Object.freeze(["thumbs", "full", "hidden"]);
+/** Where a bust's name tag stands (client setting "namePlace", user 2026-12-02): just above the head; on the bust's very
+ *  bottom edge (the default); or there only while the pointer is over that bust. */
+export const NAME_PLACES = Object.freeze(["top", "bottom", "hover"]);
+export const NAME_PLACE_DEFAULT = "bottom";
+/** The name tag place of a stored setting value (anything unknown = the default). Pure. */
+export const namePlace = (v) => (NAME_PLACES.includes(v) ? v : NAME_PLACE_DEFAULT);
 /**
  * The one way the module reads a setting it may read before it is registered (cleanup TH-8; the place moinen-sync S9
  * `settings.get` will take over): game.settings.get(ns, key) as it is, or `fallback` when the read throws (not registered

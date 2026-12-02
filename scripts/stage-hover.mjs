@@ -7,6 +7,7 @@ import { drag, suppressClickUntil, beginDrag, cancelDrag, dropDrag } from "./sta
 
 let menu = null; // GM right-click bar on a bust: {id, x, y} (viewport px of the click) or null
 let hud = null, hover = null;
+let nameHover = null;     // namePlace "hover": the bust whose name tag shows (any shown bust, anyone's pointer)
 let press = null;         // GM press on a bust that may become a drag (mountHud -> beginDrag)
 
 /* ---------------- hover: alpha hit test + the bar over a bust (GM; a player for their own expressions) ---------------- */
@@ -16,9 +17,10 @@ const chatSpeakOn = () => !!setting(CHAT_SPEAK, false);
 const maySpeakAs = (entry) => chatSpeakOn() && canSpeakAs(entry);
 const mayTarget = (n) => game.user.isGM || canChangeExpression(n.entry) || maySpeakAs(n.entry);
 
-/** The entry id whose OPAQUE pixel is under (x, y), topmost first; transparent parts let the map get the click. */
-function hitTest(x, y) {
-  const list = [...nodes.entries()].filter(([, n]) => live(n) && mayTarget(n)).sort(([, a], [, b]) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex));
+/** The entry id whose OPAQUE pixel is under (x, y), topmost first; transparent parts let the map get the click. Only
+ *  busts `may` accepts (default: the ones this user may open the bar on). */
+function hitTest(x, y, may = mayTarget) {
+  const list = [...nodes.entries()].filter(([, n]) => live(n) && may(n)).sort(([, a], [, b]) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex));
   for (const [id, n] of list) {
     const r = n.img.getBoundingClientRect();
     if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
@@ -118,11 +120,7 @@ function mountHud() {
     if (menu && !(ev.target instanceof Node && hud.contains(ev.target))) closeMenu();
   }, { capture: true });
   if (!gm) { // a player: no pin, no drag; the hover only lets the right-click reach their own bust
-    window.addEventListener("pointermove", (ev) => {
-      if (!root || root.classList.contains("is-hidden")) return setHover(null);
-      if (ev.target instanceof Node && hud.contains(ev.target)) return;
-      setHover(hitTest(ev.clientX, ev.clientY));
-    }, { passive: true });
+    window.addEventListener("pointermove", hoverAt, { passive: true });
     window.addEventListener("keydown", (ev) => {
       if (menu && ev.key === "Escape" && !escapeElsewhere(ev.target)) { ev.preventDefault(); ev.stopImmediatePropagation(); closeMenu(); }
     }, { capture: true });
@@ -147,9 +145,7 @@ function mountHud() {
     // (the button must still be down: a release the window never saw, e.g. after Alt-Tab, ends the press: L4)
     if (press && ev.pointerId === press.pointerId && !(ev.buttons & 1)) press = null;
     if (press && ev.pointerId === press.pointerId && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > DRAG_PX) beginDrag(ev);
-    if (!root || root.classList.contains("is-hidden")) return setHover(null);
-    if (ev.target instanceof Node && hud.contains(ev.target)) return;
-    setHover(hitTest(ev.clientX, ev.clientY)); // only makes the opaque bust take clicks; the bar opens on right-click
+    hoverAt(ev);
   }, { passive: true });
   const up = (ev) => {
     if (drag && ev.pointerId === drag.pointerId) { if (ev.type === "pointercancel") cancelDrag(); else dropDrag(); }
@@ -166,11 +162,30 @@ function mountHud() {
   window.addEventListener("blur", () => { press = null; if (drag) cancelDrag(); });
 }
 
-/** z-order: stage order, the focus in front, a dragged bust above all. */
+/** The pointer moved: which bust takes clicks (setHover: only makes the opaque bust take them; the bar opens on
+ *  right-click) and, with name tags on hover, whose name shows (every shown bust, for everyone). */
+function hoverAt(ev) {
+  if (!root || root.classList.contains("is-hidden")) { setNameHover(null); return setHover(null); }
+  if (ev.target instanceof Node && hud.contains(ev.target)) return;
+  setHover(hitTest(ev.clientX, ev.clientY));
+  setNameHover(root.dataset.names === "hover" ? hitTest(ev.clientX, ev.clientY, () => true) : null);
+}
+
+/** z-order: stage order, the focus in front, the bust whose name shows on hover above it (its tag stands on its bottom
+ *  edge: over its neighbours and the depth canvas, z 50), a dragged bust above all. */
 function restack() {
-  for (const n of nodes.values()) {
-    n.el.style.zIndex = n.dragging ? "200" : n.focus ? "100" : String(10 + n.order);
+  for (const [id, n] of nodes) {
+    n.el.style.zIndex = n.dragging ? "200" : id === nameHover ? "150" : n.focus ? "100" : String(10 + n.order);
   }
+}
+
+/** namePlace "hover": show the name tag of this bust (null = none). */
+function setNameHover(id) {
+  if (id === nameHover && (!id || nodes.get(id)?.el.classList.contains("is-name-hover"))) return; // (a rebuilt node has no class yet)
+  if (nameHover) nodes.get(nameHover)?.el.classList.remove("is-name-hover");
+  nameHover = id;
+  if (id) nodes.get(id)?.el.classList.add("is-name-hover");
+  restack();
 }
 
 function setHover(id) {
@@ -307,7 +322,7 @@ function syncExprStrip(n, open) {
 }
 
 // shared with the other parts of the stage.mjs split (cleanup TH-18)
-export { menu, kickHud, mountHud, opaqueBoxes, hover, setHover, syncHud, restack, stripFor, press, hud };
+export { menu, kickHud, mountHud, opaqueBoxes, hover, setHover, setNameHover, syncHud, restack, stripFor, press, hud };
 // the only writers from another file of the split (an imported binding cannot be assigned there)
 export const setHoverId = (v) => { hover = v; };
 export const setPress = (v) => { press = v; };
