@@ -10,6 +10,8 @@ import { introPalette, wordColors, WORD_COLORS, HERO_PANEL, SECONDARY, CARD, INK
 import { cleanIntro, mergeIntro, isEmptyIntro, introPayload, withColors } from "../scripts/spectacle/intro-data.mjs";
 import { suggestColors, sampleAt, rgbHex, oklab } from "../scripts/spectacle/color-sample.mjs";
 import { smashScore, HEART } from "../scripts/spectacle/intro-score.mjs";
+import { introColorsOf } from "../scripts/spectacle/cast-pure.mjs";
+import { readFileSync } from "node:fs";
 const smashBeat = HEART.beat;
 
 let passed = 0;
@@ -214,6 +216,20 @@ test("v7 impact colours: palette-driven, never on the figure's tones, default sp
   assert.ok(Math.min(...gold.map((t) => labDist(onFig[0], t))) >= IMPACT_NEAR, `cut-in: off the figure (${onFig})`);
   // smash on a gold figure with the volt default: the ring goes cyan, never the volt yellow
   assert.deepEqual(impactColors("smash", introPalette("", ""), gold).map((c) => c.toLowerCase()), ["#19c3ff", "#fffdf3"]);
+});
+
+test("api v3: intro.colorsOf keeps the disguise rule; api.colors / api.stage are wired", () => {
+  const r = { color: "#AA0000", color2: "#00aa00", ownColor: "#111111", ownColor2: "", tokenSrc: "a.webp", protoSrc: "a.webp", tokenName: "Hero", protoName: "Hero" };
+  assert.deepEqual(introColorsOf(r), { color: "#aa0000", color2: "#00aa00" });
+  assert.deepEqual(introColorsOf({ ...r, tokenSrc: "mask.webp" }), { color: "#111111", color2: "" }, "a masked token shows only its own colours");
+  assert.deepEqual(introColorsOf(null), { color: "", color2: "" });
+  const idx = readFileSync(new URL("../scripts/spectacle/index.mjs", import.meta.url), "utf8");
+  assert.match(idx, /apiVersion: 3,/);
+  assert.match(idx, /colors: \{ version: 1, suggest: suggestColors, sampleAt \}/);
+  assert.match(idx, /colorsOf: \(target\) => introColorsOf\(recordOf\(/);
+  const mod = readFileSync(new URL("../scripts/module.mjs", import.meta.url), "utf8");
+  assert.match(mod, /stage: \{ has: \(target\) => onStage\(target\), highlight:/);
+  assert.match(mod, /registerHighlight\(\);/);
 });
 
 console.log(process.exitCode ? "FAILED" : `OK ${passed} tests`);

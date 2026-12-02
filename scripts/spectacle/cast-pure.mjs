@@ -108,6 +108,8 @@ export function trackerName(tokenName, combatantNames) {
 
 /** The card's accent colour: the intro colour; a masked character only its unlinked token's own. */
 export const colorOf = (r) => color(masked(r) ? r?.ownColor : r?.color);
+/** Both intro colours of a record { color, color2 } ("" = none) under the same disguise rule (api.intro.colorsOf). */
+export const introColorsOf = (r) => ({ color: colorOf(r), color2: color(masked(r) ? r?.ownColor2 : r?.color2) });
 
 export const tierOf = (r) => (r?.type === "minions" ? "group" : r?.owned === true ? "pc" : "named");
 const TIER_RANK = { pc: 0, named: 1, group: 2 };

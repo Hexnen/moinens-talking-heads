@@ -129,6 +129,23 @@ export function findSame(state, { actorUuid, tokenUuid }) {
   return null;
 }
 
+/**
+ * The entry standing for a CHARACTER on a token (api.stage.has / highlight, apiVersion 3; Moinen's Hover Portraits skips
+ * its hover then): that token's own entry; for a linked token also any entry of the same actor (it is the same
+ * character, staged from the sidebar or from another scene's token). An unlinked token matches only its own entry: one
+ * goblin on stage is not every goblin. null when none.
+ */
+export function stagedFor(state, { actorUuid, tokenUuid, linked = false }) {
+  if (!state?.order) return null;
+  for (const id of state.order) {
+    const e = state.entries[id];
+    if (!e) continue;
+    if (tokenUuid && e.tokenUuid === tokenUuid) return e;
+    if (linked && actorUuid && e.actorUuid === actorUuid) return e;
+  }
+  return null;
+}
+
 const PATCH_KEYS = ["name", "img", "depth", "emotion", "flip", "scale", "offsetY"];
 /** What a bust shows (its expression). A re-show of a standing entry keeps them unless the caller lists them in
  *  `op.explicit` (plan §3.3: staging the selection again must not reset the expressions of those already up). */

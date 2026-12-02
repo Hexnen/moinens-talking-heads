@@ -62,6 +62,31 @@
 #mth-stage .mth-head.is-flipped .mth-img { scale: -1 1; }
 /* expression crossfade (stage.mjs swapLook): the incoming picture lies exactly over the shown one, same box */
 #mth-stage .mth-img.mth-img-next { position: absolute; inset: 0; }
+/* api.stage.highlight (stage-highlight.mjs): a soft outline round a bust whose token another module hovers. Under the
+   picture and the depth canvas; only the ring outside the silhouette shows. */
+#mth-stage .mth-glow {
+  --mth-glow-color: var(--color-warm-2, #ee9b3a);
+  position: absolute; inset: 0; pointer-events: none;
+  opacity: 0; transition: opacity 260ms ease-out;
+  mask-image: linear-gradient(to bottom, #000 30%, transparent 65%), linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+  mask-composite: add;
+}
+#mth-stage .mth-head.is-frame .mth-glow { mask-image: none; }
+#mth-stage .mth-head.is-flipped .mth-glow { scale: -1 1; }
+#mth-stage .mth-head.is-highlight .mth-glow { opacity: 1; animation: mth-glow-pulse 2.4s ease-in-out infinite alternate; }
+#mth-stage .mth-glow-ring, #mth-stage .mth-glow-fill { position: absolute; inset: 0; }
+#mth-stage .mth-glow-ring {
+  filter: drop-shadow(0 0 2px var(--mth-glow-color)) drop-shadow(0 0 7px var(--mth-glow-color)) drop-shadow(0 0 16px color-mix(in srgb, var(--mth-glow-color) 60%, transparent));
+  mask-image: linear-gradient(#000 0 0), var(--mth-glow-src, none);
+  mask-size: 100% 100%, contain; mask-position: 0 0, 50% 100%; mask-repeat: no-repeat;
+  mask-composite: exclude;
+}
+#mth-stage .mth-glow-fill {
+  background: var(--mth-glow-color);
+  mask-image: var(--mth-glow-src, none); mask-size: contain; mask-position: 50% 100%; mask-repeat: no-repeat;
+}
+@keyframes mth-glow-pulse { from { opacity: 0.7; } to { opacity: 1; } }
+#mth-stage.reduced-motion .mth-head.is-highlight .mth-glow { animation: none; }
 /* depth prototype: the WebGL canvas draws this portrait; keep the <img> for layout only */
 #mth-stage .mth-head.depth-live .mth-img { opacity: 0; }
 #mth-stage canvas.mth-depth {

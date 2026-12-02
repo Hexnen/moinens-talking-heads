@@ -1,6 +1,6 @@
 // Stage reducer (scripts/state.mjs). Run from the module folder: node dev/test-state.mjs
 import assert from "node:assert/strict";
-import { applyOp, normalizeState, emptyState, cleanPath, cleanUuid, rememberedEmotion } from "../scripts/state.mjs";
+import { applyOp, normalizeState, emptyState, cleanPath, cleanUuid, rememberedEmotion, stagedFor } from "../scripts/state.mjs";
 
 let passed = 0;
 const test = (name, fn) => {
@@ -156,6 +156,16 @@ test("the expression is remembered when a character leaves the stage (hide and c
   assert.equal(rememberedEmotion(s, guard(7)), "", "never on stage: nothing remembered");
   const bad = normalizeState({ slots: { "t:x": { l: null, r: null, emotion: { evil: 1 } } } });
   assert.equal(bad.slots["t:x"].emotion, undefined);
+});
+
+test("stagedFor: own token entry; a linked token also any entry of its actor; an unlinked one only its own", () => {
+  n = 0;
+  const s = run(null, { type: "show", entry: guard(1) }, { type: "show", entry: { actorUuid: "Actor.hero", name: "Hero", img: "h.webp" } });
+  assert.equal(stagedFor(s, { actorUuid: "Actor.guard", tokenUuid: "Scene.s1.Token.t1" })?.id, "id1");
+  assert.equal(stagedFor(s, { actorUuid: "Actor.guard", tokenUuid: "Scene.s1.Token.t2" }), null, "another goblin is not on stage");
+  assert.equal(stagedFor(s, { actorUuid: "Actor.hero", tokenUuid: "Scene.s1.Token.h", linked: true })?.id, "id2");
+  assert.equal(stagedFor(s, { actorUuid: "Actor.hero", tokenUuid: "Scene.s1.Token.h", linked: false }), null);
+  assert.equal(stagedFor(null, { actorUuid: "Actor.hero" }), null);
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);

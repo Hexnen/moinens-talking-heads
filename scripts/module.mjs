@@ -6,6 +6,7 @@ import { classifyMessage, matchEntry, ChatFocus, resolveFocus } from "./speaker.
 import { registerWriter, stageOp, readStage } from "./writer.mjs";
 import { registerSync, stageWriter, followOtherTabs } from "./th-sync.mjs";
 import { registerStage } from "./stage.mjs";
+import { onStage, highlight, clearHighlights, registerHighlight } from "./stage-highlight.mjs";
 import { registerControls } from "./controls.mjs";
 import { registerVoice } from "./voice.mjs";
 import { registerChatSpeak, activateSpeaker, releaseSpeaker, chatSpeakingAs } from "./chat-speak.mjs";
@@ -164,6 +165,10 @@ function buildApi() {
     combatView: (view) => stageOp({ type: "combatView", view }),
     COMBAT_VIEWS,
     getState: () => readStage(),
+    /** apiVersion 3 (stage-highlight.mjs; Moinen's Hover Portraits): local, nothing written. has(target): the character
+     *  (Token / TokenDocument / Actor) stands on the stage visible on THIS screen; highlight(target, on, {color}): a soft
+     *  outline round that bust (one at a time), returns whether one is lit; clear(): all off. */
+    stage: { has: (target) => onStage(target), highlight: (target, on = true, opts = {}) => highlight(target, on, opts), clear: () => clearHighlights() },
     /** Entry id standing for this token/actor, or null. */
     find: async (target) => findSame(readStage(), await entryFor(target))?.id ?? null,
     /** The entry in focus now (pin > voice > chat), or null. */
@@ -195,8 +200,9 @@ Hooks.once("init", () => {
   registerWriter();
   registerExpressions({ find: async (target) => findSame(readStage(), await entryFor(target))?.id ?? null });
   focus.chat.decayMs = (game.settings.get(MODULE_ID, "focusDecay") ?? 20) * 1000;
-  game.modules.get(MODULE_ID).api = Object.assign(buildApi(), spectacleApi()); // apiVersion 2: + api.vs / api.intro / api.spectacle
+  game.modules.get(MODULE_ID).api = Object.assign(buildApi(), spectacleApi()); // apiVersion 3 (spectacleApi wins): + api.stage, api.intro.colorsOf, api.colors; 2: + api.vs / api.intro / api.spectacle
   registerStage();
+  registerHighlight();
   registerControls();
   registerVoice();
   registerGeneration();

@@ -1,6 +1,7 @@
 // Spectacle layer (VS screen and character intros), the entry point. Plan: dev/vs-screen-plan.md (v2), phases 0, 1, 3
 // and the v1 intro trigger. module.mjs calls registerSpectacle() in init and merges spectacleApi() into the module API
-// (apiVersion 2: api.vs, api.intro, api.spectacle; api.show stays "put on the stage").
+// (apiVersion 2: api.vs, api.intro, api.spectacle; api.show stays "put on the stage"; apiVersion 3: api.intro.colorsOf,
+// api.colors, with api.stage from module.mjs).
 //
 // Hooks for others: "moinensTalkingHeads.spectacle" { phase: "start" | "clash" | "end", kind, id, combatId, endsInMs }
 // ("end" also when this seat will not play a show: another scene, a break, spectacles off, a skipped VS).
@@ -18,7 +19,8 @@ import { comicVs } from "./look-vs.mjs";
 import { comicIntro } from "./look-intro.mjs";
 import { registerVsControls } from "./vs-controls.mjs";
 import { openIntroConfig, previewIntro } from "./intro-config.mjs";
-import { pictureOf, stripOf } from "./cast-pure.mjs";
+import { pictureOf, stripOf, introColorsOf } from "./cast-pure.mjs";
+import { suggestColors, sampleAt } from "./color-sample.mjs";
 import { INTRO_VARIANTS, cleanVariant } from "./intro-variants.mjs";
 import { warmAfterLoad } from "./gpu-warm.mjs";
 import { warmStands } from "./stand-warm.mjs";
@@ -103,7 +105,7 @@ const combatOf = (combat) => (typeof combat === "string" ? game.combats.get(comb
 
 export function spectacleApi() {
   return {
-    apiVersion: 2,
+    apiVersion: 3,
     vs: {
       /** GM: play the VS of a combat for everyone (default: the viewed combat; force: also when switched off / played). */
       play: (combat, { force = true } = {}) => { const c = combatOf(combat); return c ? showOp({ type: "vs", combatId: c.id, force }) : Promise.reject(new Error("noCombat")); },
@@ -142,8 +144,13 @@ export function spectacleApi() {
         return previewIntro(doc, tint.color || tint.color2 ? withColors(introOf(doc), tint) : null, tint.color || tint.color2 ? withColors(ownIntroOf(doc), tint) : null, cleanVariant(variant));
       },
       /** The "Character intro" window (GM, or the owner). */
-      edit: (target) => openIntroConfig(target)
+      edit: (target) => openIntroConfig(target),
+      /** v3: a character's intro colours { color, color2 } ("#rrggbb" or "") for a Token / TokenDocument / Actor; a masked
+       *  character (disguise, renamed token or combatant) only its unlinked token's own, never the base actor's. Sync. */
+      colorsOf: (target) => introColorsOf(recordOf(target?.document ?? target))
     },
+    /** v3: the intro window's colour sampler (color-sample.mjs) on a picture's RGBA pixels, for other modules' accents. */
+    colors: { version: 1, suggest: suggestColors, sampleAt },
     logo: {
       /** GM: the logo intro for everyone, in sync (the world's "logoIntroImage" picture; logo-intro.mjs). */
       play: () => showOp({ type: "logo" }),
