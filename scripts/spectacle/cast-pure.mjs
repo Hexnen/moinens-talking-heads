@@ -20,7 +20,10 @@
 //   strip: the art flag's VS eye strip (art.vsStrip: a wide ~4:1 band of the eyes), "" when none.
 //   eyes: the art flag's manual eye frame (art.vsEyes: {src, x, y, w, h}, expr/eyes.mjs), null when none.
 //   pose: the art flag's character intro pose (art.introPose: a cut-out full figure), "" when none.
-import { cleanText, cleanPath } from "../state.mjs";
+import { cleanPath } from "../state.mjs";
+// the identity rule lives in ONE standalone file (other modules vendor it byte-identical); re-exported for our callers
+import { NAME_MAX, cleanText, matchesTexture, disguised, renamed, tokenRenamed, masked, nameOf } from "../identity-pure.mjs";
+export { matchesTexture, disguised, renamed, tokenRenamed, masked, nameOf };
 import { eyesRectFor } from "../expr/eyes.mjs";
 
 export const DISP = Object.freeze({ SECRET: -2, HOSTILE: -1, NEUTRAL: 0, FRIENDLY: 1 });
@@ -29,7 +32,7 @@ export const SIDES = Object.freeze(["heroes", "foes"]);
  *  character (superhero / npc), a group (minions, or several tokens of one actor). */
 export const TIERS = Object.freeze(["pc", "named", "group"]);
 /** Hard caps of one payload (one setting write stays small whatever the fight). Overflow goes into `more`. */
-export const PAYLOAD_LIMITS = Object.freeze({ cards: 24, name: 60, count: 999, title: 60, quote: 160 });
+export const PAYLOAD_LIMITS = Object.freeze({ cards: 24, name: NAME_MAX, count: 999, title: 60, quote: 160 });
 const VIDEO = /\.(webm|mp4|m4v|ogv|ogg|mov)(\?|#|$)/i;
 
 const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
@@ -58,18 +61,6 @@ export function usablePicture(src) {
   if (typeof src !== "string" || !src || src.includes("*") || VIDEO.test(src)) return "";
   return cleanPath(src);
 }
-
-/** Does `src` match a prototype texture that may be a wildcard ("tokens/thug-*.webp")? */
-export function matchesTexture(proto, src) {
-  if (typeof proto !== "string" || typeof src !== "string" || !proto || !src) return false;
-  if (!proto.includes("*")) return proto === src;
-  const re = new RegExp(`^${proto.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
-  return re.test(src);
-}
-
-/** A token wearing a disguise: its texture differs from the actor's prototype texture (and does not match the
- *  prototype's wildcard). Then only the token's own texture may show: never the art, never actor.img. */
-export const disguised = (r) => !!(r?.tokenSrc && r?.protoSrc && !matchesTexture(r.protoSrc, r.tokenSrc));
 
 /** The card's picture (§3.6): disguise -> the token texture only; else art -> token texture -> actor.img; "" = the
  *  look draws a silhouette. Wildcards and videos are skipped at every step. */
@@ -104,26 +95,6 @@ export function poseOf(r) {
   return usablePicture(r.pose);
 }
 
-/** The GM renamed the combatant in the tracker: its name differs from the token's. Core's Combatant#name falls back to
- *  the token's name, so a difference is always the GM's own choice (often to hide who it is). */
-export function renamed(r) {
-  const c = cleanText(r?.combatantName, PAYLOAD_LIMITS.name), t = cleanText(r?.tokenName, PAYLOAD_LIMITS.name);
-  return !!(c && t && c !== t);
-}
-
-/** A name without Foundry's number suffix for several tokens of one actor ("Thug (2)" -> "Thug"). */
-const unnumbered = (s) => cleanText(s, PAYLOAD_LIMITS.name).replace(/\s*\(\d+\)$/, "");
-
-/** The GM renamed the TOKEN (Token Config) away from its actor's prototype token name, the usual place to hide who it is
- *  (wave 2 T1). Core copies the token's name into the combatant's (Combatant#prepareBaseData: name ||= token.name), so
- *  renamed() cannot see this one. Foundry's number suffix does not count (numbered minions keep their art name), and a
- *  player's own character is exempt (its player names its token as they like; nothing is hidden from that table). */
-export function tokenRenamed(r) {
-  if (!r || r.owned === true) return false;
-  const t = unnumbered(r.tokenName), p = unnumbered(r.protoName);
-  return !!(t && p && t !== p);
-}
-
 /** For an intro of a TOKEN (not a combatant): the first name of its combatants that differs from the token's, i.e. the
  *  name the GM gave it in the tracker; "" when none (wave 2 T1: the intro from the token HUD then masks it like the VS). */
 export function trackerName(tokenName, combatantNames) {
@@ -133,22 +104,6 @@ export function trackerName(tokenName, combatantNames) {
     if (c && t && c !== t) return c;
   }
   return "";
-}
-
-/** A character whose identity the GM hides (review S1, wave 2 T1): a disguised token, a renamed combatant or a renamed
- *  token. Then only the token-side identity may show: the combatant / token name, never the art's display name, never
- *  the base actor's intro title, quote or colour (the unlinked token's own intro flag still counts). */
-export const masked = (r) => disguised(r) || renamed(r) || tokenRenamed(r);
-
-/** The card's name: the art's display name, else the combatant's name (the GM may change it in the tracker), else the
- *  token's; for a masked character (disguise, renamed combatant or token) only the combatant's, else the token's. Never the
- *  actor's name behind the token and never a civilian name (a secret identity). */
-export function nameOf(r) {
-  for (const n of masked(r) ? [r?.combatantName, r?.tokenName] : [r?.displayName, r?.combatantName, r?.tokenName]) {
-    const s = cleanText(n, PAYLOAD_LIMITS.name);
-    if (s) return s;
-  }
-  return "?";
 }
 
 /** The card's accent colour: the intro colour; a masked character only its unlinked token's own. */

@@ -9,28 +9,13 @@
 // entries (each with its own tokenUuid); `name` and `img` are snapshots taken when the GM staged them, so a player
 // without permission on the actor still sees them and a secret identity stays hidden.
 import { STATE_VERSION, LIMITS, COMBAT_VIEWS } from "./constants.mjs";
+import { cleanText, cleanPath } from "./text-pure.mjs";
 
 const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
 const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
 
-/** Trimmed string capped at `max`, or "" for anything that is not a string. */
-export function cleanText(v, max) {
-  if (typeof v !== "string") return "";
-  return v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
-}
-
-/**
- * A usable image path: Data-relative ("worlds/x/a.webp", "modules/..."), or an http(s) URL. Everything with another
- * scheme (data:, blob:, javascript:, file:) is refused. "" when refused.
- */
-export function cleanPath(v) {
-  const s = cleanText(v, LIMITS.path);
-  if (!s) return "";
-  const m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
-  if (m && !/^https?$/i.test(m[1])) return "";
-  if (/[<>"'`]/.test(s)) return "";
-  return s;
-}
+/** cleanText / cleanPath live in text-pure.mjs (standalone, vendored by other modules); re-exported here. */
+export { cleanText, cleanPath };
 
 /** Document UUID shape (Actor.x, Scene.a.Token.b.Actor.c, Compendium.p.q.Actor.x); "" otherwise. */
 export function cleanUuid(v) {

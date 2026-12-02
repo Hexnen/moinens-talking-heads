@@ -1,9 +1,11 @@
+import { PATH_MAX } from "./text-pure.mjs";
+
 export const MODULE_ID = "moinens-talking-heads";
 export const STAGE_SETTING = "stage";
 export const QUERY_OP = `${MODULE_ID}.op`;
 export const STATE_VERSION = 1;
 /** Limits that keep one setting write small and a bad caller harmless. */
-export const LIMITS = Object.freeze({ entries: 24, name: 80, path: 400, emotion: 40 });
+export const LIMITS = Object.freeze({ entries: 24, name: 80, path: PATH_MAX, emotion: 40 });
 export const COMBAT_VIEWS = Object.freeze(["thumbs", "full", "hidden"]);
 /**
  * The one way the module reads a setting it may read before it is registered (cleanup TH-8; the place moinen-sync S9
