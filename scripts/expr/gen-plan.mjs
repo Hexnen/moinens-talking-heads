@@ -24,9 +24,9 @@ export const runSetId = (set, rng = Math.random) => (set?.anchor && set?.id ? se
 /**
  * File stems of one generated picture (key = expression key or "anchor"):
  *   raw   `<key>.<rnd>_raw`  the provider's bytes as returned (lossless; ai-gen saveTo.exactName + passthrough)
- *   keyed `<key>.<rnd>_key`  fitted to the portrait's exact size, still on the key colour (PNG RGB; the anchor's one is
+ *   keyed `<key>.<rnd>_key`  fitted to the portrait's exact size, still on the key colour (lossless WebP, PNG before D261; the anchor's one is
  *                             the edit source of every expression, and every depth map is computed from a keyed picture)
- *   cut   `<key>.<rnd>`      the chroma cutout (PNG RGBA, straight alpha) = what the stage shows
+ *   cut   `<key>.<rnd>`      the chroma cutout (WebP q0.95 with exact alpha, PNG before D260) = what the stage shows
  */
 export function stems(key, r) {
   return { raw: `${key}.${r}_raw`, keyed: `${key}.${r}_key`, cut: `${key}.${r}` };

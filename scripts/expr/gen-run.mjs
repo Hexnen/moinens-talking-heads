@@ -10,7 +10,7 @@ import { cleanKeyId, keyColor, cleanLevel, clauseFor } from "./catalog.mjs";
 import { setDir, stems, estimateRun, calibrated, rnd, runSetId, itemId, planJobs } from "./gen-plan.mjs";
 import { sleep as wait } from "../util.mjs";
 import {
-  setProgress, loadBitmap, fitPixels, uploadPng, encodeRgb, noKeyError, encodeRgba, aigen, TYPE_KEY, aigenLib, sourceOf, imageSize, APPLY_ID,
+  setProgress, loadBitmap, fitPixels, savePicture, noKeyError, aigen, TYPE_KEY, aigenLib, sourceOf, imageSize, APPLY_ID,
   keyLabel
 } from "./generate.mjs";
 import { writeArt, refreshStage } from "./art-write.mjs";
@@ -26,7 +26,8 @@ const POLL_MS = 30_000;
 const paidDepth = new Map();
 
 /**
- * Turn one generated picture (saved raw, lossless) into a set file group and write the flag.
+ * Turn one generated picture (saved raw, as the provider returned it) into a set file group (keyed: lossless WebP,
+ * cutout: WebP q0.95 with exact alpha; webp.mjs) and write the flag.
  * @param {object} j  {actor, kind: "anchor"|"expr", key, r, rawPath, canvas, setId, keyColor, level, model, quality, cost, src}
  *   An expression's `keyColor` / `canvas` are those of the anchor it was edited from (wave-1 M3; old payloads without
  *   them use the current anchor's). A raw picture that is already the anchor's / item's raw is not processed again.
@@ -57,10 +58,10 @@ export async function processResult(j) {
     // the figure flattened on the key colour, so the depth map and the expressions' edit source stay as before
     const nat = alphaCutout(px.data, canvas.w, canvas.h, { key: keyColor(kc).rgb });
     if (nat) console.info(`${MODULE_ID} | ${actor.name} / ${key}: ${j.rawPath} came back transparent; its own alpha is used (no ${kc} key)`);
-    const keyedPath = await uploadPng(dir, st.keyed, await encodeRgb(nat ? nat.keyed : px.data, canvas.w, canvas.h));
+    const keyedPath = await savePicture(dir, st.keyed, nat ? nat.keyed : px.data, canvas.w, canvas.h, "keyed");
     const cut = nat ?? chromaCutout(px.data, canvas.w, canvas.h, { key: keyColor(kc).rgb });
     if (!cut) throw noKeyError({ keyedPath });
-    const imgPath = await uploadPng(dir, st.cut, await encodeRgba(cut.rgba, canvas.w, canvas.h));
+    const imgPath = await savePicture(dir, st.cut, cut.rgba, canvas.w, canvas.h, "cut");
     // j.depthGen = {approved, mode}: the GM chose depth through the API and confirmed its cost with this run. Batch mode:
     // the map is ordered after the flag is written (below, or by the caller for a whole Now run: j.deferDepth)
     const batchDepth = !!j.depthGen && depthModeOf(j.depthGen) === "batch";

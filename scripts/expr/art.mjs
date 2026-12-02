@@ -28,7 +28,7 @@
 //   the body pose from it (sent as the last reference); introPoseGen.poseRef / history[].poseRef = the one a version used.
 // Phase 2: the anchor = one paid repaint of the portrait on a flat key colour at the portrait's exact size (user §14 Q1);
 // it IS the neutral expression. Every other expression is a whole-image edit of the anchor's keyed picture (`keyed`,
-// portrait size, lossless), cut out by chroma (`img`, PNG with alpha) with its own depth map (`depth`). `raw` = the
+// portrait size, lossless: WebP VP8L, older ones PNG), cut out by chroma (`img`, WebP with alpha; older ones PNG; expr/webp.mjs) with its own depth map (`depth`). `raw` = the
 // provider's own bytes (lossless, as returned). `anchorAt` = the anchor it was made from (a newer anchor = "old anchor").
 // v1 ({base, cutout, depth}) is read as a set "base" with one expression "neutral" (lazy migration: nothing is written
 // until the GM changes something). Every read goes through normalizeArt(); entryFor() never looks at the v1 fields.

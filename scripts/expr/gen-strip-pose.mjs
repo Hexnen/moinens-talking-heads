@@ -9,15 +9,15 @@ import { poseRefOf, POSE_GEN, poseCost, POSE_DIR, poseStems, POSE_KEY, posePromp
 import { alphaCutout, chromaCutout } from "./chroma.mjs";
 import { keyColor, cleanKeyId } from "./catalog.mjs";
 import { calibrated, rnd, itemId } from "./gen-plan.mjs";
-import { sourceOf, loadBitmap, aigen, TYPE_KEY, uploadPng, encodeRgb, setProgress, noKeyError, encodeRgba } from "./generate.mjs";
+import { sourceOf, loadBitmap, aigen, TYPE_KEY, savePicture, setProgress, noKeyError } from "./generate.mjs";
 import { writeArt } from "./art-write.mjs";
 import { saveCandidate, submitCastBatch } from "./gen-run.mjs";
 
 // ------------------------------------------------------------------------------------------------ VS eye strip
 // One paid picture per character (strip.mjs): a 1536x1024 edit of the reference (the anchor cutout, else the portrait,
 // flattened on a dark grey), its own model / quality (default 2.5 Sunburst medium), Now or Batch like the rest. The raw
-// picture is kept (lossless, provider bytes); the band (full width x width / 4, centre `crop`) is cut here into a lossless
-// PNG and becomes art.vsStrip. A refusal by the provider (moderation) is remembered in art.vsStripGen.error and told to
+// picture is kept (lossless, provider bytes); the band (full width x width / 4, centre `crop`) is cut here into a WebP
+// (q0.95, webp.mjs D262) and becomes art.vsStrip. A refusal by the provider (moderation) is remembered in art.vsStripGen.error and told to
 // the GM: the VS then keeps using the face band cut from the character's picture.
 
 const stripBase = (actor) => `${(actor.name ?? "").slugify?.({ strict: true }) || "actor"}-${actor.id}`.slice(0, 60);
@@ -27,7 +27,8 @@ export function stripRefFor(actor) {
   return stripRefOf(normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET], sourceOf(actor));
 }
 
-/** The reference picture flattened on REF_BG, longest side at most `max` (strip: 1024) -> PNG Blob. */
+/** The reference picture flattened on REF_BG, longest side at most `max` (strip: 1024) -> PNG Blob (in memory only, never
+ *  saved: the paid request's body stays as tested; webp.mjs D266). */
 async function stripRefBlob(path, max = REF_MAX_EDGE) {
   const bmp = await loadBitmap(path);
   try {
@@ -58,7 +59,7 @@ export function estimateStrip(opts) {
   }
 }
 
-/** Cut the band of `rawPath` at `crop` and upload it (lossless PNG). -> {path, center} */
+/** Cut the band of `rawPath` at `crop` and upload it (WebP q0.95, webp.mjs D262). -> {path, center} */
 async function cutStrip(actor, rawPath, crop) {
   const bmp = await loadBitmap(rawPath);
   let rgba, rect;
@@ -71,7 +72,7 @@ async function cutStrip(actor, rawPath, crop) {
   } finally { bmp.close?.(); }
   const r = /\.([a-z0-9]{6})_raw\.[a-z0-9]+$/i.exec(rawPath)?.[1] ?? rnd();
   const st = stripStems(stripBase(actor), r, rect.center);
-  const path = await uploadPng(STRIP_DIR, st.band, await encodeRgb(rgba, rect.sw, rect.sh));
+  const path = await savePicture(STRIP_DIR, st.band, rgba, rect.sw, rect.sh, "band");
   return { path, center: rect.center };
 }
 
@@ -176,8 +177,8 @@ export async function stripBatchItem(actor, opts) {
 // ------------------------------------------------------------------------------------------------ character intro pose
 // One paid picture per try (pose.mjs): a 1024x1536 edit of the reference (the anchor's keyed picture on its key colour,
 // else the portrait flattened on a dark grey; plus the character reference sheet art.refSheet when it exists), drawn on a flat key colour, own model / quality (default 2.5 Sunburst
-// medium), Now or Batch like the rest. The raw picture is kept (provider bytes); the chroma cutout (lossless RGBA PNG)
-// becomes art.introPose and the previous one goes to the history. A refusal (moderation) is remembered in
+// medium), Now or Batch like the rest. The raw picture is kept (provider bytes); the chroma cutout (WebP q0.95 with exact
+// alpha, webp.mjs D260) becomes art.introPose and the previous one goes to the history. A refusal (moderation) is remembered in
 // art.introPoseGen.error and told to the GM: the intro then keeps showing the portrait.
 
 /**
@@ -206,7 +207,7 @@ export function estimatePose(opts, refsCount = 1) {
   }
 }
 
-/** Chroma-cut the raw pose on key colour `keyId` and upload the cutout (lossless RGBA PNG). -> path */
+/** Chroma-cut the raw pose on key colour `keyId` and upload the cutout (WebP q0.95 with exact alpha, webp.mjs D260). -> path */
 async function cutPose(actor, rawPath, keyId) {
   const bmp = await loadBitmap(rawPath);
   let rgba, w, h;
@@ -225,7 +226,7 @@ async function cutPose(actor, rawPath, keyId) {
   const cut = nat ?? chromaCutout(rgba, w, h, { key });
   if (!cut) { console.warn(`${MODULE_ID} | ${actor.name} / pose: no ${cleanKeyId(keyId)} background found in ${rawPath}`); throw noKeyError(); }
   const r = /\.([a-z0-9]{6})_raw\.[a-z0-9]+$/i.exec(rawPath)?.[1] ?? rnd();
-  return uploadPng(POSE_DIR, poseStems(stripBase(actor), r).cut, await encodeRgba(cut.rgba, w, h));
+  return savePicture(POSE_DIR, poseStems(stripBase(actor), r).cut, cut.rgba, w, h, "cut");
 }
 
 /** A pose picture arrived (Now or Batch): cut it out, write art.introPose (+ the raw picture, the old pose to the history). */

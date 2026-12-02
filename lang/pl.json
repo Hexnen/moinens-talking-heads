@@ -439,5 +439,7 @@
   "MTH.Ready.DepthOpt.browser": "w tej przeglądarce (za darmo)",
   "MTH.Settings.ChatSpeakAs.Name": "Czat mówi jako wybrana postać",
   "MTH.Settings.ChatSpeakAs.Hint": "Gdy sam wybierzesz mówiącego na scenie (MG: kliknięcie / przypięcie albo „Mów jako” na popiersiu; gracz: „Mów jako” na popiersiu swojej postaci), czat przechodzi na tryb „Publiczny jako postać” i to, co piszesz, mówi ta postać. Zdjęcie mówiącego przywraca poprzedni tryb czatu, chyba że w międzyczasie zmieniłeś go sam. Tylko na tym urządzeniu.",
-  "MTH.Head.SpeakAsChat": "Mów jako (czat)"
+  "MTH.Head.SpeakAsChat": "Mów jako (czat)",
+  "MTH.Webp.Done": "Talking Heads: przekonwertowano {n} obraz(ów) do WebP. {count} starych plików PNG ({size}) nie jest już używanych i można je usunąć; nic nie zostało usunięte. Lista: game.modules.get(\"moinens-talking-heads\").api.dev.webpReport()",
+  "MTH.Webp.GaveUp": "Talking Heads: konwersja do WebP {n} postaci była kilka razy pomijana (trwa generowanie); uruchom api.dev.webpMigrate(), aby spróbować ponownie."
 }

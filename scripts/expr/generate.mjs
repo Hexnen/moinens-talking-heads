@@ -6,10 +6,11 @@
 //    fitted to the portrait's exact size (the head may move), cut out by chroma, and gets its own depth map.
 //  - Now (sync) or Batch (OpenAI gpt-image-2.5 / Gemini: half price, ~1.5 min in the live test, up to 24 h); the GM picks
 //    model, quality and mode in the workshop and confirms the estimate before anything is paid.
-// After the picture arrives (this browser, no paid step): fit to the canvas -> `<key>.<r>_key.png` (lossless RGB) ->
-// chroma -> `<key>.<r>.png` (lossless RGBA, straight alpha) -> depth map from the keyed picture (ai-gen api.depth) ->
+// After the picture arrives (this browser, no paid step): fit to the canvas -> `<key>.<r>_key.webp` (lossless WebP RGB) ->
+// chroma -> `<key>.<r>.webp` (WebP q0.95 with exact alpha; webp.mjs D260/D261) -> depth map from the keyed picture (ai-gen api.depth) ->
 // the whole art flag is written with _replace through one queue. A bust on stage showing that key is refreshed.
 import { MODULE_ID, setting } from "../constants.mjs";
+import { encodeWebp } from "./webp.mjs";
 import {
   normalizeArt, putAnchor, putExpression, setExpressionDepth, putStrip, recropStrip, setStripError, putPose, setPoseError, markAnchorThen, SET,
   setDepthPending, depthPendingOf, setAnchorThenFailed, setUnprocessed
@@ -118,10 +119,23 @@ function fitPixels(bmp, w, h) {
   return { data: ctx.getImageData(0, 0, w, h).data, fit: r };
 }
 async function uploadPng(dir, stem, bytes) {
+  return uploadFile(dir, new File([bytes], `${stem}.png`, { type: "image/png" }));
+}
+async function uploadFile(dir, file) {
   const { save } = await aigenLib();
   await save.ensureDir(dir);
-  const file = new File([bytes], `${stem}.png`, { type: "image/png" });
   return (await save.uploadOrThrow(dir, file, { optimized: true })).path;   // optimized: local-media-optimizer keeps it
+}
+/**
+ * Save one picture this module made (owner 2026-12-02: WebP unless PNG is really needed; webp.mjs D260-D262):
+ * kind "cut" (RGBA cutout) and "band" (VS strip) as WebP q0.95, "keyed" as LOSSLESS WebP. A browser that cannot make that
+ * WebP gets the old lossless PNG (RGBA for a cutout, RGB otherwise). -> Data path
+ */
+async function savePicture(dir, stem, rgba, w, h, kind) {
+  const webp = await encodeWebp(rgba, w, h, kind);
+  if (webp) return uploadFile(dir, new File([webp], `${stem}.webp`, { type: "image/webp" }));
+  console.info(`${MODULE_ID} | ${stem}: this browser made no ${kind === "keyed" ? "lossless " : ""}WebP; saved as PNG`);
+  return uploadPng(dir, stem, kind === "cut" ? await encodeRgba(rgba, w, h) : await encodeRgb(rgba, w, h));
 }
 async function encodeRgb(rgba, w, h) {
   const { post } = await aigenLib();
@@ -270,4 +284,4 @@ export function registerGeneration() {
 }
 
 // shared with the other parts of the generate.mjs split (cleanup TH-17)
-export { AIGEN_SCRIPTS, setProgress, loadBitmap, fitPixels, uploadPng, encodeRgb, encodeRgba, aigenLib, keyLabel };
+export { AIGEN_SCRIPTS, setProgress, loadBitmap, fitPixels, savePicture, uploadFile, encodeRgb, encodeRgba, aigenLib, keyLabel, route };

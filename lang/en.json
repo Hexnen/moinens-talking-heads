@@ -439,5 +439,7 @@
   "MTH.Ready.DepthOpt.browser": "in this browser (free)",
   "MTH.Settings.ChatSpeakAs.Name": "Chat speaks as the picked character",
   "MTH.Settings.ChatSpeakAs.Hint": "When you pick a speaker on the stage yourself (GM: click / pin or \"Speak as\" on a portrait; a player: \"Speak as\" on their own character's portrait), the chat switches to \"Public as Character\" and what you type speaks as that character. Taking the speaker down brings your previous chat mode back, unless you changed the mode yourself meanwhile. Only on this device.",
-  "MTH.Head.SpeakAsChat": "Speak as (chat)"
+  "MTH.Head.SpeakAsChat": "Speak as (chat)",
+  "MTH.Webp.Done": "Talking Heads: {n} picture(s) converted to WebP. {count} old PNG file(s) ({size}) are no longer used and can be removed; nothing was deleted. List: game.modules.get(\"moinens-talking-heads\").api.dev.webpReport()",
+  "MTH.Webp.GaveUp": "Talking Heads: the WebP conversion of {n} character(s) was skipped several times (generation in progress); run api.dev.webpMigrate() to try again."
 }

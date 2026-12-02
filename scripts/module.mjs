@@ -12,6 +12,7 @@ import { registerChatSpeak, activateSpeaker, releaseSpeaker, chatSpeakingAs } fr
 import { artOf, registerExpressions, setExpression, listExpressions } from "./expr/expressions.mjs";
 import { resolveExpression } from "./expr/art.mjs";
 import { registerGeneration } from "./expr/generate.mjs";
+import { registerWebpMigration } from "./expr/webp-migrate.mjs"; // old PNG pictures -> WebP, once (D264)
 import { registerWorkshop, openWorkshop } from "./expr/workshop.mjs";
 import { registerSpectacle, spectacleApi } from "./spectacle/index.mjs"; // VS screen + character intros (dev/vs-screen-plan.md)
 
@@ -179,7 +180,10 @@ function buildApi() {
       nameAheadCheck: async (args) => (await import("./spectacle/intro-v-collage.mjs")).nameAheadCheck(args),
       logoDebug: async () => (await import("./spectacle/logo-intro.mjs")).logoDebug(),
       standWarmStats: async () => (await import("./spectacle/stand-warm.mjs")).standWarmStats(),
-      cacheStats: async () => (await import("./spectacle/player.mjs")).cacheStats()
+      cacheStats: async () => (await import("./spectacle/player.mjs")).cacheStats(),
+      /** WebP migration (D264): the stored report (+ the old PNGs that may be removed), a run now ({dryRun: true} lists only). */
+      webpReport: async () => (await import("./expr/webp-migrate.mjs")).webpReport(),
+      webpMigrate: async (opts = {}) => (await import("./expr/webp-migrate.mjs")).runWebpMigration({ force: true, ...opts })
     }
   };
 }
@@ -196,6 +200,7 @@ Hooks.once("init", () => {
   registerControls();
   registerVoice();
   registerGeneration();
+  registerWebpMigration();
   registerWorkshop();
   registerSpectacle();
 });

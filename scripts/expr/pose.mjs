@@ -2,7 +2,7 @@
 // Port of the 2026-11-25 prototype (task scratchpad intro-look/poses/gen.mjs; results the user liked:
 // Data/moinens-talking-heads/poses/omni-man_*.png): gpt-image-2.5-sunburst, /v1/images/edits, 1024x1536 portrait, ONE
 // reference (the anchor's keyed picture, else the portrait), on a flat key colour (catalog.mjs keyColor / keyFooter); the
-// result is cut out by chroma (chroma.mjs) into a lossless RGBA PNG. The raw picture (provider bytes) is kept.
+// result is cut out by chroma (chroma.mjs) into a WebP with exact alpha (webp.mjs D260). The raw picture (provider bytes) is kept.
 // Optional second reference: the CHARACTER REFERENCE SHEET (art.refSheet, a full-body sheet; nothing makes it yet): when
 // set, the prompt takes the whole outfit from it (a bust-only portrait makes the model invent the lower half).
 // Optional POSE REFERENCE (art.introPoseRef, a picture the GM picks in the workshop, per actor): when set it is sent as
@@ -179,7 +179,7 @@ export function fileLabel(path) {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
-/** File stems: raw `<base>.<r>_raw` (provider bytes), cutout `<base>.<r>` (lossless RGBA PNG). */
+/** File stems: raw `<base>.<r>_raw` (provider bytes), cutout `<base>.<r>` (WebP q0.95 with exact alpha; PNG before D260). */
 export function poseStems(base, r) {
   const b = String(base || "pose").replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 60) || "pose";
   return { raw: `${b}.${r}_raw`, cut: `${b}.${r}` };
