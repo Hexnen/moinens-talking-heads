@@ -1355,7 +1355,8 @@ export function registerWorkshop() {
     scope: "client", config: false, type: Object, default: { ...DEFAULT_PREFS },
     onChange: (v) => ExpressionWorkshop.syncCap(v)   // the cap set in the ai-gen hub reaches open workshops
   });
-  // depth through the API: the style example of a character that has no depth map yet (Szara Wampirzyca's map by default)
+  // depth through the API: the style example of a character that has no depth map yet (Szara Wampirzyca's map shipped in assets/depth-style by default;
+  // a stored path whose file is missing falls back to it, gen-depth defaultStyleRef)
   game.settings.register(MODULE_ID, STYLE_SETTING, {
     name: "MTH.Gen.DepthStyleSetting.Name", hint: "MTH.Gen.DepthStyleSetting.Hint",
     scope: "world", config: true, restricted: true, type: String, default: STYLE_DEFAULT, filePicker: "image"

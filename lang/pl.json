@@ -210,7 +210,7 @@
   "MTH.Gen.DepthDearer.Title": "Mapa głębi droższa niż zatwierdzono",
   "MTH.Gen.DepthDearer.Text": "{what}: mapa głębi kosztuje teraz {price}, więcej niż zatwierdzone {approved}. Zrobić ją w tej cenie?",
   "MTH.Gen.DepthStyleSetting.Name": "Domyślny przykład stylu głębi",
-  "MTH.Gen.DepthStyleSetting.Hint": "Głębia przez API: mapa głębi wysyłana jako przykład stylu dla postaci, która nie ma jeszcze mapy głębi. Postać z mapą portretu (albo gotową mapą wzorca) używa własnej.",
+  "MTH.Gen.DepthStyleSetting.Hint": "Głębia przez API: mapa głębi wysyłana jako przykład stylu dla postaci, która nie ma jeszcze mapy głębi. Postać z mapą portretu (albo gotową mapą wzorca) używa własnej. Domyślna mapa jest w module; gdy wybranego pliku brak, używana jest domyślna.",
   "MTH.Show.Settings.VsAuto.Name": "Ekran VS na starcie walki",
   "MTH.Show.Settings.VsAuto.Hint": "Pokazuje wszystkim ekran VS, gdy walka się zaczyna (runda 0 na 1). Każdą walkę można wyłączyć obok „Rozpocznij walkę” w trackerze; przycisk z błyskawicą w trackerze odtwarza go ponownie.",
   "MTH.Show.Settings.VsNames.Name": "VS: pokazuj imiona",

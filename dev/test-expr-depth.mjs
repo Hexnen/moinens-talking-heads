@@ -2,8 +2,9 @@
 // Uses ai-gen's own pure settings and planner, so a change there that would make an automatic run download something
 // else (fallback, mask) fails here. Run from the module folder: node dev/test-expr-depth.mjs
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import {
-  exprDepthSettings, depthReadiness, depthErrorCode, makeSerial, makeOnce, DEPTH_CODES, DEPTH_ENGINES, cleanDepthEngine, STYLE_DEFAULT, GEN_POST,
+  exprDepthSettings, depthReadiness, depthErrorCode, makeSerial, makeOnce, DEPTH_CODES, DEPTH_ENGINES, cleanDepthEngine, STYLE_DEFAULT, STYLE_DEFAULT_LEGACY, resolveStyleDefault, GEN_POST,
   portraitDepthCandidates, pickStyleRef, genExprDepthSettings, depthKeys, genDepthCost, withinApproved, APPROVE_SLACK,
   DEPTH_MODES, cleanDepthMode, DEPTH_CHOICES, depthChoiceOf, depthPrefsOf, migrateDepthPrefs, DEPTH_PREFS_V, BATCH_DEPTH_MODEL,
   batchDepthSettings, genDepthRawName, depthBatchFailures
@@ -155,10 +156,22 @@ test("style example: portrait map first, anchor map for expressions only, else t
   assert.deepEqual(pickStyleRef({ key: "sad", anchorDepth: A }), { path: A, source: "anchor" }, "an expression of a set keeps the anchor's look");
   assert.deepEqual(pickStyleRef({ key: "neutral", anchorDepth: A }), { path: STYLE_DEFAULT, source: "default" }, "the anchor never copies its own old map");
   assert.deepEqual(pickStyleRef({ key: "laugh" }), { path: STYLE_DEFAULT, source: "default" }, "a new character: Szara's map");
-  assert.equal(STYLE_DEFAULT, "worlds/invincible/portraits/szara-wampirzyca_depth.webp");
+  assert.equal(STYLE_DEFAULT, "modules/moinens-talking-heads/assets/depth-style/szara-wampirzyca_depth.webp", "shipped in the module: any server, fresh world");
+  assert.ok(existsSync(new URL(`../${STYLE_DEFAULT.replace("modules/moinens-talking-heads/", "")}`, import.meta.url)), "the shipped default file exists");
   assert.deepEqual(pickStyleRef({ key: "laugh", fallback: "a/b_depth.png" }), { path: "a/b_depth.png", source: "default" });
   assert.equal(pickStyleRef({ key: "laugh", fallback: "" }), null);
   assert.deepEqual(pickStyleRef({ key: "sad", portraitDepth: "  ", anchorDepth: ` ${A} ` }), { path: A, source: "anchor" });
+});
+
+test("default style example: a stored path whose file is missing falls back to the shipped one, nothing else changes", () => {
+  assert.equal(resolveStyleDefault(STYLE_DEFAULT_LEGACY, false), STYLE_DEFAULT, "old one-world default on another server");
+  assert.equal(resolveStyleDefault(STYLE_DEFAULT_LEGACY, true), STYLE_DEFAULT_LEGACY, "old default where the file exists (this PC)");
+  assert.equal(resolveStyleDefault(STYLE_DEFAULT_LEGACY, null), STYLE_DEFAULT_LEGACY, "unknown: kept, the run reports a bad file");
+  assert.equal(resolveStyleDefault("worlds/w/x_depth.png", false), STYLE_DEFAULT, "a custom file that did not travel");
+  assert.equal(resolveStyleDefault(" worlds/w/x_depth.png ", true), "worlds/w/x_depth.png");
+  assert.equal(resolveStyleDefault(STYLE_DEFAULT, false), STYLE_DEFAULT);
+  assert.equal(resolveStyleDefault("", false), "", "cleared by the GM: no default example");
+  assert.equal(resolveStyleDefault(undefined), "");
 });
 
 test("hand-made portrait map names next to the portrait", () => {

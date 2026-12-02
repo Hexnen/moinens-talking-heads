@@ -210,7 +210,7 @@
   "MTH.Gen.DepthDearer.Title": "Depth map costs more than approved",
   "MTH.Gen.DepthDearer.Text": "{what}: a depth map now costs {price}, more than the {approved} you approved. Make it at this price?",
   "MTH.Gen.DepthStyleSetting.Name": "Default depth style example",
-  "MTH.Gen.DepthStyleSetting.Hint": "Depth through the API: the depth map sent as the style example for a character that has no depth map yet. A character with a portrait map (or a finished anchor map) uses its own.",
+  "MTH.Gen.DepthStyleSetting.Hint": "Depth through the API: the depth map sent as the style example for a character that has no depth map yet. A character with a portrait map (or a finished anchor map) uses its own. The default map ships with the module; if the chosen file is missing, the default is used.",
   "MTH.Show.Settings.VsAuto.Name": "VS screen at combat start",
   "MTH.Show.Settings.VsAuto.Hint": "Plays the VS screen for everyone when a combat starts (round 0 to 1). Each combat can be switched off beside Begin Combat in the tracker; the bolt button in the tracker replays it.",
   "MTH.Show.Settings.VsNames.Name": "VS: show names",

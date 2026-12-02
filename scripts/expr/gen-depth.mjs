@@ -4,7 +4,7 @@ import { normalizeArt, SET, setDepthPending, depthPendingOf, setExpressionDepth 
 import { isWriterUser, confirmPage } from "../th-sync.mjs";
 import { rnd, itemId, pendingKeys } from "./gen-plan.mjs";
 import {
-  makeSerial, makeOnce, exprDepthSettings, depthReadiness, depthErrorCode, genExprDepthSettings, portraitDepthCandidates, STYLE_DEFAULT,
+  makeSerial, makeOnce, exprDepthSettings, depthReadiness, depthErrorCode, genExprDepthSettings, portraitDepthCandidates, STYLE_DEFAULT, resolveStyleDefault,
   pickStyleRef, batchDepthSettings, measuredDepthCost, cleanDepthMode, withinApproved, genDepthRawName
 } from "./depth-plan.mjs";
 import { AIGEN_SCRIPTS, TYPE_KEY, aigen, sourceOf, STYLE_SETTING, APPLY_ID, setProgress } from "./generate.mjs";
@@ -134,10 +134,36 @@ export async function portraitDepthOf(actor) {
   return cands.find((c) => files.has(c)) ?? "";
 }
 
+/** Does this Data-relative file exist? true / false (404 and the like) / null (could not be checked). Cached per path. */
+const fileExists = new Map();
+const warnedStyle = new Set();
+function existsOnServer(path) {
+  if (!fileExists.has(path)) {
+    fileExists.set(path, (async () => {
+      try {
+        const url = /^(https?:|data:|blob:)/i.test(path) ? path : foundry.utils.getRoute(String(path).replace(/^\/+/, ""));
+        const res = await fetch(url, { method: "HEAD", cache: "no-store" });
+        if (res.ok) return true;
+        return res.status === 404 || res.status === 410 ? false : null;
+      } catch { return null; }
+    })());
+  }
+  return fileExists.get(path);
+}
+/** The world's default style example, or the module's shipped one when the stored file is missing (depth-plan
+ *  resolveStyleDefault: an old world still holding the one-world default keeps working on any server). */
+export async function defaultStyleRef() {
+  const stored = setting(STYLE_SETTING, STYLE_DEFAULT) ?? STYLE_DEFAULT;
+  const s = typeof stored === "string" ? stored.trim() : "";
+  const out = resolveStyleDefault(s, s && s !== STYLE_DEFAULT ? await existsOnServer(s) : null);
+  if (out !== s && !warnedStyle.has(s)) warnedStyle.add(s) && console.warn(`${MODULE_ID} | depth style example ${s} not found, using the module's default ${out}`);
+  return out;
+}
+
 /** The style example of one map of this actor (depth-plan pickStyleRef: portrait map, anchor map, default). */
 export async function styleRefFor(actor, key) {
   const set = normalizeArt(actor.getFlag(MODULE_ID, "art")).sets[SET];
-  const fallback = setting(STYLE_SETTING, STYLE_DEFAULT) ?? STYLE_DEFAULT;
+  const fallback = await defaultStyleRef();
   return pickStyleRef({ key, portraitDepth: await portraitDepthOf(actor), anchorDepth: set.anchor?.depth ?? "", fallback });
 }
 

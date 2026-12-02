@@ -200,8 +200,23 @@ export function depthBatchFailures(rec, applyId) {
   }
   return out;
 }
-/** Default style example for a character without a depth map (Data-relative; the world setting can change it). */
-export const STYLE_DEFAULT = "worlds/invincible/portraits/szara-wampirzyca_depth.webp";
+/** Default style example for a character without a depth map (Data-relative; the world setting can change it). Shipped
+ *  inside the module (Szara Wampirzyca's map), so it exists on any server and in a fresh world. */
+export const STYLE_DEFAULT = "modules/moinens-talking-heads/assets/depth-style/szara-wampirzyca_depth.webp";
+/** The default before 2026-12-02: a file of one world. Worlds made then still have it stored in the setting. */
+export const STYLE_DEFAULT_LEGACY = "worlds/invincible/portraits/szara-wampirzyca_depth.webp";
+/**
+ * The default style example actually used, from the stored setting and whether its file exists (`exists`: true, false,
+ * or null = could not be checked). Nothing is written to the world: a stored path that is MISSING (the old one-world
+ * default on another server, a custom file that did not travel with a copied world) falls back to the shipped file;
+ * a path that exists, or could not be checked, stays; "" stays "" (the GM cleared it: no default example).
+ */
+export function resolveStyleDefault(stored, exists = null) {
+  const s = typeof stored === "string" ? stored.trim() : "";
+  if (!s) return "";
+  if (s === STYLE_DEFAULT) return s;
+  return exists === false ? STYLE_DEFAULT : s;
+}
 /** Post-processing forced for a model-drawn map: normalise + gamma only. The full recipe (flying pixels, guided filter,
  *  smoothing) is built for a 518 px Depth Anything output and blurred the model's map (edge sharpness 37 -> 29 in the test). */
 export const GEN_POST = Object.freeze({ flyingPixels: false, guided: false, smoothPx: 0 });
