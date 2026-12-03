@@ -19,6 +19,7 @@ import { lengthShare } from "./vs-layout.mjs";
 import { quoteDue, typeOn } from "./intro-score.mjs";
 import { unpink, unblush } from "./intro-layout.mjs";
 import { clamp } from "../util.mjs";
+import { hexToRgb, hex as rgbHex, rgbToHsl, hslToRgb, wrapHue } from "../shared/color/index.mjs";
 
 const R = Math.round;
 
@@ -148,20 +149,9 @@ export function figurePose(t, tl, sc, { hitstop = 150 } = {}) {
 }
 export const poseTransform = (p, H) => `translateY(${(p.y * H).toFixed(1)}px) rotate(${p.r.toFixed(3)}deg) scale(${p.sx.toFixed(4)}, ${p.sy.toFixed(4)})`;
 
-/* ---------------- light ---------------- */
-function hexRgb(hex) { return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); }
-function rgbHex(c) { return `#${c.map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, "0")).join("")}`; }
-function hueSat(hex) {
-  const [r, g, b] = hexRgb(hex).map((v) => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
-  if (!d) return [0, 0];
-  const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h * 60, d / (1 - Math.abs(2 * l - 1))];
-}
-function hsl(h, s, l) {
-  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((((h % 360) + 360) % 360 / 60) % 2 - 1)), m = l - c / 2, hh = ((h % 360) + 360) % 360;
-  const [r, g, b] = hh < 60 ? [c, x, 0] : hh < 120 ? [x, c, 0] : hh < 180 ? [0, c, x] : hh < 240 ? [0, x, c] : hh < 300 ? [x, 0, c] : [c, 0, x];
-  return rgbHex([(r + m) * 255, (g + m) * 255, (b + m) * 255]);
-}
+/* ---------------- light (HSL maths: the shared moinen-color library, scripts/shared/color/) ---------------- */
+const hueSat = (hex) => rgbToHsl(hexToRgb(hex)).slice(0, 2);
+const hsl = (h, s, l) => rgbHex(hslToRgb(wrapHue(h), s, l));
 /** The backlight in the character's OWN hue (the panel's: owner 2026-11-27 item 2): `light` = the glow and the shafts,
  *  `core` = the hot middle and the rim on his edges (nearly white, tinted). Never pink, never a light red that reads
  *  salmon (a red hero is lit in a fiery orange): the lettering guards (unpink, unblush) applied to light. */

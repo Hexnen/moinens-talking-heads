@@ -13,6 +13,7 @@ import { superComposition, superWordColors } from "./intro-super.mjs";   // the 
 import { collageComposition, collageWordColors, collageImpactColors } from "./intro-collage.mjs";   // the "collage" variant's pure part
 import { pressComposition, pressWordColors, pressImpactColors } from "./intro-press.mjs";   // the "press" variant's pure part
 import { clamp } from "../util.mjs";
+import { hexToRgb as hexRgb, hex as rgbHex, rgbToHsl as rgbHsl, hslToRgb as hslRgb, wrapHue, luminance as lumRgb, contrast as contrastRgb, toOklab, toOklch, fromOklch, deltaE } from "../shared/color/index.mjs";
 
 export const INTRO = Object.freeze({
   band: { mid: 0.47, h: 0.54, deg: 5, rise: 0.2 },        // middle line (share of H at x = W / 2), height, tilt, max total rise (share of H)
@@ -133,22 +134,7 @@ export function introExtras(tl, { words = 0, pose = false } = {}) {
   return out;
 }
 
-/* ---------------- colour ---------------- */
-function hexRgb(hex) { return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); }
-function rgbHex(c) { return `#${c.map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, "0")).join("")}`; }
-function rgbHsl([r, g, b]) {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-  if (!d) return [0, 0, l];
-  const s = d / (1 - Math.abs(2 * l - 1));
-  const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h * 60, s, l];
-}
-function hslRgb(h, s, l) {
-  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
-  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
-  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
-}
+/* ---------------- colour (hex / HSL / OKLab / WCAG maths: the shared moinen-color library, scripts/shared/color/) ---------------- */
 /** Red share R / (R + G + B): the LETR guard's measure of a saturated red. */
 export const redShare = (hex) => { const [r, g, b] = hexRgb(hex); return r / Math.max(1, r + g + b); };
 /** Mix toward a dark violet-grey until the red share is under `max` (no saturated red on a big field: plan §3.5 pt 5). */
@@ -173,23 +159,20 @@ export const HERO_PANEL = Object.freeze({ base: "#1c4c9c", ray: "#2f6fd0", dot: 
    turns pink (the owner: OKLCH hue 290..360 / 0..15, chroma >= 0.04, lightness >= 0.3): only the colours derived for
    lettering are moved out of the band; a fill keeps the colour picked. */
 export const SECONDARY = "#ffe72a", CARD = "#fff3b0", INK_HEX = "#0b0d16", PAPER_HEX = "#fffdf3", GIRDER = "#23262f";
-const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 /** WCAG relative luminance of #rrggbb. */
-export const luminance = (hex) => { const [r, g, b] = hexRgb(hex).map(lin); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+export const luminance = (hex) => lumRgb(hexRgb(hex));
 /** WCAG contrast ratio of two colours (1 .. 21). */
-export const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+export const contrast = (a, b) => contrastRgb(hexRgb(a), hexRgb(b));
 /** Ink or paper, whichever reads better on `bg`. */
 export const inkOn = (bg) => (contrast(bg, INK_HEX) >= contrast(bg, PAPER_HEX) ? INK_HEX : PAPER_HEX);
 /** OKLCH of #rrggbb: { L, C, h } (h in degrees). */
 export function oklchOf(hex) {
-  const [r, g, b] = hexRgb(hex).map(lin);
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-  return { L, C: Math.hypot(A, B), h: ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360 };
+  const [L, C, h] = toOklch(toOklab(hexRgb(hex)));
+  return { L, C, h };
 }
 /** Pink or magenta lettering (the owner's band). */
 export const isPink = (hex) => { const o = oklchOf(hex); return o.C >= 0.04 && o.L >= 0.3 && (o.h >= 290 || o.h <= 15); };
-const hsl = (h, s, l) => rgbHex(hslRgb(((h % 360) + 360) % 360, clamp(s, 0, 1), clamp(l, 0, 1)));
+const hsl = (h, s, l) => rgbHex(hslRgb(wrapHue(h), clamp(s, 0, 1), clamp(l, 0, 1)));
 /** A lettering colour moved out of the pink band: its hue turned the shortest way out (toward violet-blue or toward
  *  orange), its saturation and lightness kept. */
 export function unpink(hex) {
@@ -308,11 +291,9 @@ export function wordColors(id, pal) {
 }
 
 /** OKLab distance of two #rrggbb. */
-export function labDist(a, b) {
-  const lab = (hex) => { const o = oklchOf(hex), r = (o.h * Math.PI) / 180; return [o.L, o.C * Math.cos(r), o.C * Math.sin(r)]; };
-  const x = lab(a), y = lab(b);
-  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
-}
+export function labDist(a, b) { return deltaE(labOf(a), labOf(b)); }
+/** OKLab of #rrggbb by way of OKLCh, as this file always measured it (the last bits of every distance stay the same: owner P4) */
+function labOf(hex) { return fromOklch(toOklch(toOklab(hexRgb(hex)))); }
 /** v7 (judge v6 D5 / shared 5: smash's yellow halftone ring melted into a gold figure, and the hits' colours were the same in
  *  every palette): the two colours of a variant's impact frame (LETR `colors` [a, b]) from the show's colours and the
  *  figure's own telling colours (`tones`, #rrggbb), or null = the variant's own tone (no colour picked and nothing to

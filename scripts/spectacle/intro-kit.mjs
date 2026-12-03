@@ -14,7 +14,7 @@ import { MODULE_ID } from "../constants.mjs";
 import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake-budget.mjs";
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { impactAhead, adoptLayer } from "./impact-ahead.mjs";
-import { suggestColors } from "./color-sample.mjs";
+import { suggestHex } from "../shared/color/index.mjs";
 import { INTRO, fitTitle, fitKicker, kickLeft, fitQuote, placeBalloonSide, balloonShape, balloonTail, faceFromPixels, eyeLineFromPixels } from "./intro-layout.mjs";
 
 export const INK = "#0b0d16", PAPER = "#fffdf3";
@@ -583,7 +583,7 @@ export function letrPaint() {
   return "gpu";
 }
 const tonesMemo = new WeakMap();   // bitmap -> the figure's telling colours (#rrggbb, up to 3) on a <= 48 px copy
-/** v7: the picture's own telling colours (color-sample suggestColors on a small copy), for impact colours that never melt
+/** v7: the picture's own telling colours (moinen-color suggestHex on a small copy), for impact colours that never melt
  *  into the figure (v10: and the panel's separation, intro-layout separatePanel); [] without a picture or when it cannot be read. */
 export function figureTones(pic) {
   if (!pic?.bitmap) return [];
@@ -593,7 +593,7 @@ export function figureTones(pic) {
     const k = 48 / Math.max(pic.w, pic.h), nw = Math.max(2, Math.round(pic.w * k)), nh = Math.max(2, Math.round(pic.h * k));
     const c = new OffscreenCanvas(nw, nh), x = c.getContext("2d", { willReadFrequently: true });
     x.drawImage(pic.bitmap, 0, 0, nw, nh);
-    out = suggestColors(x.getImageData(0, 0, nw, nh).data, nw, nh, { count: 3 });
+    out = suggestHex(x.getImageData(0, 0, nw, nh).data, nw, nh, { count: 3 });
   } catch { out = []; }
   tonesMemo.set(pic.bitmap, out);
   return out;

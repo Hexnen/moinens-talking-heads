@@ -6,7 +6,7 @@
 // fields). Starting an intro for everyone stays the GM's (api.intro.play).
 // v6 (dev/intro-variants-v6.md): two colours (empty = the variant's default look; a legacy single `color` is the
 // primary) and a sampler: the pose (else the portrait) drawn in the window, a click on it sets the chosen field, and a
-// row of suggested colours taken from the picture sets it in one click (color-sample.mjs).
+// row of suggested colours taken from the picture sets it in one click (the shared moinen-color sampler, scripts/shared/color/).
 import { MODULE_ID, setting } from "../constants.mjs";
 import { cleanIntro, isEmptyIntro, introPayload, introVariantOf, mergeIntro } from "./intro-data.mjs";
 import { INTRO_VARIANTS, resolveVariant, cleanVariant } from "./intro-variants.mjs";
@@ -14,7 +14,7 @@ import { docsOf, introOf, ownIntroOf, recordOf } from "./adapter.mjs";
 import { playLocal, tableNow } from "./player.mjs";
 import { startShow, clampLength } from "./show-state.mjs";
 import { introPalette } from "./intro-layout.mjs";
-import { suggestColors, sampleAt } from "./color-sample.mjs";
+import { suggestHex, sampleAt } from "../shared/color/index.mjs";
 import { makeT } from "../util.mjs";
 
 const { ApplicationV2 } = foundry.applications.api;
@@ -208,7 +208,7 @@ class IntroConfig extends ApplicationV2 {
     });
     canvas.addEventListener("pointerleave", () => { loupe.hidden = true; });
     canvas.addEventListener("click", (ev) => { const p = at(ev); this.#apply(sampleAt(pic.data, pic.w, pic.h, p.x, p.y)); });
-    for (const hex of suggestColors(pic.data, pic.w, pic.h)) {
+    for (const hex of suggestHex(pic.data, pic.w, pic.h)) {
       const b = document.createElement("button"); b.type = "button"; b.className = "mth-ic-swatch"; b.style.background = hex;
       b.dataset.hex = hex; b.dataset.tooltip = hex; b.setAttribute("aria-label", `${t("Suggested")} ${hex}`);
       b.addEventListener("click", () => this.#apply(hex));

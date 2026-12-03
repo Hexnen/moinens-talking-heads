@@ -14,6 +14,7 @@
 import { lengthShare } from "./vs-layout.mjs";
 import { quoteDue } from "./intro-score.mjs";
 import { clamp } from "../util.mjs";
+import { hexToRgb as hexRgb, hex as rgbHex, rgbToHsl as rgbHsl, hslToRgb, wrapHue, contrast, toOklab, toOklch, fromOklch, deltaE } from "../shared/color/index.mjs";
 
 const R = Math.round;
 
@@ -97,26 +98,9 @@ export function collageComposition(W, H, { quote = true } = {}) {
   };
 }
 
-/* ---------------- colour: two colours, ink and paper ---------------- */
-function hexRgb(hex) { return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); }
-function rgbHex(c) { return `#${c.map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, "0")).join("")}`; }
-function rgbHsl([r, g, b]) {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-  if (!d) return [0, 0, l];
-  const s = d / (1 - Math.abs(2 * l - 1));
-  const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h * 60, s, l];
-}
-function hsl(h, s, l) {
-  h = ((h % 360) + 360) % 360; s = clamp(s, 0, 1); l = clamp(l, 0, 1);
-  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
-  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
-  return rgbHex([(r + m) * 255, (g + m) * 255, (b + m) * 255]);
-}
-const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-const lum = (hex) => { const [r, g, b] = hexRgb(hex).map(lin); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-export const contrastOf = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+/* ---------------- colour: two colours, ink and paper (hex / HSL / OKLab / WCAG maths: the shared moinen-color library) ---------------- */
+const hsl = (h, s, l) => rgbHex(hslToRgb(wrapHue(h), clamp(s, 0, 1), clamp(l, 0, 1)));
+export const contrastOf = (a, b) => contrast(hexRgb(a), hexRgb(b));
 export const INK_C = "#0b0d16", PAPER_C = "#fffdf3";
 const inkOrPaper = (bg) => (contrastOf(bg, INK_C) >= contrastOf(bg, PAPER_C) ? INK_C : PAPER_C);
 /** Red share R / (R + G + B) under `max` (a big field never a saturated red: plan §3.5 pt 5, as intro-layout's panel). */
@@ -137,10 +121,8 @@ function unredC(hex, max = 0.62) {
 }
 /** Pink or magenta (OKLCH hue 290..360 / 0..15, C >= 0.04, L >= 0.3: the owner's band): turned the shortest way out. */
 function oklch(hex) {
-  const [r, g, b] = hexRgb(hex).map(lin);
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-  return { L, C: Math.hypot(A, B), h: ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360 };
+  const [L, C, h] = toOklch(toOklab(hexRgb(hex)));
+  return { L, C, h };
 }
 export const pinkC = (hex) => { const o = oklch(hex); return o.C >= 0.04 && o.L >= 0.3 && (o.h >= 290 || o.h <= 15); };
 function unpinkC(hex) {
@@ -172,12 +154,8 @@ export function collageColors(pal) {
 }
 /** The sound words' colours (LETR `colors`, light to deep): paper and the field's own pale tones (they stand on the field). */
 export const collageWordColors = (pal) => { const c = collageColors(pal); return [PAPER_C, c.lighter, c.light]; };
-/** OKLab distance of two #rrggbb (local: intro-layout imports this file). */
-export function labDistC(a, b) {
-  const lab = (hex) => { const o = oklch(hex), r = (o.h * Math.PI) / 180; return [o.L, o.C * Math.cos(r), o.C * Math.sin(r)]; };
-  const x = lab(a), y = lab(b);
-  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
-}
+/** OKLab distance of two #rrggbb (moinen-color deltaE; by way of OKLCh as before, so every distance keeps its last bits). */
+export function labDistC(a, b) { return deltaE(fromOklch(toOklch(toOklab(hexRgb(a)))), fromOklch(toOklch(toOklab(hexRgb(b))))); }
 /** The impact frame's two colours (LETR `colors` [lettering, paper]): the secondary when picked, else the field's own pale
  *  tone, then paper; each kept away (`near`, OKLab) from the figure's telling colours (`tones`), else the farthest. */
 export function collageImpactColors(pal, tones = [], near = 0.16) {

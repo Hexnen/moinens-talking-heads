@@ -20,7 +20,7 @@ import { comicIntro } from "./look-intro.mjs";
 import { registerVsControls } from "./vs-controls.mjs";
 import { openIntroConfig, previewIntro } from "./intro-config.mjs";
 import { pictureOf, stripOf, introColorsOf } from "./cast-pure.mjs";
-import { suggestColors, sampleAt } from "./color-sample.mjs";
+import { suggestHex, sampleAt, mean, tone, deltaE } from "../shared/color/index.mjs";
 import { INTRO_VARIANTS, cleanVariant } from "./intro-variants.mjs";
 import { warmAfterLoad } from "./gpu-warm.mjs";
 import { warmStands } from "./stand-warm.mjs";
@@ -149,8 +149,10 @@ export function spectacleApi() {
        *  character (disguise, renamed token or combatant) only its unlinked token's own, never the base actor's. Sync. */
       colorsOf: (target) => introColorsOf(recordOf(target?.document ?? target))
     },
-    /** v3: the intro window's colour sampler (color-sample.mjs) on a picture's RGBA pixels, for other modules' accents. */
-    colors: { version: 1, suggest: suggestColors, sampleAt },
+    /** v3: the intro window's colour sampler on a picture's RGBA pixels, for other modules' accents (the shared moinen-color
+     *  library, scripts/shared/color/; suggest = its suggestHex). v2 of this object: + mean (linear-light mean colour, {rgb, lab,
+     *  hex, weight}), tone (OKLab -> a toned OKLab), deltaE (OKLab distance). */
+    colors: { version: 2, suggest: suggestHex, sampleAt, mean, tone, deltaE },
     logo: {
       /** GM: the logo intro for everyone, in sync (the world's "logoIntroImage" picture; logo-intro.mjs). */
       play: () => showOp({ type: "logo" }),

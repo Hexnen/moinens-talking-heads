@@ -8,10 +8,10 @@ import assert from "node:assert/strict";
 import { introPalette, wordColors, WORD_COLORS, HERO_PANEL, SECONDARY, CARD, INK_HEX, PAPER_HEX, GIRDER, contrast, isPink,
   oklchOf, redShare, faceFromPixels, balloonShape, introBeats, impactColors, labDist, IMPACT_NEAR } from "../scripts/spectacle/intro-layout.mjs";
 import { cleanIntro, mergeIntro, isEmptyIntro, introPayload, withColors } from "../scripts/spectacle/intro-data.mjs";
-import { suggestColors, sampleAt, rgbHex, oklab } from "../scripts/spectacle/color-sample.mjs";
+import { suggestHex, sampleAt } from "../scripts/shared/color/index.mjs";
 import { smashScore, HEART } from "../scripts/spectacle/intro-score.mjs";
 import { introColorsOf } from "../scripts/spectacle/cast-pure.mjs";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 const smashBeat = HEART.beat;
 
 let passed = 0;
@@ -123,39 +123,17 @@ test("drop's default word colour is not the cream of the paper (judge v5)", () =
 
 /* ---------------- sampler ---------------- */
 const pic = (w, h, paint) => { const d = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = paint(x, y); const i = (y * w + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = c[3] ?? 255; } return d; };
-const near = (hex, rgb, tol = 0.04) => { const a = oklab(...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))); const b = oklab(...rgb); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < tol; };
-test("sampler: a figure of three colours on a transparent ground gives those three, the colourful first", () => {
-  // cut-out: transparent border; a big grey cape, a red-ish costume, a yellow belt
-  const d = pic(200, 300, (x, y) => (x < 40 || x > 160 ? [0, 255, 0, 0] : y < 150 ? [120, 120, 124] : y < 270 ? [30, 70, 200] : [250, 210, 30]));
-  const s = suggestColors(d, 200, 300);
-  assert.ok(s.length >= 3, JSON.stringify(s));
-  assert.ok(near(s[0], [30, 70, 200]) || near(s[0], [250, 210, 30]), `first ${s[0]} should be a costume colour, not the grey`);
-  assert.ok(s.some((h) => near(h, [120, 120, 124])), "the grey is still offered");
-  assert.ok(!s.some((h) => near(h, [0, 255, 0])), "transparent key colour never offered");
-});
-test("sampler: near shades merge, the list is distinct and capped", () => {
-  const d = pic(240, 240, (x, y) => [200 + (x % 3), 40 + (y % 2), 40, 255]);
-  assert.equal(suggestColors(d, 240, 240).length, 1);
-  const stripes = pic(300, 60, (x) => [[230, 30, 30], [30, 160, 60], [30, 60, 220], [240, 220, 40], [20, 20, 20], [240, 240, 240], [140, 60, 200], [0, 180, 200]][Math.floor(x / 37.5)]);
-  const s = suggestColors(stripes, 300, 60, { count: 6 });
-  assert.equal(s.length, 6);
-  for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) assert.notEqual(s[i], s[j]);
-});
-test("sampler: an empty / fully transparent picture gives no swatches; a big picture is sampled with a stride", () => {
-  assert.deepEqual(suggestColors(null, 0, 0), []);
-  assert.deepEqual(suggestColors(pic(10, 10, () => [9, 9, 9, 0]), 10, 10), []);
-  const big = pic(1200, 900, (x) => (x < 600 ? [200, 30, 30] : [30, 30, 200]));
-  const t0 = performance.now(); const s = suggestColors(big, 1200, 900); const ms = performance.now() - t0;
-  assert.equal(s.length, 2); assert.ok(ms < 150, `took ${ms.toFixed(0)} ms`);
-});
-test("sampleAt: the mean opaque colour round the click; transparent or outside gives ''", () => {
-  const d = pic(20, 20, (x, y) => (x < 10 ? [255, 0, 0, 255] : [0, 0, 255, y < 10 ? 0 : 255]));
-  assert.equal(sampleAt(d, 20, 20, 3, 3), "#ff0000");
-  assert.equal(sampleAt(d, 20, 20, 15, 3), "");
-  assert.equal(sampleAt(d, 20, 20, 15, 15), "#0000ff");
-  assert.equal(sampleAt(d, 20, 20, -1, 3), "");
-  // on the border (x 9..11, y 14..16): 3 red columns? no: x 9 red, x 10..11 blue -> one third red, two thirds blue
-  assert.equal(sampleAt(d, 20, 20, 10, 15, 1), rgbHex(255 / 3, 0, 255 * 2 / 3));
+// The sampler (suggestHex / sampleAt, once color-sample.mjs here) is the shared moinen-color library, vendored into
+// scripts/shared/color/ (dev/run-tests.mjs checks the copy); its tests, the ones that stood here among them, live with it in
+// Data/dev-shared/moinen-color/test (test-palette, test-stats, and test-compat: the same colours as this module's old sampler).
+test("sampler: the intro window, the impact tones and api.colors use the shared library; no local copy of the sampler or OKLab", () => {
+  const sp = (f) => readFileSync(new URL(`../scripts/spectacle/${f}`, import.meta.url), "utf8");
+  assert.ok(!existsSync(new URL("../scripts/spectacle/color-sample.mjs", import.meta.url)), "color-sample.mjs is gone");
+  assert.match(sp("intro-config.mjs"), /import \{ suggestHex, sampleAt \} from "\.\.\/shared\/color\/index\.mjs";/);
+  assert.match(sp("intro-kit.mjs"), /import \{ suggestHex \} from "\.\.\/shared\/color\/index\.mjs";/);
+  for (const f of readdirSync(new URL("../scripts/spectacle/", import.meta.url))) assert.doesNotMatch(sp(f), /0\.4122214708|function (rgbHsl|hslRgb|hueSat)/, `${f}: OKLab / HSL maths belong to scripts/shared/color`);
+  assert.deepEqual(suggestHex(pic(4, 4, () => [30, 70, 200]), 4, 4), ["#1e46c8"]);
+  assert.equal(sampleAt(pic(4, 4, () => [255, 0, 0]), 4, 4, 1, 1), "#ff0000");
 });
 
 /* ---------------- v6 pure fixes ---------------- */
@@ -225,7 +203,7 @@ test("api v3: intro.colorsOf keeps the disguise rule; api.colors / api.stage are
   assert.deepEqual(introColorsOf(null), { color: "", color2: "" });
   const idx = readFileSync(new URL("../scripts/spectacle/index.mjs", import.meta.url), "utf8");
   assert.match(idx, /apiVersion: 3,/);
-  assert.match(idx, /colors: \{ version: 1, suggest: suggestColors, sampleAt \}/);
+  assert.match(idx, /colors: \{ version: 2, suggest: suggestHex, sampleAt, mean, tone, deltaE \}/);
   assert.match(idx, /colorsOf: \(target\) => introColorsOf\(recordOf\(/);
   const mod = readFileSync(new URL("../scripts/module.mjs", import.meta.url), "utf8");
   assert.match(mod, /stage: \{ has: \(target\) => onStage\(target\), highlight:/);
