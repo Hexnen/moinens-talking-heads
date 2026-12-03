@@ -90,6 +90,7 @@ export class AigenDepthView {
     this.view = this.#view();
     this.motions = new Map();  // entry id -> ai-gen motion state
     this.focus = false; this.last = 0; this.raf = 0; this.clock = 0; this.seq = 0; this.active = false;
+    this.restores = 0;         // context restores started (a newer one drops an older one still linking)
     this.pointer = null;
     this.ticker = new PostLayoutTicker(stage, (nodes, dt) => this.draw(nodes, dt));
     // the pointer wakes the loop only while a depth bust is drawn (an empty stage stays asleep) and never with reduced
@@ -104,12 +105,29 @@ export class AigenDepthView {
       this.tex.clear({ free: false }); // the textures died with the context
       for (const [, n] of this.getNodes()) n.el.classList.remove("depth-live"); // the flat <img> until the context is back
     });
-    c.addEventListener("webglcontextrestored", () => {
-      try { this.#initGl(); console.info("moinens-talking-heads | depth canvas: WebGL context restored"); }
-      catch (err) { console.warn("moinens-talking-heads | depth canvas: no restore", err); return; }
-      this.wake();
-    });
+    c.addEventListener("webglcontextrestored", () => { this.#restore(); });
     stage.append(c);
+  }
+
+  /**
+   * The browser gave the context back: ai-gen's renderer again, its march shader linked in the background (createAsync,
+   * parallaxLib 3; the blocking create was a 100-300 ms task), then our composite program. The lost renderer stays until
+   * then (`lost`: no frames, no loads). A newer restore or a new loss meanwhile drops this one (createAsync frees it; the
+   * next "restored" event starts again). An older ai-gen without createAsync: the blocking create, as before.
+   */
+  async #restore() {
+    const my = ++this.restores, R = this.lib.GL.ParallaxRenderer;
+    try {
+      let r = null;
+      if (R.createAsync) {
+        r = await R.createAsync(this.canvas, GL_ATTRS, () => my === this.restores);
+        if (my !== this.restores) { r?.destroy(); return; }
+        if (!r) { if (this.canvas.getContext("webgl2")?.isContextLost?.()) return; throw new Error("no webgl2"); }
+      }
+      this.#initGl(r);
+      console.info("moinens-talking-heads | depth canvas: WebGL context restored");
+    } catch (err) { console.warn("moinens-talking-heads | depth canvas: no restore", err); return; }
+    this.wake();
   }
 
   /** ai-gen's renderer (given: made by create), our composite program and the framebuffer on the canvas's (new or restored) context. */

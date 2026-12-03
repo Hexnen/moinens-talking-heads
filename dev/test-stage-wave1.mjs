@@ -283,6 +283,33 @@ test("AigenDepthView: context loss stops loads; a failed texture retries after t
   assert.equal(v.tex.size, 0, "nothing loads onto a lost context");
 });
 
+test("AigenDepthView: a restored context gets ai-gen's renderer through createAsync (no blocking create); a newer restore drops an older one; an older ai-gen falls back to create", async () => {
+  const stage = new El(); const { r, lib } = aigenLib();
+  const v = new AigenDepthView(stage, () => new Map(), lib);
+  let creates = 0; const pending = [];
+  const fresh = () => ({ ...r, lost: false, images: new Map(), depths: new Map(), destroyed: 0, destroy() { this.destroyed++; } });
+  lib.GL.ParallaxRenderer = {
+    create: () => { creates++; return fresh(); },
+    createAsync: (_c, _a, live) => new Promise((res) => pending.push(() => { const x = fresh(); if (!live()) { x.destroy(); res(null); } else res(x); }))
+  };
+  v.canvas.dispatch("webglcontextlost");
+  assert.equal(v.r.lost, true);
+  v.canvas.dispatch("webglcontextrestored");
+  v.canvas.dispatch("webglcontextrestored");   // a second restore (loss + restore while the first linked)
+  assert.equal(creates, 0, "no blocking create");
+  assert.equal(v.r.lost, true, "the lost renderer stays until the new one is linked");
+  pending[0](); await new Promise((res) => setTimeout(res, 0));
+  assert.equal(v.r.lost, true, "the older restore was dropped");
+  pending[1](); await new Promise((res) => setTimeout(res, 0));
+  assert.equal(v.r.lost, false, "the newest restore drew in");
+  // ai-gen before parallaxLib 3: the blocking create, as before
+  delete lib.GL.ParallaxRenderer.createAsync;
+  v.canvas.dispatch("webglcontextlost"); v.canvas.dispatch("webglcontextrestored");
+  await new Promise((res) => setTimeout(res, 0));
+  assert.equal(creates, 1);
+  assert.equal(v.r.lost, false);
+});
+
 /* ---------------- L5: writer hand-over ---------------- */
 test("writer: an op queued on a writer that lost the role is forwarded to the new writer; a stale view retries once", async () => {
   const W = await import("../scripts/writer.mjs");
