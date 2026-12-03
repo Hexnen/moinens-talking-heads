@@ -12,3 +12,4 @@ dev/screenshots/*
 dev/perf/**/*.json
 dev/demo/
 dev/cutout-test/
+dev/shots/

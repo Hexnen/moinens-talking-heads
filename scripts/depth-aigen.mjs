@@ -35,6 +35,8 @@ const AIGEN = "moinens-ai-gen";
 // strips the trailing slash; node tests have no `foundry` and get the plain path)
 const BASE = `${globalThis.foundry?.utils?.getRoute?.(`modules/${AIGEN}/scripts/parallax`) ?? `/modules/${AIGEN}/scripts/parallax`}/`;
 
+const GL_ATTRS = Object.freeze({ alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
+
 const VS = `#version 300 es
 out vec2 vP;
 void main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); vP = vec2(p.x*.5+.5, .5-p.y*.5); gl_Position = vec4(p,0.,1.); }`;
@@ -61,22 +63,30 @@ export class AigenDepthView {
   static async create(stage, getNodes) {
     if (!game.modules.get(AIGEN)?.active) return null;
     try {
-      const [GL, PC, CORE, FX, L] = await Promise.all(["parallax-gl.mjs", "portrait-core.mjs", "parallax-core.mjs", "parallax-fx.mjs", "parallax-load.mjs"]
+      const [GL, PC, CORE, FX, L, P] = await Promise.all(["parallax-gl.mjs", "portrait-core.mjs", "parallax-core.mjs", "parallax-fx.mjs", "parallax-load.mjs", "portrait.mjs"]
         .map((f) => import(BASE + f)));
-      return new AigenDepthView(stage, getNodes, { GL, PC, CORE, FX, L });
+      // 2026-12-03 (parallax perf): the march shader linked in the background (createAsync, ai-gen parallaxLib 3), not in
+      // the task that mounts the stage; an older ai-gen without it: the blocking create in #initGl, as before
+      const canvas = document.createElement("canvas");
+      let r = null;
+      if (GL.ParallaxRenderer.createAsync) {
+        r = await GL.ParallaxRenderer.createAsync(canvas, GL_ATTRS);
+        if (!r) throw new Error("no webgl2");
+      }
+      return new AigenDepthView(stage, getNodes, { GL, PC, CORE, FX, L, P }, canvas, r);
     } catch (e) {
       console.warn("moinens-talking-heads | ai-gen parallax unavailable, using the built-in one", e);
       return null;
     }
   }
 
-  constructor(stage, getNodes, lib) {
+  constructor(stage, getNodes, lib, canvas = document.createElement("canvas"), renderer = null) {
     this.stage = stage; this.getNodes = getNodes; this.lib = lib;
-    const c = this.canvas = document.createElement("canvas");
+    const c = this.canvas = canvas;
     c.className = "mth-depth";
     // one LRU over both kinds: "i:<img path>" -> RGBA8 + mips, "d:<depth path>" -> RGBA16F (ai-gen conditioned map)
     this.tex = new SizedLru({ budget: GPU_BUDGET, onEvict: (k, t) => this.#free(k, t) });
-    this.#initGl();
+    this.#initGl(renderer);
     this.view = this.#view();
     this.motions = new Map();  // entry id -> ai-gen motion state
     this.focus = false; this.last = 0; this.raf = 0; this.clock = 0; this.seq = 0; this.active = false;
@@ -102,9 +112,9 @@ export class AigenDepthView {
     stage.append(c);
   }
 
-  /** ai-gen's renderer, our composite program and the framebuffer on the canvas's (new or restored) context. */
-  #initGl() {
-    const r = this.r = this.lib.GL.ParallaxRenderer.create(this.canvas, { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
+  /** ai-gen's renderer (given: made by create), our composite program and the framebuffer on the canvas's (new or restored) context. */
+  #initGl(given = null) {
+    const r = this.r = given ?? this.lib.GL.ParallaxRenderer.create(this.canvas, GL_ATTRS);
     if (!r) throw new Error("no webgl2");
     const gl = this.gl = r.gl;
     const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
@@ -132,14 +142,16 @@ export class AigenDepthView {
     return v;
   }
 
-  /** The GM's portrait extras from ai-gen (breathing / light / dust), with reduced motion and the per-device off. */
-  #fx() {
-    const { FX } = this.lib;
+  /**
+   * The GM's portrait extras from ai-gen (breathing / light / dust) with its per-device off: ai-gen's own portraitFx, kept
+   * until one of those settings changes (2026-12-03: no longer seven settings read per frame), plus our reduced motion
+   * (this module's setting as well as the browser's). `still` = isReduced() of this frame.
+   */
+  #fx(still) {
+    const { FX, P } = this.lib;
     try {
-      const raw = Object.fromEntries(FX.FX_KEYS.map((k) => [k, game.settings.get(AIGEN, FX.fxSettingKey("portrait", k))]));
-      const deviceOff = !!game.settings.get(AIGEN, FX.FX_DEVICE_OFF_KEY);
-      const reducedMotion = isReduced();
-      return FX.effectiveFx(FX.normalizeFx(raw, "portrait"), { reducedMotion, deviceOff });
+      const fx = P.portraitFx();
+      return still ? FX.effectiveFx(fx, { reducedMotion: true }) : fx;
     } catch { return { ...FX.FX_DEFAULTS.portrait, animates: true }; }
   }
 
@@ -259,7 +271,7 @@ export class AigenDepthView {
     if (!W || !H) return;
     this.#ensureFbo(W, H);
     this.#clear();
-    const fx = this.#fx(), v = this.view, still = isReduced();
+    const still = isReduced(), fx = this.#fx(still), v = this.view;
     const p = !still && this.pointer && performance.now() - this.pointer.t < 4000 ? this.pointer : null;
     // same stacking as the DOM: stage order, the focus in front, a dragged bust above all
     nodes.sort(([, a], [, b]) => (!!a.dragging - !!b.dragging) || (a.focus - b.focus) || (a.order - b.order));

@@ -224,7 +224,7 @@ function aigenLib() {
     CORE: { viewDefaults: () => ({ on: {}, strength: 1, focus: 0.5 }), offsetFor: () => ({}), overscanFor: () => 0, stepsFor: () => 8 },
     PC: { createMotion: () => ({ look: { x: 0, y: 0 } }), stepMotion: () => { aigenSteps++; }, pointerTarget: () => ({ x: 0, y: 0, k: 1 }), cropForLook: () => ({}), effectAmount: () => 0, portraitTextureSide: () => 2048 },
     FX: { FX_KEYS: [], fxSettingKey: () => "", FX_DEVICE_OFF_KEY: "", effectiveFx: () => ({}), normalizeFx: () => ({}), FX_DEFAULTS: { portrait: {} }, breathLook: () => ({ x: 0, y: 0 }), LIGHT: { rimGain: 1, relief: 1 } },
-    L: {}
+    L: {}, P: { portraitFx: () => ({}) }
   } };
 }
 let aigenSteps = 0;
