@@ -147,5 +147,6 @@ export function registerControls() {
   Hooks.on("renderTokenHUD", onTokenHUD);
   Hooks.on("getActorContextOptions", onActorContext);
   Hooks.on("getSceneControlButtons", onGetSceneControlButtons);
+  // hook-veto: an actor dropped while the Talking Heads group is open goes on stage, no token
   Hooks.on("dropCanvasData", onDropCanvasData);
 }
