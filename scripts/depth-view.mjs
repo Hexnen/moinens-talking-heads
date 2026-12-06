@@ -30,6 +30,7 @@ precision highp float;
 in vec2 vUV; out vec4 o;
 uniform sampler2D uCol, uDep;
 uniform vec2 uLook, uDN; uniform float uFocusD, uBright, uFlip, uLod, uOpacity, uFrame;
+uniform vec4 uInner; // the picture's box inside the viewport (a cutout's viewport has a margin: its pixels may move past the box)
 ${EDGE_GLSL}
 float dAt(vec2 p){
   float a = textureLod(uCol, p, uLod + 1.).a;
@@ -37,7 +38,7 @@ float dAt(vec2 p){
   return mix(uFocusD, d, smoothstep(.15, .6, a));
 }
 void main(){
-  vec2 uv = vUV; if (uFlip > .5) uv.x = 1. - uv.x;
+  vec2 uv = (vUV - uInner.xy) / uInner.zw; if (uFlip > .5) uv.x = 1. - uv.x;
   float pin = smoothstep(0., .22, 1. - uv.y);
   vec2 p = uv;
   for (int i = 0; i < 8; i++) p = uv - uLook * (dAt(p) - uFocusD) * pin;
@@ -148,7 +149,7 @@ export class DepthView {
     const p = this.prog = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    this.u = Object.fromEntries(["uCol", "uDep", "uLook", "uDN", "uFocusD", "uBright", "uFlip", "uLod", "uOpacity", "uFrame"].map((k) => [k, gl.getUniformLocation(p, k)]));
+    this.u = Object.fromEntries(["uCol", "uDep", "uLook", "uDN", "uFocusD", "uBright", "uFlip", "uLod", "uOpacity", "uFrame", "uInner"].map((k) => [k, gl.getUniformLocation(p, k)]));
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.SCISSOR_TEST);
   }
@@ -317,7 +318,12 @@ export class DepthView {
       this.looks.set(id, L);
       const amp = n.focus ? 0.03 : 0.022;
       const opacity = Number(getComputedStyle(n.el).opacity) || 0;
-      gl.viewport(x, H - (y + h), w, h); gl.scissor(Math.max(0, x), Math.max(0, H - (y + h)), w, h);
+      // 2026-12-06 (owner: hair cut at the top under the cursor): a cutout's box is not a frame, so the viewport gets a
+      // margin of the largest shift (sides + top; the bottom is pinned) and its displaced pixels may stand past the box
+      const mx = n.frame ? 0 : Math.ceil(amp * 0.5 * w) + 1, my = n.frame ? 0 : Math.ceil(amp * 0.6 * 0.5 * h) + 1;
+      const vx = x - mx, vy = H - (y + h), vw = w + 2 * mx, vh = h + my;
+      gl.viewport(vx, vy, vw, vh); gl.scissor(Math.max(0, vx), Math.max(0, vy), vw, vh);
+      gl.uniform4f(this.u.uInner, mx / vw, my / vh, w / vw, h / vh);
       const bT = this.focus && !n.focus && !n.dragging ? 0.6 : 1;
       n.bright = n.bright === undefined || still ? bT : n.bright + (bT - n.bright) * kB;
       for (const [c1, d1, weight] of layers) {

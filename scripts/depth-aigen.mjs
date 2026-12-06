@@ -45,12 +45,14 @@ precision highp float;
 in vec2 vP; out vec4 o;
 // uExact = where the bust is NOW (sub-pixel, with breathing / nods / glides), uBox = where pass 1 drew it in the
 // framebuffer (whole pixels, layout size): the picture is placed by bilinear sampling, never snapped to pixels.
-uniform sampler2D uSrc; uniform vec4 uBox, uExact; uniform vec2 uSize; uniform float uBright, uOpacity, uFrame;
+// uPad = the margin pass 1 drew round a cutout (x: each side, y: the top; fractions of the box): its displaced hair /
+// shoulders may stand past the picture's box (2026-12-06); 0 for a full-frame picture (its box is the frame).
+uniform sampler2D uSrc; uniform vec4 uBox, uExact; uniform vec2 uSize, uPad; uniform float uBright, uOpacity, uFrame;
 ${EDGE_GLSL}
 void main(){
   vec2 pc = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y);   // canvas px, y down
   vec2 l = (pc - uExact.xy) / uExact.zw;                      // 0..1 inside the bust
-  if (any(lessThan(l, vec2(0.0))) || any(greaterThan(l, vec2(1.0)))) { o = vec4(0.0); return; }
+  if (any(lessThan(l, -uPad)) || l.x > 1.0 + uPad.x || l.y > 1.0) { o = vec4(0.0); return; }
   vec2 px = uBox.xy + l * uBox.zw;
   vec4 c = texture(uSrc, vec2(px.x / uSize.x, 1.0 - px.y / uSize.y));
   // our soft edges (symmetric, so mirroring does not matter): constants.mjs EDGE (cutout vs full frame)
@@ -82,6 +84,10 @@ export class AigenDepthView {
 
   constructor(stage, getNodes, lib, canvas = document.createElement("canvas"), renderer = null) {
     this.stage = stage; this.getNodes = getNodes; this.lib = lib;
+    // 2026-12-06 (owner: Rudy's hair cut at the top under the cursor): a cutout is drawn with OPEN edges (ai-gen draw()
+    // option `open`, parallaxLib 4): no overscan zoom, a margin round the box, its displaced pixels may leave the box. An
+    // older ai-gen without it: the zoomed crop, as before.
+    this.openEdges = !!lib.GL.ParallaxRenderer.openEdges;
     const c = this.canvas = canvas;
     c.className = "mth-depth";
     // one LRU over both kinds: "i:<img path>" -> RGBA8 + mips, "d:<depth path>" -> RGBA16F (ai-gen conditioned map)
@@ -139,7 +145,7 @@ export class AigenDepthView {
     const p = this.prog = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    this.u = Object.fromEntries(["uSrc", "uBox", "uExact", "uSize", "uBright", "uOpacity", "uFrame"].map((k) => [k, gl.getUniformLocation(p, k)]));
+    this.u = Object.fromEntries(["uSrc", "uBox", "uExact", "uSize", "uPad", "uBright", "uOpacity", "uFrame"].map((k) => [k, gl.getUniformLocation(p, k)]));
     this.vao = gl.createVertexArray();
     this.fbo = gl.createFramebuffer(); this.fboTex = null; this.fboSize = [0, 0];
     this.tex.clear({ free: false });
@@ -330,16 +336,24 @@ export class AigenDepthView {
       for (const [L, weight] of layers) {
         if (!L || weight <= 0.001) continue;
         const tw = L.w, th = L.h;
+        // a cutout (2026-12-06): the box is not a frame, so the picture is not zoomed (crop 0) and pass 1 draws a margin
+        // of the largest shift round it (sides + top; the bottom stays closed: the bust is cut there and stands on it),
+        // where its edges are open (transparent past them, nothing clamped). A full-frame picture: the zoomed crop.
+        const open = this.openEdges && !n.frame;
+        const os = CORE.overscanFor(v.strength, v.focus, tw, th);
+        const px = open ? Math.ceil(os.x * bw) : 0, py = open ? Math.ceil(os.y * bh) : 0;
         // pass 1: ai-gen's renderer into the offscreen framebuffer, at the bust's stage position
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-        this.r.draw([{ key: L.depKey, image: L.imgKey, x: bx, y: by, w: bw, h: bh }], {
-          off: CORE.offsetFor(look, v.strength, tw, th), crop: PC.cropForLook(CORE.overscanFor(v.strength, v.focus, tw, th), look), look,
+        const pw = bw + 2 * px, ph = bh + py, ix = px / pw, iy = py / ph, iw = bw / pw, ih = bh / ph;
+        this.r.draw([{ key: L.depKey, image: L.imgKey, x: bx - px, y: by - py, w: pw, h: ph }], {
+          off: CORE.offsetFor(look, v.strength, tw, th), crop: open ? { x: 0, y: 0 } : PC.cropForLook(os, look), look,
+          open: open ? { left: true, top: true, right: true, bottom: false } : null,
           bg: [0, 0, 0], focus: v.focus, gamma: v.gamma, contrast: v.contrast,
           light: v.on.light ? PC.effectAmount(M.light, look) : 0,
           rim: v.on.rim ? PC.effectAmount(FX.LIGHT.rimGain * M.light, look) : 0,
           dust: M.dust > 0.001 ? M.dust : 0, vignette: 0, holeFill: v.on.holeFill ? 1 : 0,
           time: this.clock / 1000, relief: FX.LIGHT.relief, view: 0, alphaOut: 1,
-          rectFor: () => (e.flip ? { x: 1, y: 0, w: -1, h: 1 } : { x: 0, y: 0, w: 1, h: 1 }),
+          rectFor: () => (e.flip ? { x: ix + iw, y: iy, w: -iw, h: ih } : { x: ix, y: iy, w: iw, h: ih }),
           stepsFor: (d) => CORE.stepsFor(CORE.offsetFor({ x: 1, y: 0 }, v.strength, tw, th), d.w, d.h)
         });
         // pass 2: our composite (soft side edges, focus dimming, head opacity) over the canvas
@@ -348,13 +362,15 @@ export class AigenDepthView {
         gl.bindVertexArray(this.vao);
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.enable(gl.SCISSOR_TEST);
-        const vx = Math.floor(x) - 1, vw = Math.ceil(x + w) + 1 - vx, vyT = Math.floor(y) - 1, vh = Math.ceil(y + h) + 1 - vyT, vy = H - vyT - vh;
+        const mx = (px / bw) * w, my = (py / bh) * h; // the margin at the exact size
+        const vx = Math.floor(x - mx) - 1, vw = Math.ceil(x + w + mx) + 1 - vx, vyT = Math.floor(y - my) - 1, vh = Math.ceil(y + h) + 1 - vyT, vy = H - vyT - vh;
         gl.viewport(vx, vy, vw, vh); gl.scissor(Math.max(0, vx), Math.max(0, vy), vw, vh);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fboTex);
         gl.uniform1i(this.u.uSrc, 0);
         gl.uniform4f(this.u.uBox, bx, by, bw, bh);
         gl.uniform4f(this.u.uExact, x, y, w, h);
         gl.uniform2f(this.u.uSize, W, H);
+        gl.uniform2f(this.u.uPad, px / bw, py / bh);
         gl.uniform1f(this.u.uBright, n.bright);
         gl.uniform1f(this.u.uOpacity, opacity * weight);
         gl.uniform1f(this.u.uFrame, n.frame ? 1 : 0);

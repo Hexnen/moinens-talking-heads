@@ -266,6 +266,38 @@ test("AigenDepthView: reduced motion leaves the springs alone (static parallax);
   assert.equal(v.motions.has("gone"), false);
 });
 
+test("AigenDepthView: a cutout is drawn with open edges (no zoom, a margin of the shift round its box: owner 2026-12-06, hair cut at the top); a full-frame picture keeps the zoomed crop; an older ai-gen too", () => {
+  const stage = new El(); const n = depthNode("a"); const nodes = new Map([["a", n]]);
+  const run = ({ openEdges, frame, flip = false }) => {
+    const { r, lib } = aigenLib();
+    const draws = [];
+    r.draw = (panels, u) => draws.push({ panel: panels[0], u, rect: u.rectFor(panels[0]) });
+    lib.GL.ParallaxRenderer.openEdges = openEdges;
+    lib.CORE.overscanFor = () => ({ x: 0.02, y: 0.05 });
+    lib.PC.cropForLook = (c) => ({ ...c, zoomed: true });
+    const v = new AigenDepthView(stage, () => nodes, lib);
+    v.asset = () => ({ imgKey: "i", depKey: "d", w: 100, h: 200 });
+    n.frame = frame; n.entry.flip = flip;
+    v.draw([...nodes.entries()], 0.016);
+    return draws[0];
+  };
+  // the box is the stub's 800 x 600 rect: margin 16 px each side, 30 px on top, none below (the bust stands on its bottom)
+  const c = run({ openEdges: true, frame: false });
+  assert.deepEqual(c.u.crop, { x: 0, y: 0 }, "no overscan zoom");
+  assert.deepEqual(c.u.open, { left: true, top: true, right: true, bottom: false });
+  assert.deepEqual(c.panel, { key: "d", image: "i", x: -16, y: -30, w: 832, h: 630 });
+  assert.deepEqual(c.rect, { x: 16 / 832, y: 30 / 630, w: 800 / 832, h: 600 / 630 });
+  const fl = run({ openEdges: true, frame: false, flip: true });
+  assert.deepEqual(fl.rect, { x: 16 / 832 + 800 / 832, y: 30 / 630, w: -800 / 832, h: 600 / 630 }, "mirrored inside the same margin");
+  for (const f of [run({ openEdges: true, frame: true }), run({ openEdges: undefined, frame: false })]) {
+    assert.equal(f.u.crop.zoomed, true, "full frame / older ai-gen: the zoomed crop as before");
+    assert.equal(f.u.open, null);
+    assert.deepEqual(f.panel, { key: "d", image: "i", x: 0, y: 0, w: 800, h: 600 });
+    assert.deepEqual(f.rect, { x: 0, y: 0, w: 1, h: 1 });
+  }
+  n.frame = undefined; n.entry.flip = false;
+});
+
 test("AigenDepthView: context loss stops loads; a failed texture retries after the back-off", () => {
   const stage = new El(); const { r, lib } = aigenLib();
   const v = new AigenDepthView(stage, () => new Map(), lib);
