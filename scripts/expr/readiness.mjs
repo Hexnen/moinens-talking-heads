@@ -286,6 +286,7 @@ function columns() {
       key: "anchor", order: 100, icon: "fa-solid fa-user", deps: ["portrait"],
       label: () => L("Col.anchor"),
       status: status((actor, art) => anchorOf(actor, art)),
+      previews: (actor) => [artOf(actor).sets[SET].anchor?.img].filter(Boolean),
       open: open("anchor"), plan: (actor, recipe) => planAnchor(actor, recipe), run: runSpecs,
       recipe: { tiers: true, options: [{ key: "keyColor", type: "select", label: () => L("Opt.keyColor"), default: "cyan",
         choices: () => Object.keys(KEY_COLORS).map((k) => ({ value: k, label: game.i18n.localize(`MTH.Gen.Key.${k}`) })) }] }
@@ -294,6 +295,7 @@ function columns() {
       key: "expressions", order: 110, icon: "fa-solid fa-face-smile", deps: ["anchor"],
       label: () => L("Col.expressions"),
       status: (actor, ctx = {}) => { const art = artOf(actor); return statusText(exprCell(art, { pend: pendOf(actor, art), keys: wantedKeys(ctx.recipe), anchorStale: anchorStale(actor, art) })); },
+      previews: (actor) => { const set = artOf(actor).sets[SET]; return GENERATED_KEYS.map((k) => set.items[k]?.img).filter(Boolean); },
       open: open("expressions"), plan: (actor, recipe) => planExpressions(actor, recipe), run: runSpecs,
       recipe: { tiers: true, options: [
         { key: "levels", type: "levels", label: () => L("Opt.levels"), max: 3, items: exprItems, default: Object.fromEntries(GENERATED_KEYS.map((k) => [k, DEFAULT_LEVEL])) },
@@ -305,6 +307,7 @@ function columns() {
       key: "strip", order: 120, icon: "fa-solid fa-eye", deps: ["anchor"],
       label: () => L("Col.strip"),
       status: status((actor, art) => stripCell(art, { pend: pendOf(actor, art), anchorStale: anchorStale(actor, art) })),
+      previews: (actor) => [artOf(actor).vsStrip].filter(Boolean),
       open: open("strip"), plan: (actor, recipe) => planPart(actor, recipe, "strip"), run: runSpecs, recipe: { tiers: true }
     },
     {
@@ -317,6 +320,7 @@ function columns() {
       key: "pose", order: 140, icon: "fa-solid fa-person", deps: ["anchor"],
       label: () => L("Col.pose"),
       status: (actor) => { const art = artOf(actor); return withPoseRef(art, statusText(poseCell(art, { pend: pendOf(actor, art), anchorStale: anchorStale(actor, art) }))); },
+      previews: (actor) => [artOf(actor).introPose].filter(Boolean),
       open: open("pose"), plan: (actor, recipe) => planPart(actor, recipe, "pose"), run: runSpecs, recipe: { tiers: true }
     },
     {
