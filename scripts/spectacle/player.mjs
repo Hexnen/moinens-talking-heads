@@ -224,6 +224,10 @@ function pauseDepth(on) {
   } catch (e) { console.warn(`${MODULE_ID} | spectacle depth pause`, e); }
 }
 export const depthPaused = () => !!paused;
+/** The bust stage's depth view was just created (its async start: ai-gen's scripts, the shader link). A show mounted before
+ *  it existed (a late joiner or a reload joining a live show mounts at once) found nothing to pause, and the parallax loop
+ *  then drew under the whole show (bughunt 6 TH-3): pause it now. */
+export function onDepthView() { if ([...runs.values()].some((r) => r.mounted)) pauseDepth(true); }
 
 /** Schedule `show` here (or say "end" at once when this seat will not play it). `local` = a private preview. */
 export function schedule(show, { local = false } = {}) {

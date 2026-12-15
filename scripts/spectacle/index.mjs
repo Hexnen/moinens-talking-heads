@@ -202,6 +202,7 @@ export function registerSpectacle() {
   P.registerLook("intro", comicIntro);
   registerVsControls();
   registerLogoSettings(); P.registerLook("logo", logoLook); registerLogoControls(() => game.modules.get(MODULE_ID)?.api, warnShow);   // the logo intro
+  Hooks.on("moinensTalkingHeads.depthView", () => P.onDepthView());   // the stage's depth view came after a show mounted (TH-3)
   Hooks.once("ready", async () => {
     await P.initClock();
     P.syncFromSetting();                                   // a reload / late joiner joins a live show mid-way

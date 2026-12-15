@@ -10,7 +10,7 @@ import { applyUpdate } from "./flag-merge.mjs";
 register("data:text/javascript," + encodeURIComponent(`
 export async function resolve(spec, ctx, next) {
   if (/(^|\\/)stage\\.mjs$/.test(spec) && ctx.parentURL && /\\/scripts\\/spectacle\\//.test(ctx.parentURL))
-    return { url: "data:text/javascript,export const stageDebug = () => null; export const depthView = () => null;", shortCircuit: true };
+    return { url: "data:text/javascript,export const stageDebug = () => null; export const depthView = () => globalThis.__depthView ?? null;", shortCircuit: true };
   return next(spec, ctx);
 }`));
 
@@ -593,6 +593,25 @@ await test("cleanup TH-9: the writer user on two pages: showOp on the page that 
     assert.equal(writes.length, w0 + 1);
   } finally { globalThis.__acting = undefined; delete me.query; }
   clean();
+});
+
+await test("TH-3: a show mounted before the stage's depth view exists pauses that view when it arrives; resumed at the end", () => {
+  globalThis.__depthView = null;
+  const A = write({ kind: "intro", sceneId: "S1", payload: intro });
+  advance(1300);
+  assert.deepEqual(ids(), [`${A.id}:on`]);
+  assert.equal(P.depthPaused(), false, "nothing to pause yet");
+  let woke = 0;
+  const view = new (class { raf = 7; wake() { woke++; } })();   // wake on the prototype, as the real views
+  globalThis.__depthView = view;   // the stage's async create resolves mid-show
+  P.onDepthView();
+  assert.equal(P.depthPaused(), true, "paused when it arrives");
+  view.wake(); assert.equal(woke, 0, "nothing schedules a frame while the show is up");
+  clean();
+  assert.equal(P.depthPaused(), false); assert.ok(woke >= 1, "woken at the end");
+  // no show on screen: a view that arrives is left running
+  P.onDepthView(); assert.equal(P.depthPaused(), false);
+  globalThis.__depthView = null;
 });
 
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

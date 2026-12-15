@@ -198,7 +198,9 @@ function mount() {
   host.append(root);
   // depth: moinens-ai-gen's shared parallax (light, rim, dust, springs) when it is active, else our own prototype
   if (game.settings.get(MODULE_ID, "depth")) {
-    AigenDepthView.create(root, () => nodes).then((v) => { depth = v ?? DepthView.create(root, () => nodes); render(); });
+    // the view arrives later (ai-gen's scripts load, its shader links): a show already on screen (a late joiner joining a live
+    // show) pauses it then (spectacle/player.mjs, bughunt 6 TH-3)
+    AigenDepthView.create(root, () => nodes).then((v) => { depth = v ?? DepthView.create(root, () => nodes); render(); Hooks.callAll(`${HOOK}.depthView`, depth); });
   }
   mountHud(); // GM: the full bar; a player: only the expression strip, on their own busts, when the GM allows it
   observer?.disconnect();
