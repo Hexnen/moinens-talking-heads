@@ -118,10 +118,11 @@ export class ExpressionWorkshop extends ApplicationV2 {
     for (const app of ExpressionWorkshop.#open.values()) {
       if (!app.prefs) continue;
       const custom = !app.recipe || app.recipe.id === CUSTOM_ID;
-      const next = custom ? { ...own } : { ...app.prefs, cap: own.cap };
-      const changed = Object.keys(next).filter((k) => next[k] !== app.prefs[k]);
+      const was = app.prefs;
+      app.prefs = custom ? { ...own } : { ...was, cap: own.cap };
+      if (custom) app.#fitPrefs();   // as a change in the window would (a model without batch: "now")
+      const changed = Object.keys(app.prefs).filter((k) => app.prefs[k] !== was[k]);
       if (!changed.length) continue;
-      app.prefs = next;
       const input = app.element?.querySelector?.("input[name=cap]");
       if (input && input.ownerDocument.activeElement !== input) input.value = String(app.prefs.cap);
       if (changed.some((k) => k !== "cap") && app.rendered) app.render();
