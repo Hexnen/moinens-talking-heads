@@ -548,5 +548,31 @@ await test("TH-10: the Własny migration runs on the stage writer's acting page 
   assert.match(src, /async function migrateOnce[\s\S]{0,400}if \(game\.users && !\(await writerPage\(\)\)\) return;/);
 });
 
+// ================================================================= bughunt 6 TH-2
+await test("TH-2: a workshop setting writes only what changed, over the stored prefs; open windows follow the stored settings", async () => {
+  globalThis.window ??= { innerWidth: 1600, innerHeight: 1000 };
+  const KEY = `${MODULE_ID}.genPrefs`;
+  settings.set(KEY, { quality: "medium", stripQuality: "medium", cap: 1 });
+  const a1 = makeActor(), a2 = makeActor();
+  const w1 = ExpressionWorkshop.open(a1), w2 = ExpressionWorkshop.open(a2);
+  assert.ok(w1 && w2 && w1 !== w2, "two windows");
+  assert.equal(w2.prefs.quality, "medium");
+  // window 1: high quality (Foundry runs the setting's onChange: here by hand)
+  assert.equal(w1.changeSetting("quality", "high"), true);
+  await tick();
+  assert.equal(settings.get(KEY).quality, "high");
+  // window 2, still on its old copy (before the fix there was no sync of anything but the cap): the strip quality
+  assert.equal(w2.changeSetting("stripQuality", "low"), true);
+  await tick();
+  assert.equal(settings.get(KEY).quality, "high", "window 2's save keeps window 1's quality (was: back to medium)");
+  assert.equal(settings.get(KEY).stripQuality, "low");
+  // the hub / another tab writes the cap and the quality: open windows follow
+  settings.set(KEY, { ...settings.get(KEY), cap: 3, quality: "low" });
+  ExpressionWorkshop.syncPrefs(settings.get(KEY));
+  assert.equal(w1.prefs.cap, 3); assert.equal(w2.prefs.quality, "low"); assert.equal(w1.prefs.stripQuality, "low");
+  assert.equal(w2.changeSetting("stripCrop", "0.5"), false, "not a saved setting");
+  w1.close?.(); w2.close?.();
+});
+
 console.log(`${passed} passed${process.exitCode ? ", SOME FAILED" : ""}`);
 process.exit();   // startPolling / depth queue timers

@@ -106,19 +106,25 @@ export class ExpressionWorkshop extends ApplicationV2 {
   #lastLimit = null;
 
   /**
-   * The per-run cap can also be edited in Moinens AI Gen's settings hub (it writes this same client setting). Open
-   * workshops take the stored cap at once, so their next whole-prefs save cannot put back a stale value.
+   * The saved settings changed (any workshop window of this page, the ai-gen hub, which writes the cap, or another tab of this
+   * browser: followOtherTabs). Open workshops take them at once (bughunt 6 TH-2; before only the cap): a window that follows
+   * Własny shows the stored values; one under another recipe keeps the recipe's and takes only the cap (no recipe field).
    */
   static recipesChanged() { for (const app of ExpressionWorkshop.#open.values()) app.recipesChanged(); }
 
-  static syncCap(stored) {
-    const cap = Number(stored?.cap);
-    if (!Number.isFinite(cap)) return;
+  static syncPrefs(stored) {
+    if (!stored || typeof stored !== "object") return;
+    const own = prefs();
     for (const app of ExpressionWorkshop.#open.values()) {
-      if (!app.prefs || Number(app.prefs.cap) === cap) continue;
-      app.prefs.cap = Math.max(0, cap);
+      if (!app.prefs) continue;
+      const custom = !app.recipe || app.recipe.id === CUSTOM_ID;
+      const next = custom ? { ...own } : { ...app.prefs, cap: own.cap };
+      const changed = Object.keys(next).filter((k) => next[k] !== app.prefs[k]);
+      if (!changed.length) continue;
+      app.prefs = next;
       const input = app.element?.querySelector?.("input[name=cap]");
       if (input && input.ownerDocument.activeElement !== input) input.value = String(app.prefs.cap);
+      if (changed.some((k) => k !== "cap") && app.rendered) app.render();
     }
   }
   // busy / inFlight belong to the ACTOR, not to one window (wave-2 M1): a run keeps going when its window is closed, and
@@ -903,22 +909,18 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.element.addEventListener("change", async (ev) => {
       const el = ev.target;
       // an old setting under a recipe: Własny, after asking what it gets (R-07); cancelled: the control goes back
+      let switched = false;   // the workshop just moved to Własny: its whole prefs are what Własny gets
       if (el.closest?.(".mth-ws-settings") && SETTING_FIELDS.includes(el.name) && this.recipe && this.recipe.id !== CUSTOM_ID) {
         if (!(await this.#toCustom())) { this.render(); return; }
+        switched = true;
       }
       if (el.name === "sel") { el.checked ? this.selected.add(el.value) : this.selected.delete(el.value); }
       else if (el.name?.startsWith("level-")) this.levels[el.name.slice(6)] = cleanLevel(el.value);
       else if (el.name === "recipe") { this.#setRecipe(el.value); return; }
-      else if (el.name === "model") { const [provider, model] = el.value.split("|"); Object.assign(this.prefs, { provider, model }); this.#fitPrefs(); savePrefs(this.prefs); }
-      else if (["mode", "quality", "anchorQuality", "keyColor"].includes(el.name)) { this.prefs[el.name] = el.value; savePrefs(this.prefs); }
-      else if (el.name === "depthChoice") { Object.assign(this.prefs, depthPrefsOf(el.value), { depthV: DEPTH_PREFS_V }); savePrefs(this.prefs); }
-      else if (el.name === "cap") { this.prefs.cap = Math.max(0, Number(el.value) || 0); savePrefs({ ...prefs(), cap: this.prefs.cap }); }   // the cap is no recipe field
-      else if (el.name === "stripModel") { const [stripProvider, stripModel] = el.value.split("|"); Object.assign(this.prefs, { stripProvider, stripModel }); this.#fitPrefs(); savePrefs(this.prefs); }
-      else if (el.name === "stripQuality") { this.prefs.stripQuality = el.value; savePrefs(this.prefs); }
-      else if (el.name === "poseModel") { const [poseProvider, poseModel] = el.value.split("|"); Object.assign(this.prefs, { poseProvider, poseModel }); this.#fitPrefs(); savePrefs(this.prefs); }
-      else if (el.name === "poseQuality") { this.prefs.poseQuality = el.value; savePrefs(this.prefs); }
-      else if (el.name === "stripCrop") { this.stripCrop = cleanCrop(el.value); this.#syncCrop(el); return; }
-      else return;
+      else if (!this.changeSetting(el.name, el.value, { whole: switched })) {
+        if (el.name === "stripCrop") { this.stripCrop = cleanCrop(el.value); this.#syncCrop(el); }
+        return;
+      }
       this.render();
     });
     // the band follows the slider while it moves (no render)
@@ -928,6 +930,32 @@ export class ExpressionWorkshop extends ApplicationV2 {
     this.hooks.push(["aiImageGen.batchUpdate", Hooks.on("aiImageGen.batchUpdate", refresh)]);
     this.hooks.push([`${MODULE_ID}.genProgress`, Hooks.on(`${MODULE_ID}.genProgress`, (uuid) => { if (uuid === this.actor.uuid) refresh(); })]);
     this.hooks.push([`moinensTalkingHeads.stageChanged`, Hooks.on("moinensTalkingHeads.stageChanged", refresh)]);
+  }
+
+  /**
+   * One of the workshop's saved settings changed in this window (a control's name and value). Only what changed is written,
+   * over the STORED prefs (bughunt 6 TH-2): a whole-prefs save from this window's copy put back what another workshop window,
+   * the ai-gen hub or another tab of this browser had changed meanwhile (e.g. window A picks high quality, window B then
+   * changes the strip model: the stored quality went back to medium). `whole`: the window has just moved from a recipe to
+   * Własny, whose start (#toCustom) is this window's whole prefs. -> false when `name` is not one of the settings.
+   */
+  changeSetting(name, value, { whole = false } = {}) {
+    const before = { ...this.prefs };
+    if (name === "model") { const [provider, model] = String(value).split("|"); Object.assign(this.prefs, { provider, model }); this.#fitPrefs(); }
+    else if (["mode", "quality", "anchorQuality", "keyColor"].includes(name)) this.prefs[name] = value;
+    else if (name === "depthChoice") Object.assign(this.prefs, depthPrefsOf(value), { depthV: DEPTH_PREFS_V });
+    else if (name === "cap") this.prefs.cap = Math.max(0, Number(value) || 0);   // the cap is no recipe field
+    else if (name === "stripModel") { const [stripProvider, stripModel] = String(value).split("|"); Object.assign(this.prefs, { stripProvider, stripModel }); this.#fitPrefs(); }
+    else if (name === "stripQuality") this.prefs.stripQuality = value;
+    else if (name === "poseModel") { const [poseProvider, poseModel] = String(value).split("|"); Object.assign(this.prefs, { poseProvider, poseModel }); this.#fitPrefs(); }
+    else if (name === "poseQuality") this.prefs.poseQuality = value;
+    else return false;
+    if (whole && name !== "cap") savePrefs({ ...this.prefs, cap: prefs().cap });
+    else {
+      const patch = Object.fromEntries(Object.keys(this.prefs).filter((k) => this.prefs[k] !== before[k]).map((k) => [k, this.prefs[k]]));
+      if (Object.keys(patch).length) savePrefs({ ...prefs(), ...patch });
+    }
+    return true;
   }
 
   /**
@@ -1353,7 +1381,7 @@ export function registerWorkshop() {
   Hooks.on("moinensAiGen.recipesUpdate", () => ExpressionWorkshop.recipesChanged());
   game.settings.register(MODULE_ID, PREFS, {
     scope: "client", config: false, type: Object, default: { ...DEFAULT_PREFS },
-    onChange: (v) => ExpressionWorkshop.syncCap(v)   // the cap set in the ai-gen hub reaches open workshops
+    onChange: (v) => ExpressionWorkshop.syncPrefs(v)   // open workshops follow the saved settings (the hub's cap, another window: bughunt 6 TH-2)
   });
   // depth through the API: the style example of a character that has no depth map yet (Szara Wampirzyca's map shipped in assets/depth-style by default;
   // a stored path whose file is missing falls back to it, gen-depth defaultStyleRef)
