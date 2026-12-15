@@ -13,6 +13,7 @@
 // An automatic run (right after the cutout) never downloads: when the model is not in this browser's cache the picture
 // is saved flat and the GM gets ONE clear message (the workshop's "Depth" button then asks for the download).
 
+import { outputGrowth } from "./output-growth.mjs";
 /**
  * The depth settings of an expression run from the type's (normalised) ai-gen depth settings.
  * @param {object} cfg  normalizeDepth(getConfig(typeKey).depth) or {} (ai-gen then fills its defaults)
@@ -111,14 +112,15 @@ export const GEN_DEPTH_MEASURED = Object.freeze({
   "gpt-image-2.6": Object.freeze({ low: Object.freeze({ outTokens: 447 }) })
 });
 export const GEN_DEPTH_TEXT_TOKENS = 195;
-const PX_FLAT = 2_400_000, PX_4K = 3840 * 2160;
-const growth = (w, h) => { const px = (Number(w) || 0) * (Number(h) || 0); return px > PX_FLAT ? 1 + 0.9 * Math.min(1, (px - PX_FLAT) / (PX_4K - PX_FLAT)) : 1; };
+/** The size the maps were measured at (output-growth.mjs scales the output tokens from it like ai-gen does: bughunt 6 TH-1). */
+export const GEN_DEPTH_MEASURED_SIZE = Object.freeze({ w: 720, h: 1280 });
+const growth = (w, h) => outputGrowth(w, h, GEN_DEPTH_MEASURED_SIZE);
 const depthFamily = (model) => (/gpt-image-2\.6/i.test(String(model)) ? "gpt-image-2.6" : /gpt-image-2\.5/i.test(String(model)) ? "gpt-image-2.5" : "");
 
 /**
  * USD of one generative map from MEASURED token usage, scaled to this request: the references' own image tokens
- * (`refTokens`, as ai-gen plans them: generative.mjs genEstimate), the measured prompt and output tokens (output grows
- * above 2.4 MP like ai-gen's table), at the mode's rates. Applies while ai-gen has only its table guess (`source`
+ * (`refTokens`, as ai-gen plans them: generative.mjs genEstimate), the measured prompt and output tokens (output follows
+ * the size like ai-gen's table), at the mode's rates. Applies while ai-gen has only its table guess (`source`
  * "table") for a measured family / quality; otherwise ai-gen's own figure `tableUSD` stays.
  * @returns {{cost:number, source:string}}
  */

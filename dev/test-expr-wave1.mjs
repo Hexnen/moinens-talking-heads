@@ -121,7 +121,8 @@ const { pose26Cost, poseCost, POSE_MEASURED_26 } = await import("../scripts/expr
 const { chromaCutout } = await import("../scripts/expr/chroma.mjs");
 const G = await import("../scripts/expr/generate.mjs");
 const { ExpressionWorkshop } = await import("../scripts/expr/workshop.mjs");
-const { openaiOutputTokens } = await import("../../moinens-ai-gen/scripts/providers/models.mjs");
+const { openaiOutputTokens, outputShape } = await import("../../moinens-ai-gen/scripts/providers/models.mjs");
+const OG = await import("../scripts/expr/output-growth.mjs");
 const { estimateBatchCost } = await import("../../moinens-ai-gen/scripts/batch/cost.mjs");
 
 let passed = 0;
@@ -334,17 +335,33 @@ await test("M3: an expression is cut with the key colour / canvas of the anchor 
 });
 
 // ================================================================= L1
-await test("L1: the measured 2.5 figure is used up to 2.4 MP and grows above it like ai-gen's table", () => {
+await test("L1: the measured 2.5 figure stays at its measured size and follows ai-gen's size curve elsewhere (bughunt 6 TH-1)", () => {
+  // the old rule (before ai-gen is loaded, or an older ai-gen): flat up to 2.4 MP, 1.9x at 4K
+  OG.useOutputShape(null);
+  assert.ok(Math.abs(GP.outputGrowth(2160, 3840) - 1.9) < 1e-9);
+  // ai-gen's curve, as generate.mjs installs it when ai-gen's scripts load
+  OG.useOutputShape(outputShape);
   const at = (w, h, q = "medium") => GP.calibrated(0.5, { model: "gpt-image-2.5-flare", quality: q, mode: "batch", width: w, height: h }).cost;
   assert.equal(at(944, 1680), GP.MEASURED_25.medium, "the measured size: unchanged");
   assert.equal(at(0, 0), GP.MEASURED_25.medium, "no size: flat");
-  const big = at(2000, 3000), huge = at(2160, 3840);
-  const tableGrowth = openaiOutputTokens("gpt-image-2.5-flare", "medium", 2000, 3000) / openaiOutputTokens("gpt-image-2.5-flare", "medium", 1024, 1024);
   const outPart = GP.MEASURED_25_OUT.medium;
-  assert.ok(Math.abs(big - (GP.MEASURED_25.medium - outPart + outPart * tableGrowth)) < 1e-5, "the output part grows by ai-gen's factor");
-  assert.ok(big > GP.MEASURED_25.medium && huge > big);
-  assert.ok(Math.abs(GP.outputGrowth(2160, 3840) - 1.9) < 1e-9);
+  for (const [w, h] of [[2000, 3000], [1024, 1536], [720, 1280], [2160, 3840]]) {
+    // the output part scales exactly like ai-gen's own token table between the measured size and this one
+    const tableGrowth = openaiOutputTokens("gpt-image-2.5-flare", "medium", w, h) / openaiOutputTokens("gpt-image-2.5-flare", "medium", 944, 1680);
+    assert.ok(Math.abs(at(w, h) - (GP.MEASURED_25.medium - outPart + outPart * tableGrowth)) < 2e-5, `${w}x${h}: the output part grows by ai-gen's factor`);
+  }
+  // 2000x3000: the old rule priced ~1.55x the measured output, ai-gen's billed curve says ~2.3x
+  assert.ok(GP.outputGrowth(2000, 3000) > 2.2, `growth ${GP.outputGrowth(2000, 3000)}`);
+  const big = at(2000, 3000), huge = at(2160, 3840);
+  assert.ok(big > GP.MEASURED_25.medium && huge > GP.MEASURED_25.medium); // (a long thin 4K picture is not dearer than 2000x3000 on that curve)
   assert.equal(GP.calibrated(0.5, { model: "gpt-image-2.5-flare", quality: "high", mode: "sync", width: 2160, height: 3840 }).cost, at(2160, 3840, "high") * 2);
+  // depth maps (measured at 720x1280) and poses (1024x1536) use the same curve from their own measured size
+  const d0 = measuredDepthCost(0, { model: "gpt-image-2.5-sunburst", quality: "low", refTokens: 1152, width: 720, height: 1280 }).cost;
+  const d1 = measuredDepthCost(0, { model: "gpt-image-2.5-sunburst", quality: "low", refTokens: 1152, width: 1440, height: 2560 }).cost;
+  const dOut = 106 * 15e-6;
+  assert.ok(Math.abs((d1 - d0) - dOut * (outputShape(1440, 2560) / outputShape(720, 1280) - 1)) < 2e-6, "depth: output part by ai-gen's curve");
+  assert.ok(Math.abs(pose26Cost("low") - POSE_MEASURED_26.low) < 1e-6, "pose: measured size unchanged");
+  assert.ok(pose26Cost("low", { width: 2160, height: 3840 }) > pose26Cost("low"));
   // the workshop estimate passes the canvas size through
   stub();
   const est = G.estimateFor({ w: 2000, h: 3000 }, GP.planJobs({ keys: ["smile"] }), { provider: "openai", model: "gpt-image-2.5-flare", quality: "medium", anchorQuality: "high", mode: "batch" });

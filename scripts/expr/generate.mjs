@@ -24,6 +24,7 @@ import { chromaCutout, alphaCutout } from "./chroma.mjs";
 import { batchKindLabel, failuresByActor, countParts } from "./batch-ui.mjs";
 import { registerJobSource } from "./jobs-source.mjs";
 import { writerDuty } from "../th-sync.mjs";
+import { useOutputShape, outputShapeInUse } from "./output-growth.mjs";
 import { patchUpdate } from "../flag-patch.mjs";
 import { keyColor, cleanKeyId, clauseFor, cleanLevel } from "./catalog.mjs";
 import { setDir, stems, rnd, itemId, fitRect, planJobs, estimateRun, calibrated, runSetId, exprBatchFailures, pendingKeys } from "./gen-plan.mjs";
@@ -257,6 +258,8 @@ function onBatchUpdate(rec) {
 let depthDuty = null;
 function registerWithAigen(api) {
   if (!game.user.isGM || !api?.registerImageType) return;
+  // our measured prices follow the size like ai-gen's own table (bughunt 6 TH-1); an older ai-gen without it: the old rule
+  if (!outputShapeInUse()) import(`${AIGEN_SCRIPTS}/providers/models.mjs`).then((m) => useOutputShape(m.outputShape)).catch(() => {});
   try {
     api.registerImageType({
       key: TYPE_KEY, label: "MTH.Gen.TypeLabel", group: "MTH.Gen.TypeGroup", owner: MODULE_ID, requiresRef: true,

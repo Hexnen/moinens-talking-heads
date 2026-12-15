@@ -4,6 +4,7 @@ import { GENERATED_KEYS, clauseFor, cleanLevel, anchorPrompt, expressionPrompt, 
 import { expressionStatus, SET } from "./art.mjs";
 import { STRIP_KEY, stripStatus, kindBatchFailures } from "./strip.mjs";
 import { POSE_KEY, poseStatus } from "./pose.mjs";
+import { outputGrowth as growthAt } from "./output-growth.mjs";
 
 /** Data folder of a set's files (shared by every world, like ai-gen's own folder). */
 export const SETS_ROOT = "moinens-talking-heads/sets";
@@ -92,21 +93,16 @@ export const MEASURED_25 = Object.freeze({ medium: 0.0106, high: 0.0243 });
 /** The output-token part of MEASURED_25 (280 / 1162 tokens at the batch rate $15 / 1M); the rest is the input. */
 export const MEASURED_25_OUT = Object.freeze({ medium: 280 * 15e-6, high: 1162 * 15e-6 });
 
-// Output tokens of the gpt-image family do not grow with the area up to ~2.4 MP, then grow linearly to ~1.9x at the
-// API's 8.3 MP limit (3840x2160): ai-gen providers/models.mjs scaleTokens / image-cost.mjs outputTokens, same numbers.
-export const PX_FLAT = 2_400_000;
-const PX_4K = 3840 * 2160, GROWTH_4K = 1.9;
-/** Output-token growth factor of a w x h picture (1 up to PX_FLAT; no size = 1). */
-export function outputGrowth(w, h) {
-  const px = (Number(w) || 0) * (Number(h) || 0);
-  if (!(px > PX_FLAT)) return 1;
-  return 1 + (GROWTH_4K - 1) * Math.min(1, (px - PX_FLAT) / (PX_4K - PX_FLAT));
-}
+// Output tokens grow with the size like ai-gen's curve (output-growth.mjs: ai-gen's outputShape at run time; bughunt 6 TH-1:
+// the old copy of ai-gen's previous rule underpriced a big portrait). The measured figures were taken at 944x1680.
+export const MEASURED_25_SIZE = Object.freeze({ w: 944, h: 1680 });
+/** Output-token growth of a w x h picture against the measured size (no size = 1). */
+export const outputGrowth = (w, h) => growthAt(w, h, MEASURED_25_SIZE);
 
 /**
  * Per-picture USD: ai-gen's `tableCost` unless it is a table guess for gpt-image-2.5 at a measured quality. The measured
- * figure was taken at 1.6 MP (flat zone); for a bigger picture (`width` x `height`, wave-1 L1) its output part grows
- * like ai-gen's table does, so a big portrait is never priced at the 1.6 MP figure.
+ * figure was taken at 944x1680; for another size (`width` x `height`, wave-1 L1) its output part grows or shrinks like
+ * ai-gen's table does, so a big portrait is never priced at the 1.6 MP figure.
  */
 export function calibrated(tableCost, { model = "", quality, mode = "batch", source = "table", width = 0, height = 0 } = {}) {
   const m = MEASURED_25[quality];

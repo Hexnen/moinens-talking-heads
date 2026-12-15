@@ -15,6 +15,7 @@
 
 import { keyColor, keyFooter, cleanKeyId } from "./catalog.mjs";
 import { kindBatchFailures } from "./strip.mjs";
+import { outputGrowth } from "./output-growth.mjs";
 
 export const POSE_KEY = "pose";
 /** What the model is asked for (2 : 3 portrait, as in the prototype). */
@@ -46,7 +47,8 @@ export const POSE_MEASURED = Object.freeze({ low: 0.017, medium: 0.023, high: 0.
 export const POSE_MEASURED_26 = Object.freeze({ low: 0.0327, medium: 0.0463 });
 export const POSE_26_INPUT = Object.freeze({ refTokens: 576, textTokens: 420 });
 const RATES = Object.freeze({ sync: { textIn: 5, imageIn: 8, imageOut: 30 }, batch: { textIn: 2.5, imageIn: 4, imageOut: 15 } });
-const growth = (w, h) => { const px = (Number(w) || 0) * (Number(h) || 0); return px > 2_400_000 ? 1 + 0.9 * Math.min(1, (px - 2_400_000) / (3840 * 2160 - 2_400_000)) : 1; };
+// output tokens from the measured 1024x1536 like ai-gen's curve (output-growth.mjs, bughunt 6 TH-1)
+const growth = (w, h) => outputGrowth(w, h, POSE_GEN);
 
 /** Sync USD of the references beyond the first (each at the 512 tier, like the measured one). */
 export const extraRefsUsd = (refs) => Math.max(0, Math.round(Number(refs) || 1) - 1) * POSE_26_INPUT.refTokens * RATES.sync.imageIn / 1e6;
