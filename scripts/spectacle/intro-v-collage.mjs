@@ -19,7 +19,7 @@
 // stage = the release's jolt; cam = one slow drift; snap = the staircase of cuts (one animation per cut, handed on).
 import { lengthShare } from "./vs-layout.mjs";
 import { INTRO, fitKicker, introText } from "./intro-layout.mjs";
-import { el, svgEl, px, anim, track, EASE_OUT, EASE_IN, smearEdge, smearPlay, INK, PAPER, balloonEls, layBalloon, onFonts, figureCanvas, figureLayers,
+import { el, svgEl, px, anim, animAfter, track, EASE_OUT, EASE_IN, smearEdge, smearPlay, INK, PAPER, balloonEls, layBalloon, onFonts, figureCanvas, figureLayers,
   figureFx, contactKeys, impactAlong, HITSTOP, surfaceCanvas, mouthOf, layerEl, ghostCanvases, halftone, dotPitch, lifted } from "./intro-kit.mjs";
 import { COLLAGE, SNAP, shardGeom, collageColors, tilePlan, recut, stackWords, fitName, turnedBounds } from "./intro-collage.mjs";
 
@@ -303,7 +303,7 @@ export const collage = {
     if (!reduced) {
       const exitMs = E - X, cover = X + Math.min(150, exitMs * 0.42), gone = Math.min(E - 1, cover + 40);
       anim(dim, [{ opacity: 0 }, { opacity: 1 }], 0, 90, offsetMs, "linear");
-      anim(dim, [{ opacity: 1 }, { opacity: 0 }], E - 90, 90, offsetMs, "linear");
+      animAfter(dim, [{ opacity: 1 }, { opacity: 0 }], E - 90, 90, offsetMs, "linear");
       // the field slashes in from the left; through the hold it drifts left (the far plane)
       const fIn = Math.min(170, Math.max(90, tl.enterMs));
       track(fieldMove, E, offsetMs, [{ t: 0, transform: `translate(${px(-2.25 * W)}, 0px)`, easing: SNAPPY }, { t: fIn, transform: "translate(0px, 0px)" },

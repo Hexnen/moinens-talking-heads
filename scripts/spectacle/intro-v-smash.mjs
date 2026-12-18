@@ -24,7 +24,7 @@
 // figure = a slow drift.
 import { lengthShare } from "./vs-layout.mjs";
 import { MODULE_ID } from "../constants.mjs";
-import { el, svgEl, px, anim, track, once, EASE_OUT, EASE_IN, edgeWidth, smearEdge, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
+import { el, svgEl, px, anim, animAfter, track, once, EASE_OUT, EASE_IN, edgeWidth, smearEdge, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
   balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, HITSTOP, glideKeys, IMPACT, surfaceCanvas, panelSpec, mouthOf, layerEl, INK, PAPER, waapi } from "./intro-kit.mjs";
 
 const SMASH = "cubic-bezier(.08,.82,.17,1)";   // the zoom out: almost all of it in the first frames
@@ -331,7 +331,7 @@ export const smash = {
         { t: E, transform: `scale(${(endK * 1.05).toFixed(3)})`, opacity: 1 });
       track(titleEl, E, offsetMs, nk.sort((p, q) => p.t - q.t));
       if (kick) anim(kick, [{ transform: "translateY(60%) scale(1.5)", opacity: 0 }, { transform: "translateY(-6%) scale(0.95)", opacity: 1, offset: 0.55 }, { transform: "translateY(0%) scale(1)", opacity: 1 }], crash + HITSTOP + 120, 240, offsetMs);
-      if (kick) anim(kick, [{ opacity: 1 }, { opacity: 0 }], X, Math.max(1, Math.min(160, shutAt - X)), offsetMs, "linear");
+      if (kick) animAfter(kick, [{ opacity: 1 }, { opacity: 0 }], X, Math.max(1, Math.min(160, shutAt - X)), offsetMs, "linear");
       if (b) {
         const at = Math.max(ex.balloonAt, C + 280);
         // squash and stretch: it bursts out flat, stretches past its shape, settles; the words come in chunks on the lubs

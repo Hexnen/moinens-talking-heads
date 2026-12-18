@@ -14,7 +14,7 @@
 // hitEl = his stretch in the fall, the contact, the shifts; drift = a slow sink; title = its fall and contact; plate = a
 // stamp; dust = one throw; balloon = the pop and the exit; stage = the jolt; cam = one slow push.
 import { lengthShare } from "./vs-layout.mjs";
-import { el, svgEl, px, anim, track, once, EASE_OUT, EASE_IN, smearEdge, smearPlay, ribbonEls, ribbonSpan, ribbonBw, layRibbon, PAPER,
+import { el, svgEl, px, anim, animAfter, track, once, EASE_OUT, EASE_IN, smearEdge, smearPlay, ribbonEls, ribbonSpan, ribbonBw, layRibbon, PAPER,
   balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, glideKeys, breathKeys, surfaceCanvas, panelSpec, mouthOf, layerEl } from "./intro-kit.mjs";
 
 const FALL = "cubic-bezier(.55,0,.9,.45)";   // accelerating: a fall, not a slide
@@ -120,7 +120,7 @@ export const dropIn = {
       const land = Math.max(1, Math.min(tl.enterMs, C - GRAVITY_GAP));
       const exitMs = E - X, at = (k) => X + exitMs * k;
       anim(dim, [{ opacity: 0 }, { opacity: 1 }], 0, 160, offsetMs, "linear");
-      anim(dim, [{ opacity: 1 }, { opacity: 0 }], at(0.5), Math.max(1, E - at(0.5)), offsetMs, "linear");
+      animAfter(dim, [{ opacity: 1 }, { opacity: 0 }], at(0.5), Math.max(1, E - at(0.5)), offsetMs, "linear");
       // the panel and its floor: fall in together and land with a small give; at the exit they drop out after him
       const panKeys = [
         { t: 0, transform: `translateY(${px(-1.08 * H)})`, easing: FALL },

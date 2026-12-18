@@ -16,7 +16,7 @@
 // name) = registration (steps); hitEl = the contact; titleEl = registration + the contact; kick = the caption's stamp;
 // balloon = the print-in; stage = the strike kicks; cam = the roll and the push.
 import { lengthShare } from "./vs-layout.mjs";
-import { el, px, anim, track, once, EASE_OUT, smearEdge, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon, INK, surfaceCanvas,
+import { el, px, anim, animAfter, track, once, EASE_OUT, smearEdge, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon, INK, surfaceCanvas,
   balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, contactKeys, impactAlong, HITSTOP, dotPitch, mouthOf, layerEl, glideKeys } from "./intro-kit.mjs";
 import { PRESS_ID, ON2, convergeSteps, strikeSteps, apartSteps, plateInks, restReg, PRESS_LAYOUT, twosKeys, holdBreath, holdCam, HOLD_PLANES } from "./intro-press.mjs";
 
@@ -245,7 +245,7 @@ export const press = {
     const exitMs = E - X, at = (k) => X + exitMs * k, k = lengthShare("intro", E);
     const enter = Math.max(1, Math.min(tl.enterMs, C - 4 * ON2));
     anim(dim, [{ opacity: 0 }, { opacity: 1 }], 0, 160, offsetMs, "linear");
-    anim(dim, [{ opacity: 1 }, { opacity: 0 }], at(0.45), Math.max(1, E - at(0.45)), offsetMs, "linear");
+    animAfter(dim, [{ opacity: 1 }, { opacity: 0 }], at(0.45), Math.max(1, E - at(0.45)), offsetMs, "linear");
     // the sheet feeds in from the right (the roller: one smooth stroke) and on out to the left at the exit
     track(sheet, E, offsetMs, [
       { t: 0, transform: `translateX(${px(1.12 * W)})`, easing: EASE_OUT },

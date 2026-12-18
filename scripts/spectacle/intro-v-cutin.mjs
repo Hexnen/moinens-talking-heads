@@ -23,7 +23,7 @@
 // the clash shake (along the path); cam = the truck and the boosts' kicks. Static: the finished composition, no motion.
 import { flightBandGeom, notchDepth, slamOrigin } from "./intro-layout.mjs";
 import { wordDrift } from "./intro-score.mjs";
-import { el, svgEl, px, poly, anim, track, once, EASE_OUT, edgeSvg, edgeWidth, smearEdge, smearPlay, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
+import { el, svgEl, px, poly, anim, animAfter, track, once, EASE_OUT, edgeSvg, edgeWidth, smearEdge, smearPlay, smearTrack, ribbonEls, ribbonSpan, ribbonBw, layRibbon,
   balloonEls, layBalloon, onFonts, figureCanvas, figureLayers, figureFx, contactKeys, impactAlong, HITSTOP, holdU, surfaceCanvas, panelSpec, mouthOf, layerEl, ghostCanvases, driftAt, INK, waapi } from "./intro-kit.mjs";
 
 const DASH = "cubic-bezier(.12,.9,.2,1)";    // in fast, skidding to a stop
@@ -245,7 +245,7 @@ export const cutIn = {
       const gusts = ex.passes, boosts = boosts0;
       const events = (gk, bk) => [...gusts.map((t) => ({ t, span: 520, keys: gk })), ...boosts.map((t) => ({ t, span: 620, keys: bk }))];
       anim(dim, [{ opacity: 0 }, { opacity: 1 }], 0, 200, offsetMs, "linear");
-      anim(dim, [{ opacity: 1 }, { opacity: 0 }], wake, Math.max(1, E - wake), offsetMs, "linear");
+      animAfter(dim, [{ opacity: 1 }, { opacity: 0 }], wake, Math.max(1, E - wake), offsetMs, "linear");
       // the path: shoots in up its own line from the lower left, dragged off the top right in his wake
       for (const n of [bandEl, cast, front].filter(Boolean)) {
         track(n, E, offsetMs, [

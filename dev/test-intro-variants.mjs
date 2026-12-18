@@ -132,7 +132,10 @@ function clashes(list, off) {
     const shared = [...props(a)].filter((p) => props(b).has(p));
     if (!shared.length) continue;
     const [a0, a1] = span(a, off), [b0, b1] = span(b, off);
-    const handoff = b0 >= a1 - 1 && shared.every((p) => String(lastOf(a, p)) === String(firstOf(b, p)));
+    // bh10: a later animation's backwards fill covers the earlier one's whole span, so a fade-out built with fill "both" hid
+    // its fade-in; it is a hand-off only when it is not held before its start, or the earlier one never changes the value
+    const still = shared.every((p) => a.keyframes.every((k) => !(p in k) || String(k[p]) === String(firstOf(b, p))));
+    const handoff = b0 >= a1 - 1 && shared.every((p) => String(lastOf(a, p)) === String(firstOf(b, p))) && (b.fill === "forwards" || b.fill === "none" || still);
     if ((b.fill === "both" || b.fill === "backwards") && !handoff) out.push({ a, b, shared, why: "later animation fills over the earlier" });
     else if (Math.max(a0, b0) < Math.min(a1, b1) - 1) out.push({ a, b, shared, why: "both in motion at once" });
   }

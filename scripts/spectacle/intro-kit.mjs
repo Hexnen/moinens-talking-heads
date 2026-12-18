@@ -80,6 +80,11 @@ export function afterFrames(n, fn) {
 export function anim(node, keyframes, from, ms, offsetMs, easing = EASE_OUT) {
   return waapi(node, keyframes, { duration: Math.max(1, ms), delay: from, fill: "both", easing }, offsetMs);
 }
+/** A later anim() of the same property (a fade-out after the fade-in): held only from its own start on. With anim()'s
+ *  "both" its first frame also covered the whole time before it, and the earlier animation was never seen. */
+export function animAfter(node, keyframes, from, ms, offsetMs, easing = EASE_OUT) {
+  return waapi(node, keyframes, { duration: Math.max(1, ms), delay: from, fill: "forwards", easing }, offsetMs);
+}
 /** Keyframes over the whole show [{ t: ms, ...props, easing? }] -> one animation of length endMs from the show's 0. */
 export function track(node, endMs, offsetMs, keys) {
   const E = Math.max(1, endMs);

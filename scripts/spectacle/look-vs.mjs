@@ -45,6 +45,10 @@ function anim(node, keyframes, from, ms, offsetMs, easing = EASE_OUT) {
   return node.animate(keyframes, { duration: Math.max(1, ms), delay: from - offsetMs, fill: "both", easing });
 }
 
+/** A later anim() of the same property: held only from its own start on ("both" would cover the earlier one). */
+const animAfter = (node, keyframes, from, ms, offsetMs, easing = EASE_OUT) =>
+  node.animate(keyframes, { duration: Math.max(1, ms), delay: from - offsetMs, fill: "forwards", easing });
+
 /* ---------------- pictures: analysed and baked once per bitmap and size ---------------- */
 const info = new WeakMap();   // bitmap -> { alpha, top }  (has transparency; first opaque row share)
 const baked = new WeakMap();  // bitmap -> Map(key -> canvas)
@@ -389,7 +393,7 @@ function probeOn() { try { return globalThis.localStorage?.getItem("mth.spectacl
 function dimIn(dim, tl, offsetMs, reduced) {
   if (reduced) return;
   anim(dim, [{ opacity: 0 }, { opacity: 1 }], 0, 220, offsetMs, "linear");
-  anim(dim, [{ opacity: 1 }, { opacity: 0 }], tl.exitMs + 120, Math.max(1, tl.endMs - tl.exitMs - 120), offsetMs, "linear");
+  animAfter(dim, [{ opacity: 1 }, { opacity: 0 }], tl.exitMs + 120, Math.max(1, tl.endMs - tl.exitMs - 120), offsetMs, "linear");
 }
 
 /** Horizontal travel over the whole show: in from its side, wait a little apart, slam at the clash, stand, fly out.
@@ -505,7 +509,7 @@ function gutter(stage, pts, W, H, tl, offsetMs, reduced, ox, oy) {
   svg.style.transformOrigin = `${px(ox)} ${px(oy)}`;
   if (!reduced) {
     anim(svg, [{ transform: "scaleY(0.04)", opacity: 0 }, { transform: "scaleY(1)", opacity: 1 }], tl.clashMs - 20, 110, offsetMs);
-    anim(svg, [{ opacity: 1 }, { opacity: 0 }], tl.exitMs, 140, offsetMs, "linear");
+    animAfter(svg, [{ opacity: 1 }, { opacity: 0 }], tl.exitMs, 140, offsetMs, "linear");
   }
   return g;
 }
@@ -604,7 +608,7 @@ function clashVs(ctx, fx, letters, place, seed) {
     letters.append(css);
     if (!reduced) {
       anim(css, [{ transform: "translate(-50%,-50%) scale(2.6) rotate(-8deg)", opacity: 0 }, { transform: "translate(-50%,-50%) scale(0.9) rotate(-3deg)", opacity: 1, offset: 0.5 }, { transform: "translate(-50%,-50%) scale(1) rotate(-4deg)", opacity: 1 }], C - 120, 300, offsetMs);
-      anim(css, [{ opacity: 1 }, { opacity: 0 }], X, 160, offsetMs, "linear");
+      animAfter(css, [{ opacity: 1 }, { opacity: 0 }], X, 160, offsetMs, "linear");
     }
   }
   const I = L?.impact;
