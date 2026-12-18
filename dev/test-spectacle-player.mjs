@@ -614,4 +614,16 @@ await test("TH-3: a show mounted before the stage's depth view exists pauses tha
   globalThis.__depthView = null;
 });
 
+await test("a technical break starting ends the show on screen and the one queued behind it", () => {
+  const A = write({ kind: "intro", sceneId: "S1", payload: intro });
+  advance(1300);
+  const B = write({ kind: "vs", sceneId: "S1", combatId: "C1", payload: vsPl });
+  breakOn = true;
+  P.onSettingChange({ key: "moinens-technical-break.active" });
+  assert.deepEqual(ids(), []);
+  assert.ok([A.id, B.id].every((id) => hookLog.some((e) => e.phase === "end" && e.id === id)), "'end' for both");
+  breakOn = false;
+  clean();
+});
+
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);

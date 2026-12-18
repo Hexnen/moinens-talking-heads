@@ -1,7 +1,7 @@
 // Discord voice focus, part of voice.mjs (cleanup TH-18): the settings and the config dialog.
 import { MODULE_ID } from "./constants.mjs";
 import { stageWriter } from "./th-sync.mjs";
-import { cleanUserMap } from "./voice-core.mjs";
+import { cleanUserMap, editedUserMap } from "./voice-core.mjs";
 import { makeT, esc } from "./util.mjs";
 import { isReady, DEFAULT_PORT, setting, bridge, HOOK } from "./voice.mjs";
 import { restart } from "./voice-bridge.mjs";
@@ -142,12 +142,7 @@ export class VoiceConfig extends ApplicationV2 {
   }
 
   static async #onSubmit(event, form) {
-    const map = cleanUserMap(setting("discordUsers"));
-    for (const sel of form.querySelectorAll('select[name^="map-"]')) {
-      const id = sel.name.slice(4);
-      if (sel.value) map[id] = sel.value; else delete map[id];
-    }
-    await game.settings.set(MODULE_ID, "discordUsers", cleanUserMap(map));
+    await game.settings.set(MODULE_ID, "discordUsers", editedUserMap(setting("discordUsers"), this.#draft));
     const port = Math.round(Number(form.elements.port.value)) || DEFAULT_PORT;
     await game.settings.set(MODULE_ID, "voicePort", Math.min(65535, Math.max(1024, port)));
     await game.settings.set(MODULE_ID, "voiceSecret", String(form.elements.secret.value ?? "").trim());

@@ -6,7 +6,7 @@ import {
   CLOSE, AUTH_TIMEOUT_MS, PING_MS, PONG_TIMEOUT_MS, DEFAULT_PORT, MAX_MESSAGE
 } from "../tools/discord-voice/protocol.mjs";
 import {
-  voiceEntryFor, voiceEntries, VoiceActivity, cleanVoiceIds, cleanUserMap, cleanMembers, sameIds, backoffMs
+  voiceEntryFor, voiceEntries, VoiceActivity, cleanVoiceIds, cleanUserMap, editedUserMap, cleanMembers, sameIds, backoffMs
 } from "../scripts/voice-core.mjs";
 
 let passed = 0;
@@ -18,6 +18,13 @@ const test = (name, fn) => {
 const D1 = "111111111111111111", D2 = "222222222222222222", D3 = "333333333333333333", DGM = "999999999999999999";
 const SECRET = "abcdefghijklmnop1234";
 const env = { DISCORD_TOKEN: "x".repeat(70), GUILD_ID: "123456789012345678", VOICE_CHANNEL_ID: "223456789012345678", WS_SECRET: SECRET };
+
+test("config save: only the changed rows are written, a mapping set meanwhile by another GM stays", () => {
+  const saved = { [D1]: "AAAAAAAAAAAAAAAA", [D2]: "BBBBBBBBBBBBBBBB", [D3]: "CCCCCCCCCCCCCCCC" };
+  assert.deepEqual(editedUserMap(saved, { [`map-${D1}`]: "", [`map-${D2}`]: "DDDDDDDDDDDDDDDD", port: "4000", enabled: true }),
+    { [D2]: "DDDDDDDDDDDDDDDD", [D3]: "CCCCCCCCCCCCCCCC" });
+  assert.deepEqual(editedUserMap(saved, {}), saved);
+});
 
 // ---------------------------------------------------------------- bot protocol
 

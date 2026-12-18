@@ -89,6 +89,17 @@ export function cleanUserMap(raw) {
   return out;
 }
 
+/** The saved map with only what was changed in the config window applied (edits: field name -> value; "map-<id>" -> user,
+ *  "" = nobody), so a save never undoes a mapping another GM set while the window was open. */
+export function editedUserMap(saved, edits) {
+  const map = cleanUserMap(saved);
+  for (const [name, user] of Object.entries(edits ?? {})) {
+    if (!name.startsWith("map-")) continue;
+    if (user) map[name.slice(4)] = user; else delete map[name.slice(4)];
+  }
+  return cleanUserMap(map);
+}
+
 /** Browser reconnect delay for attempt n (0-based): 1 s, 2 s, 4 s ... capped at 30 s. */
 export const backoffMs = (n) => Math.min(30000, 1000 * 2 ** Math.max(0, Math.min(n, 10)));
 

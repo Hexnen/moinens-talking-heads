@@ -344,6 +344,12 @@ export function skipLocal({ mountedOnly = false } = {}) {
   for (const run of [...runs.values()]) { if (mountedOnly && !run.started) continue; finish(run, "skipped"); any = true; }
   return any;
 }
+/** A technical break starting: what plays or waits here ends, as a show arriving during a break is not played at all
+ *  (schedule). A GM's local preview stays. */
+export function onSettingChange(setting) {
+  if (setting?.key !== `${BREAK}.active` || !breakActive()) return;
+  for (const run of [...runs.values()]) if (!run.local) finish(run, "break");
+}
 /** A show is mounted here (also a premount still invisible in its lead: busy for warm-ups). */
 export const showing = () => [...runs.values()].some((r) => r.mounted);
 /** A show is visible here (past its start): what Escape and the skip key act on (bughunt r5). */
