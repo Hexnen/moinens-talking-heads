@@ -202,7 +202,8 @@ export function registerSpectacle() {
   P.registerLook("intro", comicIntro);
   registerVsControls();
   registerLogoSettings(); P.registerLook("logo", logoLook); registerLogoControls(() => game.modules.get(MODULE_ID)?.api, warnShow);   // the logo intro
-  Hooks.on("updateSetting", (s) => P.onSettingChange(s));              // a technical break ends the show on screen
+  // (createSetting: the first break ever in a world creates the Setting document)
+  for (const h of ["createSetting", "updateSetting"]) Hooks.on(h, (s) => P.onSettingChange(s));   // a technical break ends the show on screen
   Hooks.on("moinensTalkingHeads.depthView", () => P.onDepthView());   // the stage's depth view came after a show mounted (TH-3)
   Hooks.once("ready", async () => {
     await P.initClock();

@@ -626,4 +626,14 @@ await test("a technical break starting ends the show on screen and the one queue
   clean();
 });
 
+await test("the first break ever in a world (the setting is CREATED) ends the show too", () => {
+  write({ kind: "intro", sceneId: "S1", payload: intro });
+  advance(1300);
+  breakOn = true;
+  Hooks.callAll("createSetting", { key: "moinens-technical-break.active" });
+  assert.deepEqual(ids(), []);
+  breakOn = false;
+  clean();
+});
+
 console.log(`${process.exitCode ? "FAILED" : "OK"} ${passed} tests`);
