@@ -40,11 +40,12 @@ export function ringAt(q) {
   return Math.max(-1, Math.min(1, v * out * out * (3 - 2 * out) * mid / 1.05));
 }
 /** The wave t ms after its start in a window W x H: { r (the ring's radius px), a (its reach px), half (the map's half side) },
- *  null when it is over. It starts wide of the point, crosses the window and dies as it goes. */
+ *  null when it is over. It starts wide of the point, crosses the window and dies as it goes; a small
+ *  ring bends less (steeper, it would fold a letter of the name over itself). */
 export function waveAt(t, W, H, amp = 1) {
   if (!(t >= 0) || t >= WAVE.ms) return null;
   const U = Math.min(W, H) / 900, q = t / WAVE.ms, far = Math.hypot(W, H), r = 190 * U + (far * 0.8 - 190 * U) * (1 - (1 - q) ** 2.4), s = q * q * (3 - 2 * q);
-  return { r, a: Math.min(104 * U * amp * (1 - s), r * WAVE.wide / WAVE.at * 0.5), half: r / WAVE.at };
+  return { r, a: Math.min(104 * U * amp * (1 - s), r * WAVE.wide / WAVE.at * 0.36), half: r / WAVE.at };
 }
 let map = null;   // the ring as a picture: red = to the right, green = down, 128 = nothing (made once per page)
 function ringMap() {

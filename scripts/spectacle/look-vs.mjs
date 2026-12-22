@@ -1,7 +1,7 @@
 // VS LOOK "splash page" (phase 2 of dev/vs-screen-plan.md, §3.5): two full-bleed comic panels, heroes left and foes
 // right, slammed together on a slanted torn gutter; the characters stand cut by the bottom edge with a thick baked ink
 // outline and an accent duplicate (the lettering's duplicate block carried onto the figures), the back row smaller and
-// darker; names on caption boxes; "VS" lettered by LETR with a non-scene impact frame (pop / lines / ring / dots) at the
+// darker; names on caption boxes; "VS" lettered by LETR with a hand-drawn impact frame (anime-hit.mjs) at the
 // clash; at the end the panels fly apart to their own sides and nothing is left.
 //
 // Motion, one kind per layer, all WAAPI on the shared timeline (delay = beat - offsetMs, so a late joiner lands on the
