@@ -22,7 +22,7 @@ import { MODULE_ID, EDGE } from "../constants.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
 import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake-budget.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
-import { drawnOn, drawnClash, bendShow, cutMs, CLASH_CUT } from "./anime-hit.mjs";
+import { drawnOn, drawnClash, bendShow, cutMs, CLASH_CUT, aheadWave } from "./anime-hit.mjs";
 import { standIn, nameBitmap } from "./stand-in.mjs";
 import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, vsSurges, SURGE, lengthShare, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, STRIP_MAX, STRIP_EYES, bandSource, bandCut, mysteryEyes, EYE_GUIDE, rng, STRIP_BAND_MIN, isCrowd, cellFit, cellCaptionSize, crowdVsPlace, picChin, leadCapWidth } from "./vs-layout.mjs";
 
@@ -1255,6 +1255,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
       }
     }
   }
+  if (!reduced) await aheadWave(L?.impact, late);
 }
 
 export const comicVs = {

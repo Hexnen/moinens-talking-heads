@@ -3,7 +3,7 @@
 // a framed portrait and no picture; the clash's figures. Run: node dev/test-anime-hit.mjs
 import assert from "node:assert/strict";
 
-let failed = 0;
+let failed = 0, made = 0;
 async function test(name, fn) { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n`, e); } }
 /* a page just big enough */
 class El {
@@ -16,6 +16,7 @@ class El {
   toDataURL() { return "data:image/png;base64,"; }
 }
 globalThis.document = { body: new El("body"), createElement: (t) => new El(t), createElementNS: (_n, t) => new El(t) };
+globalThis.ImageData = class { constructor(w, h) { made++; this.data = new Uint8ClampedArray(w * h * 4); } };
 globalThis.requestAnimationFrame = (f) => setTimeout(f, 4); globalThis.cancelAnimationFrame = clearTimeout;
 
 const A = await import("../scripts/spectacle/anime-hit.mjs");
@@ -31,6 +32,12 @@ await test("drawn only with an engine that can, its card ready, a full seat; nev
   for (const I of [null, undefined, {}, { ...NEW, can: undefined }, { ...NEW, card: "off" }, { ...NEW, card: "compiling" }, { ...NEW, seatMode: () => "calm" }, { ...NEW, seatMode: undefined }, { ...NEW, seatMode() { throw new Error("x"); } }]) assert.equal(A.drawnOn(I), false);
   assert.equal(A.drawnSoon({ ...NEW, card: "compiling" }), true);
   for (const I of [null, {}, { card: "compiling" }, NEW, { ...NEW, card: "off" }]) assert.equal(A.drawnSoon(I), false);
+});
+await test("the wave's pictures: made ahead in short steps, only for the drawn cut, stoppable, kept", async () => {
+  await A.aheadWave(null); await A.aheadWave({ ...NEW, card: "off" }); assert.equal(made, 0);
+  let n = 0; await A.aheadWave(NEW, () => ++n > 3); assert.equal(n, 4); assert.equal(made, 1, "half done, kept");
+  n = 0; await A.aheadWave(NEW, () => { n++; return false; }); assert.equal(made, 1); assert.ok(n >= 2 && n < 12);
+  n = 0; await A.aheadWave(NEW, () => { n++; return false; }); assert.equal(n, 1, "nothing left to do");
 });
 await test("without it the intro's call is the one it always was", () => {
   const old = K.hitSpec("s", K.HIT_HOUSE, null);

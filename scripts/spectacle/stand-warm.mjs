@@ -12,7 +12,7 @@
 // A character not warmed here works it out in the show's lead exactly as before (the picture is the same either way).
 import { letters, showing, busyMs, seatMode, decodeOnce, leadV16On } from "./player.mjs";
 import { figureGeom, standIn, nameBitmap, hasStand, hitSpec, idle, fontSpecs, fitWarmSizes, fitWarmStep } from "./intro-kit.mjs";
-import { drawnOn, drawnSoon } from "./anime-hit.mjs";
+import { drawnOn, drawnSoon, aheadWave } from "./anime-hit.mjs";
 import { INTRO } from "./intro-layout.mjs";
 import { introComposition } from "./intro-layout.mjs";
 import { recordOf } from "./adapter.mjs";
@@ -207,6 +207,7 @@ export function warmStands({ max = WARM_MAX } = {}) {
       const I = letters()?.impact;
       if (!I?.warmFor) return "no-letters";
       for (let i = 0; i < 40 && drawnSoon(I); i++) await new Promise((r) => setTimeout(r, 500));   // LETR's shaders decide which stand-in is asked for
+      await aheadWave(I, busy);
       for (const url of warmList(candidates(), done, max)) {
         for (let i = 0; i < 40 && busy(); i++) await new Promise((r) => setTimeout(r, 500));
         if (busy()) return "busy";
