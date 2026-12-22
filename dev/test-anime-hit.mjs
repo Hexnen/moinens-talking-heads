@@ -100,4 +100,11 @@ await test("the clash's figures: leads first, side by side, at most eight, a pic
   const eyes = V.clashFigures({ ...pay([card("a")], [card("b"), card("c")]), names: false }, 1600, 900, () => null);
   assert.equal(eyes.length, 3); assert.ok(eyes.every((q) => q.g.kind === "band" && q.g.w > q.g.h));
 });
+await test("the clash's stand-ins are made one per idle slot before the call, which then finds them; stoppable", async () => {
+  const card = (name, img) => ({ name, img, color: "" }), pics = Object.fromEntries(["w.png", "x.png", "y.png"].map((u) => [u, { bitmap: { u }, w: 600, h: 900 }]));
+  const pay = { names: true, sides: { heroes: [card("a", "w.png")], foes: [card("b", "x.png"), card("c", "y.png")] }, more: { heroes: 0, foes: 0 } }, pic = (u) => pics[u];
+  const kept = () => V.clashFigures(pay, 1600, 900, pic).filter((q) => S.hasStand(q.pic, q.g, true)).length;
+  let n = 0; await V.aheadFigures(pay, 1600, 900, pic, () => ++n > 1); assert.equal(kept(), 1);
+  n = 0; await V.aheadFigures(pay, 1600, 900, pic, () => { n++; return false; }); assert.equal(kept(), 3); assert.equal(n, 4);
+});
 console.log(failed ? `${failed} FAILED` : "OK"); process.exit(failed ? 1 : 0);

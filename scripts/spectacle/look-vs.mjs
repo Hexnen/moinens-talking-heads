@@ -23,7 +23,7 @@ import { normalizeTimeline } from "./timeline.mjs";
 import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake-budget.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
 import { drawnOn, drawnClash, bendShow, cutMs, CLASH_CUT, aheadWave } from "./anime-hit.mjs";
-import { standIn, nameBitmap } from "./stand-in.mjs";
+import { standIn, standKey, nameBitmap } from "./stand-in.mjs";
 import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, vsSurges, SURGE, lengthShare, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, STRIP_MAX, STRIP_EYES, bandSource, bandCut, mysteryEyes, EYE_GUIDE, rng, STRIP_BAND_MIN, isCrowd, cellFit, cellCaptionSize, crowdVsPlace, picChin, leadCapWidth } from "./vs-layout.mjs";
 
 const SIDE = {
@@ -612,6 +612,19 @@ export function clashFigures(payload, W, H, picture) {
   return all.slice(0, CLASH_FIGS);
 }
 const vsFigures = (payload, W, H, picture) => clashFigures(payload, W, H, picture).map(({ pic, g }) => standIn("vs", pic, g, { big: true })).filter(Boolean);
+/** The same stand-ins made one per idle slot before the clash is called (all of them in the call's own task, with their pictures'
+ *  first draw, were a 30-47 ms frame a second before a VS). They are kept, the call finds them; `stop()` = it was made. */
+export async function aheadFigures(payload, W, H, picture, stop) {
+  const made = new Set();
+  for (;;) {
+    await idle();
+    if (stop()) return;
+    const f = clashFigures(payload, W, H, picture).find((q) => !made.has(standKey(q.pic, q.g, true)));
+    if (!f) return;
+    made.add(standKey(f.pic, f.g, true));
+    standIn("vs", f.pic, f.g, { big: true });
+  }
+}
 
 /* LETR work done in the lead (wave 1 perf P4): the mount paid L.measure (1.7 ms) and L.impact.play (7.9 ms, 5 of them
    the raster read-back of its first drawing) in its one task, then the impact's drawings were painted and rastered in the
@@ -1217,13 +1230,19 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const place = vsPlace(payload, W, H, names, (url) => leadPics.get(url) ?? null);
   const tl = normalizeTimeline(vsBeats(tableMs, reduced), tableMs, reduced);
   // the drawn clash shows everybody: their pictures are asked for now (the bakes below ask for the same ones), not waited for
-  if (!reduced && drawnOn(L?.impact)) for (const url of clashPictures(payload, names)) load(url).catch(() => {});
+  let called = false;
+  if (!reduced && drawnOn(L?.impact)) {
+    Promise.allSettled(clashPictures(payload, names).map(load)).then(() => aheadFigures(payload, W, H, (u) => got.get(u) ?? null, () => called || late())).catch(() => {});
+  }
   if (L?.play) {
     await idle();
     if (late()) return;
     contactOf(L, vsWordOpts(place, seed, tl, reduced));
     const I = L.impact;
-    if (I?.play && !reduced) callBeforeStart(startPage, () => ahead.call(showId, I, { ...vsImpact(seed, I, payload, W, H, (u) => got.get(u) ?? null), subject: vsAnchor(place) }, { key: aheadKey(W, H, place), blowAt: startPage + tl.clashMs }));
+    if (I?.play && !reduced) callBeforeStart(startPage, () => {
+      called = true;
+      ahead.call(showId, I, { ...vsImpact(seed, I, payload, W, H, (u) => got.get(u) ?? null), subject: vsAnchor(place) }, { key: aheadKey(W, H, place), blowAt: startPage + tl.clashMs });
+    });
   }
   const panelSpecs = [];
   for (const side of ["heroes", "foes"]) {
