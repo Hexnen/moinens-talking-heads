@@ -53,7 +53,7 @@ await test("look-intro names its pictures and puts the stand-in at this show's b
   const s = src("look-intro.mjs");
   assert.match(s, /nameBitmap\(posePic, payload\.pose\); if \(!posePic\) nameBitmap\(pic, payload\.img\);/);
   assert.match(s, /nameBitmap\(posePic, p\.pose\); if \(!posePic\) nameBitmap\(pic, p\.img\);/);
-  assert.match(s, /if \(spec\.subject !== box\) standAt\(spec\.subject, V\.standGeom \? V\.standGeom\(g, W, H, comp\) : g\);\s*\/\/[^\n]*\n\s*ahead\.call\(showId, I, spec/);
+  assert.match(s, /if \(fig\) standAt\(fig, V\.standGeom \? V\.standGeom\(g, W, H, comp\) : g\);\s*\/\/[^\n]*\n\s*ahead\.call\(showId, I, spec/);
   assert.match(src("index.mjs"), /warmAfterLoad\(\)\.finally\(\(\) => \{ warmStands\(\);/);
 });
 

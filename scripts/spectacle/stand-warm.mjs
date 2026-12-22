@@ -12,6 +12,7 @@
 // A character not warmed here works it out in the show's lead exactly as before (the picture is the same either way).
 import { letters, showing, busyMs, seatMode, decodeOnce, leadV16On } from "./player.mjs";
 import { figureGeom, standIn, nameBitmap, hasStand, hitSpec, idle, fontSpecs, fitWarmSizes, fitWarmStep } from "./intro-kit.mjs";
+import { drawnOn, drawnSoon } from "./anime-hit.mjs";
 import { INTRO } from "./intro-layout.mjs";
 import { introComposition } from "./intro-layout.mjs";
 import { recordOf } from "./adapter.mjs";
@@ -118,22 +119,24 @@ async function warmOne(url, I) {
     if (busy()) return;
     const W = document.documentElement.clientWidth || innerWidth, H = document.documentElement.clientHeight || innerHeight;
     const g = timed(url, "geom", () => figureGeom(pic, W, H, introComposition("cut-in", W, H, { quote: false })));
-    if (g.kind !== "cut") { done.add(url); return; }                     // a framed portrait: no figure, no stand-in
+    const big = drawnOn(I);                                              // the drawn cut (anime-hit.mjs): a finer stand-in, a framed portrait too
+    if (g.kind !== "cut" && !big) { done.add(url); return; }             // a framed portrait: no figure, no stand-in
     nameBitmap(pic, url);
-    if (hasStand(pic, g)) { done.add(url); return; }
+    if (hasStand(pic, g, big)) { done.add(url); return; }
     await idle();
     if (busy()) return;
-    const c = timed(url, "standIn", () => standIn("stand-warm", pic, g));
+    const c = timed(url, "standIn", () => standIn("stand-warm", pic, g, { big }));
     if (!c) return;
     let n = 0;
     const before = letrDone(I);
-    try { n = timed(url, "warmFor(queue)", () => I.warmFor?.({ ...hitSpec("stand-warm"), subject: c }) ?? 0); } catch { n = 0; }   // LETR's figure (its own idle moment)
+    try { n = timed(url, "warmFor(queue)", () => I.warmFor?.({ ...hitSpec("stand-warm", undefined, null, I), subject: c }) ?? 0); } catch { n = 0; }   // LETR's figure (its own idle moment)
     if (!n) { done.add(url); return; }                                     // impact frames off on this seat
     // LETR works the queued pieces out in its OWN idle callbacks (timeout 250 ms), which this file cannot hold back when a
     // show comes: wait until they are done before the next piece, so at most this picture's few pieces are ever pending
     // (measured: with 3-4 pictures queued at once, a show asked for then got LETR's backlog in its lead)
     await letrDrained(I, before + n);
     if (busy()) return;
+    if (big) { done.add(url); return; }                                    // the drawn cut needs no other art of it, and is not painted ahead
     // lead v14: in steps (LETR 1.9.30 `{ steps: true }`: a stepper), so a show asked for meanwhile waits at most one ~2 ms
     // step; an older LETR does it in the call, as before
     let w = null;
@@ -203,6 +206,7 @@ export function warmStands({ max = WARM_MAX } = {}) {
       if (off || seatMode() !== "full" || reducedMotion()) return "skip";
       const I = letters()?.impact;
       if (!I?.warmFor) return "no-letters";
+      for (let i = 0; i < 40 && drawnSoon(I); i++) await new Promise((r) => setTimeout(r, 500));   // LETR's shaders decide which stand-in is asked for
       for (const url of warmList(candidates(), done, max)) {
         for (let i = 0; i < 40 && busy(); i++) await new Promise((r) => setTimeout(r, 500));
         if (busy()) return "busy";

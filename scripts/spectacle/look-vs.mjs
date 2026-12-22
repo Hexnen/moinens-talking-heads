@@ -22,6 +22,8 @@ import { MODULE_ID, EDGE } from "../constants.mjs";
 import { normalizeTimeline } from "./timeline.mjs";
 import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake-budget.mjs";
 import { impactAhead, adoptLayer, callBeforeStart } from "./impact-ahead.mjs";
+import { drawnOn, drawnClash, bendShow, cutMs, CLASH_CUT } from "./anime-hit.mjs";
+import { standIn, nameBitmap } from "./stand-in.mjs";
 import { TEAR, sideCast, sideSlots, tearPoints, tearX, vsBeats, vsSurges, SURGE, lengthShare, nameSizes, safeAccent, settleBoxes, stripMode, stripCast, stripBands, STRIP_MAX, STRIP_EYES, bandSource, bandCut, mysteryEyes, EYE_GUIDE, rng, STRIP_BAND_MIN, isCrowd, cellFit, cellCaptionSize, crowdVsPlace, picChin, leadCapWidth } from "./vs-layout.mjs";
 
 const SIDE = {
@@ -111,6 +113,17 @@ function silhouette(w, h, side) {
   return c;
 }
 
+/** What of a picture a figure of height boxH shows, and how wide it stands: { kind, sx, sy, sw, sh, w, h }. */
+function figureCut(pic, boxH) {
+  const kind = !pic?.bitmap ? "sil" : analyse(pic.bitmap).alpha ? "cut" : "frame";
+  // source rect: cut-outs lose their empty top, full frames are cropped to at most 0.78 : 1 around the middle
+  let sx = 0, sy = 0, sw = pic?.w ?? 600, sh = pic?.h ?? 900;
+  if (kind === "cut") { sy = Math.floor(analyse(pic.bitmap).top * sh); sh -= sy; }
+  if (kind === "frame" && sw / sh > 0.78) { const nw = Math.round(sh * 0.78); sx = Math.round((sw - nw) / 2); sw = nw; }
+  if (kind === "sil") { sw = 600; sh = 860; }
+  return { kind, sx, sy, sw, sh, w: (boxH * sw) / sh, h: boxH };
+}
+
 /**
  * The figure's canvas, drawn once: cut-out = duplicate in the accent + ink outline + the picture; full frame = the
  * picture cropped to a portrait window with soft sides and top (EDGE.frameSide / frameTop, like the busts); no picture
@@ -119,13 +132,7 @@ function silhouette(w, h, side) {
  */
 function figure(pic, boxH, side, back, dpr, used = null) {
   const s = SIDE[side];
-  const kind = !pic?.bitmap ? "sil" : analyse(pic.bitmap).alpha ? "cut" : "frame";
-  // source rect: cut-outs lose their empty top, full frames are cropped to at most 0.78 : 1 around the middle
-  let sx = 0, sy = 0, sw = pic?.w ?? 600, sh = pic?.h ?? 900;
-  if (kind === "cut") { sy = Math.floor(analyse(pic.bitmap).top * sh); sh -= sy; }
-  if (kind === "frame" && sw / sh > 0.78) { const nw = Math.round(sh * 0.78); sx = Math.round((sw - nw) / 2); sw = nw; }
-  if (kind === "sil") { sw = 600; sh = 860; }
-  const h = boxH, w = (boxH * sw) / sh;
+  const { kind, sx, sy, sw, sh, w, h } = figureCut(pic, boxH);
   const t = kind === "cut" ? Math.max(3, h * 0.011) : 0;                // outline, CSS px
   const dup = kind === "cut" ? { x: (side === "heroes" ? -1 : 1) * h * 0.016, y: h * 0.012 } : { x: 0, y: 0 };
   const padX = t + Math.abs(dup.x) + 2, padT = t + Math.abs(dup.y) + 2;
@@ -558,9 +565,53 @@ function vsWordOpts(place, seed, tl, reduced) {
 }
 /** The impact frame's subject box round "VS" (window px) and its spec (without parent / blowAt). */
 const vsAnchor = (place) => ({ x: place.midX - place.size * 0.75, y: place.midY - place.size * 0.55, w: place.size * 1.5, h: place.size * 1.1 });
-const vsImpact = (seed) => ({ kind: "hit", magnitude: 1.2, seed: `vs:${seed}`, tone: "hero",
+const oldImpact = (seed) => ({ kind: "hit", magnitude: 1.2, seed: `vs:${seed}`, tone: "hero",
   frames: [{ type: "lines", ticks: 2 }, { type: "pop", ticks: 2 }, { type: "ring", ticks: 3 }, { type: "dots", ticks: 2 }, { type: "fade", ticks: 3 }],
   hitstop: false, punch: false, figures: false });
+
+/** The clash's call: the drawn cut where LETR can (anime-hit.mjs), the figures of both sides in it; else the frames above. */
+const vsImpact = (seed, I, payload, W, H, picture) => (drawnOn(I) ? { ...drawnClash(`vs:${seed}`), also: vsFigures(payload, W, H, picture) } : oldImpact(seed));
+/** The pictures the drawn clash shows: the front rows', or the eye strips' (their own strip, else the eye frame's picture). */
+const clashPictures = (payload, names) => ["heroes", "foes"].flatMap((side) => (names ? sideCast(payload.sides[side], payload.more?.[side]).front.map((c) => c?.img)
+  : payload.sides[side].slice(0, STRIP_MAX.cols).flatMap((c) => [c?.strip, c?.eyes ? c?.img : null]))).filter(Boolean);
+export const CLASH_FIGS = 8;   // LETR draws at most as many
+/** The figures of the clash as LETR stand-ins (window px), the leads first, then side by side: the front rows as they stand
+ *  (names on), else the eye strips. picture(url) = a warm picture or null; one still loading is left out (a missing one is
+ *  the silhouette the show has too). */
+export function clashFigures(payload, W, H, picture) {
+  const out = { heroes: [], foes: [] };
+  const names = showNames(payload);
+  const mode = names ? null : stripMode(payload.sides.heroes.length, payload.sides.foes.length);
+  const cast = names ? null : { heroes: stripCast(payload.sides.heroes, payload.more?.heroes, mode), foes: stripCast(payload.sides.foes, payload.more?.foes, mode) };
+  for (const side of ["heroes", "foes"]) {
+    if (names) {
+      const c = sideCast(payload.sides[side], payload.more?.[side]);
+      for (const q of sideSlots(c.front.length, c.back.length, side, W, H, { plus: c.plus })) {
+        const card = q.row === "front" && !q.cell ? c.front[q.i] : null;
+        if (!card) continue;
+        const pic = wantsPicture(card.img) ? picture(card.img) : null;
+        if (!pic?.bitmap && wantsPicture(card.img)) continue;
+        nameBitmap(pic, card.img);
+        const g = figureCut(pic, q.h);
+        out[side][q.i] = { pic, g: { ...g, x: q.cx - g.w / 2, y: q.bottom - q.h, ...(pic ? {} : { paint: (w, h) => silhouette(w, h, side), paintKey: `vs:${side}:${q.i}` }) } };
+      }
+    } else {
+      for (const b of stripBands(cast.heroes.shown.length, cast.foes.shown.length, mode, W, H)) {
+        if (b.side !== side) continue;
+        const card = cast[side].shown[b.i], accent = safeAccent(card.color) || SIDE[side].accent;
+        const strip = wantsPicture(card.strip) ? picture(card.strip) : null, own = card.eyes && wantsPicture(card.img) ? picture(card.img) : null;
+        out[side][b.i] = { pic: null, g: { kind: "band", x: b.x, y: b.y, w: b.w, h: b.h, paintKey: `band:${side}:${b.i}:${card.strip ?? ""}:${card.img ?? ""}:${JSON.stringify(card.eyes ?? null)}:${accent}:${strip ? 1 : 0}${own ? 1 : 0}`,
+          paint: (w) => bandCanvas(strip, own, card.eyes, b.w, b.h, side, w / b.w, `${side}:${b.i}`, accent).canvas } };
+      }
+    }
+  }
+  const all = [], n = Math.max(out.heroes.length, out.foes.length);
+  for (let i = 0; i < n; i++) for (const side of ["heroes", "foes"]) if (out[side][i]) all.push(out[side][i]);
+  const seen = new Set();                                                   // the same picture twice in one clash: two stand-ins
+  for (const [i, f] of all.entries()) { const k = f.pic?.bitmap; if (k && seen.has(k)) f.g.slot = i; seen.add(k); }
+  return all.slice(0, CLASH_FIGS);
+}
+const vsFigures = (payload, W, H, picture) => clashFigures(payload, W, H, picture).map(({ pic, g }) => standIn("vs", pic, g, { big: true })).filter(Boolean);
 
 /* LETR work done in the lead (wave 1 perf P4): the mount paid L.measure (1.7 ms) and L.impact.play (7.9 ms, 5 of them
    the raster read-back of its first drawing) in its one task, then the impact's drawings were painted and rastered in the
@@ -583,7 +634,7 @@ const ahead = impactAhead();
 const aheadKey = (W, H, place) => `${W}x${H}|${Math.round(place.midX)},${Math.round(place.midY)}|${Math.round(place.size)}`;
 
 /** "VS": LETR lettering + a non-scene impact frame at the clash, or CSS lettering without LETR. Returns handles. */
-function clashVs(ctx, fx, letters, place, seed) {
+function clashVs(ctx, cam, fx, letters, place, seed) {
   const { timeline: tl, reduced, offsetMs, startPage } = ctx;
   const L = ctx.letters, C = tl.clashMs, X = tl.exitMs;
   const { midX, midY, size: vsSize } = place;
@@ -614,18 +665,21 @@ function clashVs(ctx, fx, letters, place, seed) {
   const I = L?.impact;
   const W = ctx.root.clientWidth || innerWidth, H = ctx.root.clientHeight || innerHeight;
   const pre = ahead.take(ctx.root?.dataset?.show, aheadKey(W, H, place), startPage + C);
+  let hit = null;
   if (pre && !reduced && offsetMs < C + 200) {
-    handles.push(pre.handle);
+    handles.push(hit = pre.handle);
     adoptLayer(pre.layer, fx);                                  // the impact's own layer moves into this show's fx
   } else {
     if (pre) { try { pre.handle.stop?.(); } catch { /* gone */ } }
     if (I?.play && !reduced && offsetMs < C + 200) {
       try {
-        const h = I.play({ ...vsImpact(seed), subject: anchor, parent: fx, blowAt: startPage + C });
-        if (h) handles.push(h);
+        const h = I.play({ ...vsImpact(seed, I, ctx.payload, W, H, (u) => picOf(ctx, u)), subject: anchor, parent: fx, blowAt: startPage + C });
+        if (h) handles.push(hit = h);
       } catch (e) { console.warn(`${MODULE_ID} | VS impact`, e); }
     }
   }
+  // the drawn cut's wave: both sides give round the clash once the last drawing has gone ("VS" itself stands)
+  if (hit && cam) handles.push(bendShow(ctx.root, [cam], { at: { x: midX, y: midY }, W, H, from: startPage + C + cutMs(CLASH_CUT), hit }));
   return handles;
 }
 
@@ -941,7 +995,7 @@ function mountFigures(ctx, W, H, dpr, seed, used) {
     camPush(cam, W, H, place, tl, offsetMs);
     surgeKicks(stage, letters, place, W, H, surges, offsetMs);
   }
-  const handles = clashVs(ctx, fx, letters, place, seed);
+  const handles = clashVs(ctx, cam, fx, letters, place, seed);
   if (waiting.length) handles.push(lateFigures(ctx, waiting, reduced, Math.max(0, tl.exitMs - offsetMs)));
   return handles;
 }
@@ -1105,7 +1159,7 @@ function mountStrips(ctx, W, H, dpr, seed) {
     camPush(cam, W, H, place, tl, offsetMs);
     surgeKicks(stage, letters, place, W, H, surges, offsetMs);
   }
-  const handles = clashVs(ctx, fx, letters, place, seed);
+  const handles = clashVs(ctx, cam, fx, letters, place, seed);
   if (waiting.length) handles.push(lateFill(waiting, reduced, Math.max(0, tl.exitMs - offsetMs)));
   return handles;
 }
@@ -1148,7 +1202,8 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const late = () => performance.now() > startPage - 250;  // a cold bake can take ~100 ms on a slow seat: never bake into the start, the mount bakes what is left
   const W = document.documentElement.clientWidth || innerWidth, H = document.documentElement.clientHeight || innerHeight;
   const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
-  const load = async (url) => (!url || /\.svg([?#]|$)/i.test(url) ? null : await warm(url));
+  const got = new Map();                                                   // the pictures loaded so far (the clash's figures)
+  const load = async (url) => { if (!url || /\.svg([?#]|$)/i.test(url)) return null; const pic = await warm(url); if (pic) got.set(url, pic); return pic; };
   if (!payload?.sides) return;
   const names = showNames(payload);
   const seed = String(payload.id ?? showId ?? "vs");
@@ -1161,12 +1216,14 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   }
   const place = vsPlace(payload, W, H, names, (url) => leadPics.get(url) ?? null);
   const tl = normalizeTimeline(vsBeats(tableMs, reduced), tableMs, reduced);
+  // the drawn clash shows everybody: their pictures are asked for now (the bakes below ask for the same ones), not waited for
+  if (!reduced && drawnOn(L?.impact)) for (const url of clashPictures(payload, names)) load(url).catch(() => {});
   if (L?.play) {
     await idle();
     if (late()) return;
     contactOf(L, vsWordOpts(place, seed, tl, reduced));
     const I = L.impact;
-    if (I?.play && !reduced) callBeforeStart(startPage, () => ahead.call(showId, I, { ...vsImpact(seed), subject: vsAnchor(place) }, { key: aheadKey(W, H, place), blowAt: startPage + tl.clashMs }));
+    if (I?.play && !reduced) callBeforeStart(startPage, () => ahead.call(showId, I, { ...vsImpact(seed, I, payload, W, H, (u) => got.get(u) ?? null), subject: vsAnchor(place) }, { key: aheadKey(W, H, place), blowAt: startPage + tl.clashMs }));
   }
   const panelSpecs = [];
   for (const side of ["heroes", "foes"]) {

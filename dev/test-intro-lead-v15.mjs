@@ -48,7 +48,7 @@ await test("the stand-in rehearsal and the shows go through hitSpec (so they all
   const kit = readFileSync(new URL("../scripts/spectacle/intro-kit.mjs", import.meta.url), "utf8");
   assert.match(sw, /I\.prepare\(\{ \.\.\.hitSpec\("stand-warm"\), subject: c \}, \{ steps: true \}\)/);
   assert.match(li, /const spec = \{ \.\.\.hitSpec\(/);
-  assert.match(kit, /I\.play\(\{ \.\.\.hitSpec\(seed, impact, colors\)/);
+  assert.match(kit, /I\.play\(\{ \.\.\.hitSpec\(seed, impact, colors, I\)/);
 });
 
 await test("LETR (the module's engine copy) knows paint: \"gpu\" (1.9.31+)", async () => {

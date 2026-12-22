@@ -81,7 +81,7 @@ await test("source pins: a premount (over 100 ms ahead) splits the rumble words 
   assert.match(s, /const split = !!ctx\.premount && ctx\.startPage - performance\.now\(\) > 100;/);
   assert.match(s, /drainAnimations\(\{ deadline: ctx\.startPage - 12, alive: \(\) => root\.isConnected, defer: true \}\)/);
   assert.match(s, /if \(later\) afterFrames\(2, \(\) => \{ if \(gone \|\| !root\.isConnected\) return;/);
-  assert.match(s, /if \(split\) return \{ handles: \[\.\.\.\(hit \? \[hit\] : \[\]\), \.\.\.\(lay\.handles \?\? \[\]\)\], later: \(\) => rumble\(ctx, S, lay, seed\) \};/);
+  assert.match(s, /if \(split\) return \{ handles: \[\.\.\.\(hit \? \[hit, wave\] : \[\]\), \.\.\.\(lay\.handles \?\? \[\]\)\], later: \(\) => rumble\(ctx, S, lay, seed\) \};/);
   assert.match(s, /destroy\(\) \{\s*gone = true;/);
 });
 
