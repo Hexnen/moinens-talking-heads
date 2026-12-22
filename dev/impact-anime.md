@@ -14,4 +14,5 @@ portraits as the figures, and a wave of their own, because the show is a screen 
 - **The wave.** `bendShow`: an SVG displacement filter on the show's layers for 460 ms after the last drawing: a ring runs out from
   the blow. The window's rim is held still, or the map would show behind a bent edge. The "VS" word and rumble words do not bend.
 - **Cost.** Figures are worked out at 640 px in LETR's idle steps during the lead (stand-warm does the likely ones after the page loads).
+  The wave's two pictures are made there too, in ~1 ms steps (`aheadWave`): made in the first show's mount they took 5 of its 10-15 ms and cost a frame.
 - Checks: `dev/test-anime-hit.mjs`.

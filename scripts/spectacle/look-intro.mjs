@@ -30,7 +30,7 @@ import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface
   ahead, menace, menaceOpts, figureTones, standIn, standAt, nameBitmap, showClock, deferAnimations, drainAnimations, rumbleWords, silhouette, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, afterFrames, HIT_HOUSE,
   fitWarmSizes, fitWarmStep, fitScalesOf, liftMount, landMount } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
-import { drawnOn, bendShow, cutMs, HIT_CUT } from "./anime-hit.mjs";
+import { drawnOn, bendShow, cutMs, HIT_CUT, aheadWave } from "./anime-hit.mjs";
 import { runSteps, idleStep } from "./stand-warm.mjs";
 import { leadV16On } from "./player.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
@@ -284,6 +284,7 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
     if (fig) standAt(fig, V.standGeom ? V.standGeom(g, W, H, comp) : g);   // one stand-in serves every box: this show's
     ahead.call(showId, I, spec, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
   });
+  await aheadWave(I, late);
 }
 
 export const comicIntro = {

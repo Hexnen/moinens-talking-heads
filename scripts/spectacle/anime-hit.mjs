@@ -11,6 +11,7 @@
 //
 // Only with an engine that says it can (I.can.above), whose card is ready, on a seat that plays full impacts. Everywhere else
 // the looks call exactly what they called before (the old frames, or none).
+import { bakeIdle } from "./bake-budget.mjs";
 export const TICK = 1000 / 24;
 export const DETAIL = 640;
 /** Does the hand-drawn cut play on this seat now? */
@@ -48,17 +49,25 @@ export function waveAt(t, W, H, amp = 1) {
   return { r, a: Math.min(104 * U * amp * (1 - s), r * WAVE.wide / WAVE.at * 0.36), half: r / WAVE.at };
 }
 let map = null;   // the ring as a picture: red = to the right, green = down, 128 = nothing (made once per page)
-function ringMap() {
-  if (map) return map;
-  const n = WAVE.size, c = document.createElement("canvas"); c.width = c.height = n;
-  const x = c.getContext("2d", { willReadFrequently: true }), im = x.createImageData(n, n);
-  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k += 4) {
+let ring = null;  // the ring half made: { im, j (rows done) }
+const RING_ROWS = 64;
+/** A few more rows of the ring (about 1 ms), the last call makes its picture. -> is there more to do? */
+function ringStep() {
+  if (map) return false;
+  const n = WAVE.size, im = (ring ??= { im: new ImageData(n, n), j: 0 }).im, to = Math.min(n, ring.j + RING_ROWS);
+  if (ring.j >= n) {
+    const c = document.createElement("canvas"); c.width = c.height = n;
+    c.getContext("2d", { willReadFrequently: true }).putImageData(im, 0, 0); map = c.toDataURL("image/png"); c.width = 0; ring = null;
+    return false;
+  }
+  for (let j = ring.j, k = j * n * 4; j < to; j++) for (let i = 0; i < n; i++, k += 4) {
     const u = (i + 0.5) / n * 2 - 1, v = (j + 0.5) / n * 2 - 1, q = Math.hypot(u, v), a = q < 1 ? ringAt(q) / Math.max(q, 1e-3) : 0;
     im.data[k] = Math.round(127.5 + 127 * u * a); im.data[k + 1] = Math.round(127.5 + 127 * v * a); im.data[k + 2] = 128; im.data[k + 3] = 255;
   }
-  x.putImageData(im, 0, 0); map = c.toDataURL("image/png"); c.width = 0;
-  return map;
+  ring.j = to;
+  return true;
 }
+function ringMap() { while (ringStep()); return map; }
 let rim = null;   // the window's edges held still (grey = nothing, over the ring): a bent edge would show the map behind the show
 function rimMap() {
   if (rim) return rim;
@@ -70,6 +79,17 @@ function rimMap() {
   }
   x.putImageData(im, 0, 0); rim = c.toDataURL("image/png"); c.width = 0;
   return rim;
+}
+const idle = bakeIdle();
+/** The wave's two pictures made ahead, one short step per idle slot, until `stop()` (stand-warm after the page loads; for a show
+ *  right after the load, the looks' prepare, last): made by the first show's mount they were 5 of its 10-15 ms, a dropped frame. */
+export async function aheadWave(I, stop = () => false) {
+  if (!drawnOn(I)) return;
+  for (let more = true; more;) {
+    await idle();
+    if (stop()) return;
+    try { more = ringStep(); if (!more) rimMap(); } catch { return; /* the mount tries again */ }
+  }
 }
 const SVG = "http://www.w3.org/2000/svg";
 let seq = 0;
