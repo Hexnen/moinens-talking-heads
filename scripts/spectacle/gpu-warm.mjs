@@ -18,9 +18,10 @@ import { normalizeTimeline } from "./timeline.mjs";
 import { lookOf, letters, showing, busyMs, seatMode } from "./player.mjs";
 import { edgeFade, reducedMotion } from "../constants.mjs";
 import { sleep } from "../util.mjs";
+import { drawnSoon } from "./anime-hit.mjs";
 
 export const WARM_KEY = "mth.gpuWarm";
-export const WARM_VERSION = 5;                      // + the press variant's draws (plates, the graded sheet); v12: + the super variant's draws (planes, light canvases); v11: + the collage variant's draws; v10: the smear gradient, the cast shadow, the sheen clip, the shared impact; bump when the looks gain new kinds of draws: every seat rehearses again
+export const WARM_VERSION = 6;                      // 6: + the hand-drawn hit and its wave (anime-hit.mjs); 5: + the press variant's draws (plates, the graded sheet); v12: + the super variant's draws (planes, light canvases); v11: + the collage variant's draws; v10: the smear gradient, the cast shadow, the sheen clip, the shared impact; bump when the looks gain new kinds of draws: every seat rehearses again
 export const WARM_VARIANTS = Object.freeze(["cut-in", "drop", "smash", "page", "collage", "super", "press"]);
 export const WARM_MS = 2500;                        // each rehearsal's length (the shortest intro: the same draws, sooner)
 export const CLASH_GAP = 1100;                      // ms between two rehearsals' blows (LETR's flash window is 1000 ms)
@@ -158,6 +159,7 @@ export async function warmAfterLoad({ delay = 1500 } = {}) {
     await sleep(delay);
     try { await document.fonts?.ready; } catch { /* */ }
     for (let i = 0; i < 40 && (busyMs() > 0 || showing() || !canvas?.ready); i++) await sleep(500);
+    for (let i = 0; i < 40 && drawnSoon(letters()?.impact); i++) await sleep(500);   // LETR's shaders: the rehearsal draws the hit the shows will
     if (busyMs() > 0 || showing()) return "busy";
     const ok = await rehearse({ abort: () => showing() || busyMs() > 0 });
     if (ok) writeStored(sig);

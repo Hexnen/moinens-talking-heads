@@ -67,7 +67,7 @@ await test("stand-warm asks LETR for steps (warm and rehearsal), stops on busy, 
 
 await test("the intro's lead warms its subject in steps and drops it when the start comes first", () => {
   const s = src("look-intro.mjs");
-  assert.match(s, /I\.warm\?\.\(spec\.subject, \{ steps: true \}\)/);
+  assert.match(s, /I\.warm\?\.\(fig, \{ steps: true \}\)/);
   assert.match(s, /await runSteps\(w, \{ stop: gone, slot: idleStep \}\)/);
 });
 

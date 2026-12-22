@@ -26,10 +26,11 @@ import { normalizeTimeline } from "./timeline.mjs";
 import { introPalette, separatePanel, introText, introComposition, ribbonAt, variantBeats, wordColors, impactColors } from "./intro-layout.mjs";
 import { scoreOf } from "./intro-score.mjs";
 import { playable } from "./intro-variants.mjs";
-import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, hitKey, hitPoint,
-  ahead, menace, menaceOpts, figureTones, standIn, standAt, nameBitmap, showClock, deferAnimations, drainAnimations, rumbleWords, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, afterFrames, HIT_HOUSE,
+import { el, picOf, probeOn, figureGeom, figureCanvas, surfaceStep, claimSurface, releaseSurfaces, titleHit, titleBoxAhead, hitSpec, struckBy, hitKey, hitPoint,
+  ahead, menace, menaceOpts, figureTones, standIn, standAt, nameBitmap, showClock, deferAnimations, drainAnimations, rumbleWords, silhouette, wordBox, wordBoxes, wordSpots, figureCover, faceZone, alphaOf, fontSpecs, idle, drop, afterFrames, HIT_HOUSE,
   fitWarmSizes, fitWarmStep, fitScalesOf, liftMount, landMount } from "./intro-kit.mjs";
 import { callBeforeStart } from "./impact-ahead.mjs";
+import { drawnOn, bendShow, cutMs, HIT_CUT } from "./anime-hit.mjs";
 import { runSteps, idleStep } from "./stand-warm.mjs";
 import { leadV16On } from "./player.mjs";
 import { cutIn } from "./intro-v-cutin.mjs";
@@ -88,9 +89,19 @@ function mountIntro(ctx, W, H, dpr, seed, split = false) {
   let lay;
   try { lay = V.mount(ctx, S) ?? {}; } finally { if (lift) landMount(root); }
   // v10 (critique A3): the struck figure is LETR's subject (the stand-in prepare made, or made now)
-  const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic)), standIn(seed, pic, V.standGeom ? V.standGeom(g, W, H, comp) : g)) : null;
-  if (split) return { handles: [...(hit ? [hit] : []), ...(lay.handles ?? [])], later: () => rumble(ctx, S, lay, seed) };
-  return [...(hit ? [hit] : []), ...rumble(ctx, S, lay, seed), ...(lay.handles ?? [])];
+  const hit = lay.titleBox ? titleHit(ctx, fx, hitBox(V, comp, g, lay.titleBox, W, H), seed, W, H, V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic)), struck(seed, pic, V, g, W, H, comp, pal, ctx.letters?.impact)) : null;
+  // the drawn cut's wave: the composition gives round the blow once the last drawing has gone (the LETR words stay as they are)
+  const b = hit ? hitBox(V, comp, g, lay.titleBox, W, H) : null;
+  const wave = hit ? bendShow(root, over.childElementCount ? [cam, over] : [cam], { at: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, W, H, from: ctx.startPage + tl.clashMs + cutMs(HIT_CUT), hit }) : null;
+  if (split) return { handles: [...(hit ? [hit, wave] : []), ...(lay.handles ?? [])], later: () => rumble(ctx, S, lay, seed) };
+  return [...(hit ? [hit, wave] : []), ...rumble(ctx, S, lay, seed), ...(lay.handles ?? [])];
+}
+/** The struck figure for LETR (stand-in.mjs), or null (the anchor box is the subject). Where the drawn cut plays, a framed
+ *  portrait and the silhouette of a missing picture are figures too. */
+function struck(showId, pic, V, g, W, H, comp, pal, I) {
+  const at = V.standGeom ? V.standGeom(g, W, H, comp) : g;
+  if (!drawnOn(I)) return standIn(showId, pic, at);
+  return standIn(showId, pic, pic?.bitmap ? at : { ...at, paint: (w, h) => silhouette(w, h, pal.accent), paintKey: `sil:${pal.accent}` }, { big: true });
 }
 /** The impact's anchor: a small box at the variant's point (comp.hit), held inside the window's middle. */
 const hitBox = (V, comp, g, titleBox, W, H) => { const p = comp.hit ? comp.hit(g, titleBox) : { x: titleBox.x + titleBox.w / 2, y: titleBox.y + titleBox.h / 2 }; return hitPoint(p.x, p.y, W, H, V.hitBox); };
@@ -252,23 +263,25 @@ async function prepare(payload, { warm, startPage = Infinity, letters: L = null,
   const box = hitBox(V, comp, g, titleBoxAhead(W, H, ribbonAt(W, H, comp.ribbon), comp.text(g), main, kicker, { letters: V.letters }), W, H);
   await idle();
   if (gone()) return;
-  const spec = { ...hitSpec(String(showId), V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic))), subject: standIn(String(showId), pic, V.standGeom ? V.standGeom(g, W, H, comp) : g) ?? box };
+  const fig = struck(String(showId), pic, V, g, W, H, comp, pal, I);
+  const spec = { ...hitSpec(String(showId), V.impact ?? HIT_HOUSE, impactColors(V.id, pal, figureTones(pic)), I), ...struckBy(fig, box) };
   // LETR's figure (warmFor: one piece in LETR's idle moment), then its own-colour art that the shadow frame shows
   // (I.warm: its picture's pixels, a slot of its own); both are kept with the stand-in, which is kept per figure. Their
   // read-backs of the (GPU) stand-in land here, in idle slots, not in LETR's first drawing ahead
-  if (spec.subject !== box) {
+  if (fig) {
     try { I.warmFor?.(spec); } catch { /* the play works it out */ }
     await idle();
     if (gone()) return;
+    // (the drawn cut shows no such art: its one picture is warmFor's)
     // lead v14 (dev/intro-perf-lead-v14.md): in ~2 ms steps, one per idle slot (LETR 1.9.30 `{ steps: true }`; kept when done,
     // dropped half done when the start comes first: the play works it out); an older LETR does it in the call, as before
     let w = null;
-    try { w = I.warm?.(spec.subject, { steps: true }); } catch { /* the shadow frame works it out */ }
+    if (!spec.above) try { w = I.warm?.(fig, { steps: true }); } catch { /* the shadow frame works it out */ }
     await runSteps(w, { stop: gone, slot: idleStep });
     await idle();
   }
   callBeforeStart(startPage, () => {
-    if (spec.subject !== box) standAt(spec.subject, V.standGeom ? V.standGeom(g, W, H, comp) : g);   // one stand-in serves every box: this show's
+    if (fig) standAt(fig, V.standGeom ? V.standGeom(g, W, H, comp) : g);   // one stand-in serves every box: this show's
     ahead.call(showId, I, spec, { key: hitKey(W, H, box), blowAt: startPage + tl.clashMs });
   });
 }

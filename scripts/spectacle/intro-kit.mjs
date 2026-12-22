@@ -14,6 +14,7 @@ import { MODULE_ID } from "../constants.mjs";
 import { bakeBudget, bakeOwners, bakeIdle, stripeRows, stripeStep } from "./bake-budget.mjs";
 import { analyse, grown, profile } from "./look-vs.mjs";
 import { impactAhead, adoptLayer } from "./impact-ahead.mjs";
+import { drawnOn, drawnHit } from "./anime-hit.mjs";
 import { suggestHex } from "../shared/color/index.mjs";
 import { INTRO, fitTitle, fitKicker, kickLeft, fitQuote, placeBalloonSide, balloonShape, balloonTail, faceFromPixels, eyeLineFromPixels } from "./intro-layout.mjs";
 
@@ -577,7 +578,9 @@ export const HIT_HOUSE = IMPACT;
 /** How long the intro's own motion stands still at the contact (ms): under the two full-field drawings (3 ticks of 41.7 ms)
  *  and one more frame of the scene, so the held picture is SEEN before the release (anime hit-stop: 3-6 frames). */
 export const HITSTOP = 150;
-export const hitSpec = (seed, impact = IMPACT, colors = null) => ({ kind: impact.kind ?? "hit", magnitude: impact.magnitude ?? 1.0, seed: `intro:${seed}`, tone: impact.tone ?? "hero",
+/** The title hit's call. `I` = LETR's impact API: where it can (anime-hit.mjs drawnOn) the hit is the drawn cut along the same
+ *  direction; without it, with an older engine or on a calm seat, the frames above. */
+export const hitSpec = (seed, impact = IMPACT, colors = null, I = null) => (drawnOn(I) ? drawnHit(`intro:${seed}`, impact.dir) : { kind: impact.kind ?? "hit", magnitude: impact.magnitude ?? 1.0, seed: `intro:${seed}`, tone: impact.tone ?? "hero",
   frames: impact.frames.map((f) => ({ ...f })), ...(Number.isFinite(impact.dir) ? { dir: impact.dir } : {}), ...(Array.isArray(colors) && colors.length === 2 ? { colors: [...colors] } : {}),
   hitstop: false, punch: false, figures: false, ...(letrPaint() ? { paint: letrPaint() } : {}) });
 /** Lead v15 (dev/intro-perf-lead-v15.md): the intro's impact drawings go to the graphics card (LETR 1.9.31 `paint: "gpu"`): no
@@ -611,59 +614,14 @@ export function hitPoint(x, y, W, H, { side = 0.11, mx = 0.2, my = 0.24 } = {}) 
 /** The early call's key: the window and the anchor box rounded to 2 px (fonts that came late move it: no match). */
 export const hitKey = (W, H, box) => `${W}x${H}|${[box.x, box.y, box.w, box.h].map((v) => Math.round(v / 2)).join(",")}`;
 export const ahead = impactAhead();
-/* The struck figure for LETR: a hidden canvas of the pose (at most 256 px: LETR reads no more) at the figure's rest box in
-   window px, in a hidden fixed host on the body. LETR reads its picture for the silhouette and its box for the place.
-   intro-perf v10 (dev/intro-perf-v10.md): it stays a plain (GPU) canvas, drawn as before: LETR's drawings that copy it
-   (the shadow frame's 24 enlarged outlines) then stay on the GPU too. A SOFTWARE stand-in was tried: no read-back waits,
-   but it moved LETR's shadow drawing to the CPU (a steady 16-17 ms raster in the lead). The read-backs of it happen in
-   the prepare's idle slots instead (look-intro: I.warmFor, I.warm), early and once per kept stand-in.
-   It is KEPT per picture and rest box (standKey), not per show: LETR keeps the art it works out per picture element, so
-   the next show of the same figure in the same window reads nothing again. At most STAND_MAX are kept (oldest out).
-   Lead LETR (dev/intro-perf-lead-letr.md): the stand-in's PIXELS depend only on the picture, its crop and the canvas size
-   (the long side is always 256, the box keeps the crop's aspect), never on the box's place: the key holds only those, and
-   a kept stand-in is moved to the box asked for (standAt). So one stand-in (and LETR's art of it, 25-45 ms of pixel work
-   on a real pose) serves every variant and window size, and stand-warm.mjs can make it at world load. A picture named
-   with nameBitmap(pic, url) is keyed by its url, so the same file decoded again (cache trimmed) still finds it. */
-const STAND_MAX = 12;
-const stands = new Map();   // standKey -> host (insertion order = age)
-const bitmapIds = new WeakMap();
-const bitmapUrls = new WeakMap();
-let bitmapSeq = 0;
-/** The picture `pic` was decoded from `url` (decoding is deterministic: the same file gives the same pixels). */
-export const nameBitmap = (pic, url) => { if (pic?.bitmap && typeof url === "string" && url) bitmapUrls.set(pic.bitmap, url); };
-const standSize = (g) => { const k = Math.min(1, 256 / Math.max(1, g.w, g.h)); return [Math.max(2, Math.round(g.w * k)), Math.max(2, Math.round(g.h * k))]; };
-export const standKey = (pic, g) => {
-  let id = bitmapUrls.has(pic.bitmap) ? `u:${bitmapUrls.get(pic.bitmap)}` : bitmapIds.get(pic.bitmap);
-  if (!id) { id = ++bitmapSeq; bitmapIds.set(pic.bitmap, id); }
-  return `${id}|${[g.sx, g.sy, g.sw, g.sh].map((v) => Math.round(v * 4) / 4).join(",")}|${standSize(g).join("x")}`;
+export { nameBitmap, standKey, standAt, hasStand, standIn } from "./stand-in.mjs";   // the struck figure for LETR
+/** Whom the hit strikes, for LETR's call: the stand-in; a framed portrait (stand-in.mjs mthPanel) is a panel that takes part
+ *  and stays flat (a struck body bends), the blow lands on it where a face is (the light falls there); without either the anchor. */
+export const struckBy = (stand, anchor) => {
+  if (!stand?.mthPanel) return { subject: stand ?? anchor };
+  const [x, y, w, h] = ["left", "top", "width", "height"].map((k) => Number.parseFloat(stand.style?.[k]));
+  return { subject: w > 0 && h > 0 ? { x: x + w * 0.35, y: y + h * 0.2, w: w * 0.3, h: h * 0.3 } : anchor, also: [stand] };
 };
-/** Put a stand-in canvas at the box g (window px). */
-export function standAt(c, g) {
-  if (!c?.style || !g) return;
-  Object.assign(c.style, { position: "absolute", left: px(g.x), top: px(g.y), width: px(g.w), height: px(g.h) });
-}
-/** Is a stand-in for this picture and crop kept already? */
-export const hasStand = (pic, g) => { const h = pic?.bitmap && g ? stands.get(standKey(pic, g)) : null; return !!(h?.isConnected && h.firstChild?.width); };
-export function standIn(showId, pic, g) {
-  if (showId == null || g?.kind !== "cut" || !pic?.bitmap || !globalThis.document?.body) return null;
-  const key = standKey(pic, g), had = stands.get(key);
-  if (had?.isConnected && had.firstChild?.width) { stands.delete(key); stands.set(key, had); standAt(had.firstChild, g); return had.firstChild; }
-  if (had) dropStand(key);
-  try {
-    const [cw, ch] = standSize(g), c = document.createElement("canvas");
-    c.width = cw; c.height = ch;
-    c.getContext("2d").drawImage(pic.bitmap, g.sx, g.sy, g.sw, g.sh, 0, 0, c.width, c.height);
-    standAt(c, g);
-    const host = el("div", "mth-in-standin");
-    host.setAttribute("aria-hidden", "true");
-    Object.assign(host.style, { position: "fixed", left: "0px", top: "0px", width: "0px", height: "0px", visibility: "hidden", pointerEvents: "none" });
-    host.append(c); document.body.append(host);
-    stands.set(key, host);
-    while (stands.size > STAND_MAX) dropStand(stands.keys().next().value);
-    return c;
-  } catch { return null; }
-}
-function dropStand(key) { const h = stands.get(key); if (!h) return; stands.delete(key); try { h.firstChild.width = 0; h.remove(); } catch { /* gone */ } }
 /** The impact frame at the title hit (LETR, non-scene frames only: plan §3.5 pt 3) on the struck figure (`subject`, a
  *  stand-in canvas) or round the variant's anchor box; the one prepare() called in the lead when it matches (wave 1 perf
  *  P4, impact-ahead.mjs), else a fresh one. */
@@ -677,7 +635,7 @@ export function titleHit(ctx, fx, box, seed, W, H, impact = IMPACT, colors = nul
   Object.assign(anchor.style, { left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h) });
   fx.append(anchor);
   try {
-    return I.play({ ...hitSpec(seed, impact, colors), subject: subject ?? anchor, parent: fx, blowAt: startPage + tl.clashMs }) ?? null;
+    return I.play({ ...hitSpec(seed, impact, colors, I), ...struckBy(subject, anchor), parent: fx, blowAt: startPage + tl.clashMs }) ?? null;
   } catch (e) { console.warn(`${MODULE_ID} | intro impact`, e); return null; }
 }
 

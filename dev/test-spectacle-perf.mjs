@@ -199,18 +199,18 @@ await test("P4: a show that ends before its mount drops its early impact; a newe
 await test("P4: the looks call the same impact spec in prepare and at the mount; the mount reuses the measured contact", () => {
   const vs = readFileSync(new URL("../scripts/spectacle/look-vs.mjs", import.meta.url), "utf8");
   const intro = ["look-intro.mjs", "intro-kit.mjs"].map((f) => readFileSync(new URL(`../scripts/spectacle/${f}`, import.meta.url), "utf8")).join("\n");
-  assert.match(vs, /ahead\.call\(showId, I, \{ \.\.\.vsImpact\(seed\), subject: vsAnchor\(place\) \}/);
-  assert.match(vs, /I\.play\(\{ \.\.\.vsImpact\(seed\), subject: anchor, parent: fx, blowAt: startPage \+ C \}\)/);
+  assert.match(vs, /ahead\.call\(showId, I, \{ \.\.\.vsImpact\(seed, I, payload, W, H, \(u\) => got\.get\(u\) \?\? null\), subject: vsAnchor\(place\) \}/);
+  assert.match(vs, /I\.play\(\{ \.\.\.vsImpact\(seed, I, ctx\.payload, W, H, \(u\) => picOf\(ctx, u\)\), subject: anchor, parent: fx, blowAt: startPage \+ C \}\)/);
   // v2: each variant its own impact (V.impact, else the house one), round the same anchor box (hitBox) in prepare and mount
   // v7: the same impact colours (impactColors of the variant, palette and the figure's tones) in prepare and at the mount
   // v10 (critique A3): the struck FIGURE is the subject (the same stand-in, made by prepare and reused by the mount; the
   // anchor box when there is no cut-out); the key stays the anchor box
   // intro-perf v10: the spec is built in prepare's idle slots (the stand-in, LETR's warmFor) and the timed call only plays it
-  assert.match(intro, /const spec = \{ \.\.\.hitSpec\(String\(showId\), V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\)\), subject: standIn\(String\(showId\), pic, V\.standGeom \? V\.standGeom\(g, W, H, comp\) : g\) \?\? box \}/);
+  assert.match(intro, /const spec = \{ \.\.\.hitSpec\(String\(showId\), V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\), I\), \.\.\.struckBy\(fig, box\) \}/);
   assert.match(intro, /I\.warmFor\?\.\(spec\)/);
   assert.match(intro, /ahead\.call\(showId, I, spec, \{ key: hitKey\(W, H, box\), blowAt: startPage \+ tl\.clashMs \}\)/);
-  assert.match(intro, /titleHit\(ctx, fx, hitBox\(V, comp, g, lay\.titleBox, W, H\), seed, W, H, V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\), standIn\(seed, pic, V\.standGeom \? V\.standGeom\(g, W, H, comp\) : g\)\)/);
-  assert.match(intro, /I\.play\(\{ \.\.\.hitSpec\(seed, impact, colors\), subject: subject \?\? anchor, parent: fx, blowAt: startPage \+ tl\.clashMs \}\)/);
+  assert.match(intro, /titleHit\(ctx, fx, hitBox\(V, comp, g, lay\.titleBox, W, H\), seed, W, H, V\.impact \?\? HIT_HOUSE, impactColors\(V\.id, pal, figureTones\(pic\)\), struck\(seed, pic, V, g, W, H, comp, pal, ctx\.letters\?\.impact\)\)/);
+  assert.match(intro, /I\.play\(\{ \.\.\.hitSpec\(seed, impact, colors, I\), \.\.\.struckBy\(subject, anchor\), parent: fx, blowAt: startPage \+ tl\.clashMs \}\)/);
   // the palette: the same separation in prepare and at the mount (the surface keys match)
   assert.equal((intro.match(/separatePanel\(introPalette\(/g) ?? []).length, 2);
   assert.match(vs, /const contact = contactOf\(L, opts\)/);
